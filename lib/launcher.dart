@@ -258,6 +258,76 @@ List<LauncherEntry> commands(String agent, bool hasTask) {
     'calc',
   );
   win('notepad', Icons.description_outlined, 'Notepad', 'Блокнот', 'Блокнот');
+  win(
+    'windowLeft',
+    Icons.align_horizontal_left,
+    'Move window left',
+    'Окно слева',
+    'Вікно ліворуч',
+  );
+  win(
+    'windowRight',
+    Icons.align_horizontal_right,
+    'Move window right',
+    'Окно справа',
+    'Вікно праворуч',
+  );
+  win(
+    'windowCenter',
+    Icons.filter_center_focus,
+    'Center window',
+    'Окно по центру',
+    'Вікно по центру',
+  );
+  win(
+    'windowMaximize',
+    Icons.open_in_full,
+    'Maximize window',
+    'Развернуть окно',
+    'Розгорнути вікно',
+  );
+  win(
+    'windowRestore',
+    Icons.close_fullscreen,
+    'Restore window',
+    'Восстановить окно',
+    'Відновити вікно',
+  );
+  win(
+    'windowMinimize',
+    Icons.minimize,
+    'Minimize window',
+    'Свернуть окно',
+    'Згорнути вікно',
+  );
+  win(
+    'desktopNew',
+    Icons.add_to_queue,
+    'New desktop',
+    'Новый рабочий стол',
+    'Новий робочий стіл',
+  );
+  win(
+    'desktopLeft',
+    Icons.arrow_back,
+    'Previous desktop',
+    'Предыдущий рабочий стол',
+    'Попередній робочий стіл',
+  );
+  win(
+    'desktopRight',
+    Icons.arrow_forward,
+    'Next desktop',
+    'Следующий рабочий стол',
+    'Наступний робочий стіл',
+  );
+  win(
+    'taskView',
+    Icons.view_carousel_outlined,
+    'Task view',
+    'Представление задач',
+    'Перегляд завдань',
+  );
   return entries;
 }
 
@@ -324,7 +394,7 @@ List<LauncherEntry> _rank(
 }
 
 class LauncherController extends ChangeNotifier {
-  static const channel = MethodChannel('island/launcher');
+  static MethodChannel channel = const MethodChannel('island/launcher');
   List<LauncherEntry> apps = const [];
   final recent = <String>[];
   final _icons = <String, Future<Uint8List?>>{};

@@ -173,31 +173,49 @@ class ActivityScanner {
   final _ignored = <String>{};
   final _updates = <String>{};
   DateTime? _scan;
+  DateTime? _archiveScan;
   DateTime? _since;
   void changed(String path) {
     if (path.endsWith('.jsonl')) _updates.add(path);
   }
 
-  List<CodexEvent> poll(DateTime now) {
+  List<CodexEvent> poll(DateTime now, {bool watching = false}) {
     _since ??= now;
     final events = <CodexEvent>[];
     if (_scan == null ||
         now.difference(_scan!) >= const Duration(seconds: 20)) {
       try {
-        for (final f in root.listSync(recursive: true, followLinks: false)) {
-          if (f is! File ||
-              !f.path.endsWith('.jsonl') ||
-              _ignored.contains(f.path))
-            continue;
-          if (_sizes.containsKey(f.path) ||
-              now.difference(f.statSync().modified) <
-                  const Duration(hours: 6)) {
-            _updates.add(f.path);
+        // A working recursive watcher reports writes even when an old chat
+        // resumes. Keep the 20 s recovery scan for recent/known sessions,
+        // but avoid stat'ing the entire archive on every pass. If there is
+        // no watcher, always do a full sweep as before.
+        final full =
+            !watching ||
+            _archiveScan == null ||
+            now.difference(_archiveScan!) >= const Duration(minutes: 3);
+        if (!full) _updates.addAll(_sizes.keys);
+        final folders = full ? [root] : _recentFolders(now);
+        for (final folder in folders) {
+          for (final f in folder.listSync(
+            recursive: full,
+            followLinks: false,
+          )) {
+            if (f is! File ||
+                !f.path.endsWith('.jsonl') ||
+                _ignored.contains(f.path))
+              continue;
+            final stat = f.statSync();
+            if (_sizes[f.path] != stat.size &&
+                (_sizes.containsKey(f.path) ||
+                    now.difference(stat.modified) < const Duration(hours: 6))) {
+              _updates.add(f.path);
+            }
           }
         }
         _scan = now;
+        if (full) _archiveScan = now;
       } on FileSystemException {
-        return events;
+        // Still drain watcher events if an archive directory disappeared.
       }
     }
     _updates.addAll(_live.keys);
@@ -464,6 +482,33 @@ class ActivityScanner {
     _answers.removeWhere((id, _) => !currentIds.contains(id));
     return events;
   }
+
+  Iterable<Directory> _recentFolders(DateTime now) sync* {
+    // Codex's YYYY/MM/DD partition may use local time or UTC. Include
+    // the previous day across midnight without revisiting duplicate paths.
+    final paths = <String>{};
+    for (final time in [now.toLocal(), now.toUtc()]) {
+      for (final day in [time, time.subtract(const Duration(hours: 6))]) {
+        final date = day
+            .toIso8601String()
+            .substring(0, 10)
+            .replaceAll('-', '/');
+        if (!paths.add(date)) continue;
+        // Match the full sweep's no-follow rule for every path component.
+        var partition = root;
+        var valid = true;
+        for (final part in date.split('/')) {
+          partition = Directory.fromUri(partition.uri.resolve('$part/'));
+          if (FileSystemEntity.typeSync(partition.path, followLinks: false) !=
+              FileSystemEntityType.directory) {
+            valid = false;
+            break;
+          }
+        }
+        if (valid) yield partition;
+      }
+    }
+  }
 }
 
 void _watch((SendPort, String) args) {
@@ -495,7 +540,7 @@ void _watch((SendPort, String) args) {
         /* Polling still works. */
       }
     }
-    for (final e in scanner.poll(DateTime.now())) {
+    for (final e in scanner.poll(DateTime.now(), watching: watcher != null)) {
       port.send(e);
     }
   }

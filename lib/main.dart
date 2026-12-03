@@ -1,5 +1,8 @@
 import 'voice.dart';
 import 'launcher.dart';
+import 'launcher_custom.dart';
+import 'palette.dart';
+import 'palette_process.dart';
 import 'agents.dart';
 import 'l10n.dart';
 
@@ -35,6 +38,9 @@ import 'mascot.dart';
 import 'agent_quota.dart';
 import 'media_panel.dart';
 import 'live_activities.dart';
+
+@pragma('vm:entry-point')
+void launcherMain() => startPalette();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -373,7 +379,104 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   int settingsPage = 0;
   final launcher = LauncherController();
 
-  void openLauncher({bool pick = false}) {
+  Future<dynamic> handlePalette(MethodCall call) async {
+    if (!mounted) return null;
+    if (const {
+      'apps',
+      'icon',
+      'files',
+      'reveal',
+      'launch',
+    }.contains(call.method)) {
+      return LauncherController.channel.invokeMethod<Object?>(
+        call.method,
+        call.arguments,
+      );
+    }
+    if (call.method == 'private' || call.method == 'copyPrivate') {
+      final copy = call.method == 'copyPrivate';
+      final id = call.arguments as String;
+      final q = id.trim().toLowerCase();
+      if (q.length < 2) return [];
+      final permissions = await LauncherCustom.permissions();
+      if (!mounted) return [];
+      final rows = <List<String>>[];
+      if (permissions.notes && (!copy || id.startsWith('note:'))) {
+        for (final n in await const NotebookStore().load()) {
+          if (rows.length >= 6) break;
+          if (copy
+              ? 'note:' + n.id == id
+              : [
+                  n.heading,
+                  n.body,
+                  n.link,
+                ].any((s) => s.toLowerCase().contains(q))) {
+            rows.add([
+              'note:' + n.id,
+              n.heading,
+              n.isLink
+                  ? n.link
+                  : n.body.isEmpty
+                  ? n.title
+                  : n.body,
+            ]);
+          }
+        }
+      }
+      if (mounted && permissions.clipboard && clips.enabled && !clips.paused) {
+        final list = copy
+            ? clips.items.where((e) => 'clip:' + e.id == id)
+            : clips.search(q);
+        for (final clip in list.where((e) => e.text.isNotEmpty).take(6)) {
+          rows.add(['clip:' + clip.id, clip.title, clip.text]);
+        }
+      }
+      if (copy) {
+        if (rows.isEmpty) return false;
+        await Clipboard.setData(ClipboardData(text: rows.first.last));
+        return true;
+      }
+      return [
+        for (final r in rows)
+          [
+            r[0],
+            r[1].characters.take(95).toString(),
+            r[2].characters.take(120).toString(),
+          ],
+      ];
+    }
+    if (call.method == 'command') {
+      final id = call.arguments as String;
+      final e = commands(
+        agentName,
+        journal.latestFor(prefs.agent) != null,
+      ).where((e) => e.id == id).firstOrNull;
+      if (e == null) return false;
+      await Desktop.channel.invokeMethod<void>('restoreModule');
+      if (!mounted) return false;
+      if (!expanded) toggle();
+      return runCommand(e);
+    }
+    return null;
+  }
+
+  late final detached = PaletteProcess(handlePalette);
+  Future<void> openLauncher({bool pick = false}) async {
+    if (!pick) {
+      try {
+        final shown = await Desktop.channel.invokeMethod<bool>('palette', 0);
+        if (shown == true)
+          await detached.toggle([
+            uiLanguage,
+            agentName,
+            journal.latestFor(prefs.agent) != null,
+            prefs.colors.toJson(),
+          ]);
+        if (shown == true) return;
+      } on MissingPluginException {
+        /* widget tests and non-Windows hosts */
+      }
+    }
     if (!mounted) return;
     if (searching && !pick) {
       closeLauncher();
@@ -950,6 +1053,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     super.initState();
     uiLanguage = prefs.language;
     launcher.start(prefs, openLauncher);
+
     voice.start(prefs.voice, prefs.voiceBar);
     unawaited(SystemMonitor.setLanguage(uiLanguage));
     movement.addListener(resize);
@@ -1147,6 +1251,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     pocket.dispose();
     journal.dispose();
     section.dispose();
+    detached.dispose();
     launcher.dispose();
     voice.dispose();
     clips.dispose();
@@ -1464,7 +1569,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           if (!MediaQuery.disableAnimationsOf(context))
             SizedBox.square(
               dimension: 13,
-              child: CircularProgressIndicator(strokeWidth: 2, color: accent),
+              child: RepaintBoundary(child: _AgentSpin(color: accent)),
             )
           else
             Icon(Icons.terminal_rounded, color: accent, size: 14),
@@ -2621,6 +2726,55 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           ),
         ),
       ),
+    ),
+  );
+}
+
+/// Only this small layer changes between session ticks. A wall clock keeps
+/// angular velocity constant if the desktop compositor skips a frame.
+class _AgentSpin extends StatefulWidget {
+  const _AgentSpin({required this.color});
+  final Color color;
+  @override
+  State<_AgentSpin> createState() => _AgentSpinState();
+}
+
+class _AgentSpinState extends State<_AgentSpin> {
+  final watch = Stopwatch();
+  Timer? frame;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled =
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (!enabled) {
+      frame?.cancel();
+      frame = null;
+      watch.stop();
+      return;
+    }
+    watch.start();
+    frame ??= Timer.periodic(const Duration(milliseconds: 32), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    frame?.cancel();
+    watch.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Transform.rotate(
+    angle: (watch.elapsedMicroseconds % 1080000) * 6.283185307179586 / 1080000,
+    child: CircularProgressIndicator(
+      value: .68,
+      strokeWidth: 2,
+      color: widget.color,
+      strokeCap: StrokeCap.round,
     ),
   );
 }

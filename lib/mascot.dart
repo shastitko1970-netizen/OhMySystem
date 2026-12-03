@@ -109,6 +109,7 @@ class _IslandMascotState extends State<IslandMascot>
       Offset(widget.gazeX.clamp(-1.0, 1.0), widget.gazeY.clamp(-1.0, 1.0));
   late Tween<Offset> _look = Tween(begin: _target, end: _target);
   Timer? _idle, _blinking, _hold, _combo, _cooldown, _hoverReset;
+  Timer? _ambient;
   bool _enabled = false, _personal = false, _held = false, _hover = false;
   int? _pointer;
   int _taps = 0, _rests = 0;
@@ -162,6 +163,7 @@ class _IslandMascotState extends State<IslandMascot>
       _combo,
       _cooldown,
       _hoverReset,
+      _ambient,
     ]) {
       timer?.cancel();
     }
@@ -228,7 +230,7 @@ class _IslandMascotState extends State<IslandMascot>
           ++_rests >= 4;
       final next = sleepy ? _Beat.doze : _bag.removeLast();
       if (sleepy) _rests = 0;
-      _play(next);
+      _play(next, ambient: !_hover);
     });
   }
 
@@ -242,14 +244,40 @@ class _IslandMascotState extends State<IslandMascot>
     return mix >= 1 ? dest : _Pose.mix(_from, dest, mix);
   }
 
-  void _play(_Beat beat, {double? side, bool personal = false}) {
+  void _play(
+    _Beat beat, {
+    double? side,
+    bool personal = false,
+    bool ambient = false,
+  }) {
     if (!_enabled) return;
     _idle?.cancel();
+    _ambient?.cancel();
+    _ambient = null;
     _from = _sample();
     _personal = personal;
     _beat = beat;
     _side = side ?? (_rng.nextBool() ? 1 : -1);
     _motion.duration = Duration(milliseconds: beat.ms);
+    if (ambient) {
+      // A 48px background gesture shouldn't wake the full Flutter surface
+      // at the refresh rate of a 120/240 Hz monitor. Keep interactions,
+      // eye tracking and event reactions on native vsync. Timer.tick skips
+      // elapsed intervals when the UI is busy instead of replaying frames.
+      const cadence = Duration(milliseconds: 33);
+      _motion.value = 0;
+      _ambient = Timer.periodic(cadence, (timer) {
+        final elapsed = timer.tick * cadence.inMilliseconds;
+        if (elapsed >= beat.ms) {
+          timer.cancel();
+          _ambient = null;
+          _motion.value = 1; // Completion schedules the next gesture.
+        } else {
+          _motion.value = elapsed / beat.ms;
+        }
+      });
+      return;
+    }
     _motion.forward(from: 0);
   }
 
@@ -266,7 +294,7 @@ class _IslandMascotState extends State<IslandMascot>
     }
     if (event == MascotEvent.progress) {
       if (_cooldown?.isActive == true ||
-          (_motion.isAnimating &&
+          ((_motion.isAnimating || _ambient?.isActive == true) &&
               [_Beat.celebrate, _Beat.sigh, _Beat.clap].contains(_beat)))
         return;
       _cooldown = Timer(const Duration(seconds: 4), () {});
@@ -420,7 +448,9 @@ class _IslandMascotState extends State<IslandMascot>
       onEnter: (_) {
         _hover = true;
         _rests = 0;
-        if (!_personal && !_motion.isAnimating) _play(_Beat.curious);
+        if (!_personal && !_motion.isAnimating && _ambient?.isActive != true) {
+          _play(_Beat.curious);
+        }
       },
       onExit: (_) {
         _hover = false;

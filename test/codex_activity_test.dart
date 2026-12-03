@@ -1,4 +1,5 @@
 import 'package:island_bot/l10n.dart' show uiLanguage;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -171,6 +172,57 @@ void main() {
       expect(scanner.poll(now.add(const Duration(seconds: 21))), isEmpty);
     },
   );
+
+  test('watcher recovery covers new files, old chats and dropped events', () {
+    expect(scanner.poll(now, watching: true), isEmpty);
+    final day = now.toIso8601String().substring(0, 10).replaceAll('-', '/');
+    final folder = Directory.fromUri(root.uri.resolve('$day/'))
+      ..createSync(recursive: true);
+    final first = rollout(sessionA, [event('task_started')]);
+    final path = folder.uri.resolve('first.jsonl').toFilePath();
+    final current = first.renameSync(path);
+    // No notification for a new file in today's partition.
+    expect(
+      scanner
+          .poll(now.add(const Duration(seconds: 21)), watching: true)
+          .single
+          .id,
+      id(sessionA),
+    );
+    current.writeAsStringSync(
+      event('task_complete') + '\n',
+      mode: FileMode.append,
+    );
+    expect(
+      scanner
+          .poll(now.add(const Duration(seconds: 23)), watching: true)
+          .single
+          .phase,
+      CodexPhase.completed,
+    );
+    final oldFolder = Directory.fromUri(root.uri.resolve('2020/01/02/'))
+      ..createSync(recursive: true);
+    final older = rollout(sessionB, [
+      event('task_started'),
+    ]).renameSync(oldFolder.uri.resolve('old.jsonl').toFilePath());
+    scanner.changed(older.path);
+    expect(
+      scanner
+          .poll(now.add(const Duration(seconds: 25)), watching: true)
+          .single
+          .id,
+      id(sessionB),
+    );
+    final unseen = rollout(turn, [event('task_started')]);
+    unseen.renameSync(oldFolder.uri.resolve('missed.jsonl').toFilePath());
+    expect(
+      scanner
+          .poll(now.add(const Duration(minutes: 3)), watching: true)
+          .single
+          .id,
+      id(turn),
+    );
+  });
 
   test('ignores subagents and non-Desktop sessions', () {
     rollout(sessionA, [event('task_started')], thread: 'subagent');

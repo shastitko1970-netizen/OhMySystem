@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="42" viewBox="0 0 150 42" role="img" aria-label="Watch demo">
+  <rect x=".5" y=".5" width="149" height="41" rx="11" fill="#20232d" stroke="#3e4354"/>
+  <path d="M6 4v16L20 12Z" transform="translate(14 9)" stroke="#fafaff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="46" y="26" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="600" fill="#fafaff">Watch demo</text>
+</svg>

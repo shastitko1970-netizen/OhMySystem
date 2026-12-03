@@ -1,5 +1,6 @@
 #include "launcher.h"
 #include "launcher_keys.h"
+#include "launcher_shell.h"
 
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
@@ -28,6 +29,7 @@ constexpr UINT kLoaded = WM_APP + 101;
 constexpr UINT kOpen = WM_APP + 102;
 constexpr UINT kCopilot = WM_APP + 103;
 constexpr UINT kIcon = WM_APP + 104;
+constexpr UINT kFiles = WM_APP + 105;
 using Bytes = std::vector<uint8_t>;
 
 struct App {
@@ -108,7 +110,47 @@ struct Mailbox {
   bool icons_busy = false;
   std::deque<std::pair<std::string, App>> icons;
   std::map<std::string, Bytes> ready;
+  bool searching = false;
+  unsigned generation = 0, completed = 0;
+  std::wstring query;
+  std::vector<launcher::shell::Match> results;
 };
+
+// Keep at most one worker and the newest search, even while the Windows
+// index provider is starting. An old result must never replace a new one.
+void SearchFiles(std::shared_ptr<Mailbox> box) {
+  const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+  for (;;) {
+    std::wstring query;
+    unsigned generation;
+    {
+      std::lock_guard lock(box->mutex);
+      if (!box->owner || box->query.empty()) {
+        box->searching = false;
+        break;
+      }
+      generation = box->generation;
+      query.swap(box->query);
+    }
+    std::vector<launcher::shell::Match> matches;
+    try {
+      const auto folders = launcher::shell::Folders();
+      launcher::shell::Results results{folders, query, {}};
+      if (com) results.Indexed();
+      if (results.matches.size() < launcher::shell::kMaxMatches) results.Shallow();
+      matches = std::move(results.matches);
+    } catch (...) {
+      matches.clear();
+    }
+    std::lock_guard lock(box->mutex);
+    if (box->owner && generation == box->generation) {
+      box->results.swap(matches);
+      box->completed = generation;
+      PostMessageW(box->owner, kFiles, generation, 0);
+    }
+  }
+  if (com) CoUninitialize();
+}
 
 void Icons(std::shared_ptr<Mailbox> box) {
   const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
@@ -216,6 +258,9 @@ struct Launcher::State {
   std::vector<Reply> waiting;
   std::vector<Reply> configuring;
   std::map<std::string, std::vector<Reply>> icons;
+  launcher::shell::Target target;
+  std::map<std::string, launcher::shell::Match> files;
+  Reply file_reply;
   bool scanning = false, shortcut = false, closing = false;
   ULONGLONG loaded = 0;
   bool use_win = false, copilot_ready = false;
@@ -278,13 +323,74 @@ struct Launcher::State {
         } else {
           result->Success(Status());
         }
-      } else if (name == "launch") {
+      } else if (name == "files") {
+        const auto* query = arg ? std::get_if<std::string>(arg) : nullptr;
+        FindFiles(query ? *query : "", std::move(result));
+      } else if (name == "launch" || name == "reveal") {
         const auto* id = arg ? std::get_if<std::string>(arg) : nullptr;
-        result->Success(Value(id && Launch(owner, apps, *id)));
+        if (!id) return result->Success(Value(false));
+        if (auto file = files.find(*id); file != files.end())
+          return result->Success(Value(launcher::shell::Open(owner, file->second, name == "reveal")));
+        if (name == "reveal") return result->Success(Value(false));
+        if (id->starts_with("window")) return result->Success(Value(target.Apply(*id)));
+        if (id->starts_with("desktop") || *id == "taskView")
+          return result->Success(Value(launcher::shell::Desktop(*id)));
+        result->Success(Value(Launch(owner, apps, *id)));
       } else {
         result->NotImplemented();
       }
     });
+  }
+
+  void FindFiles(const std::string& text, Reply result) {
+    if (auto pending = std::move(file_reply)) pending->Success(Value(List{}));
+    files.clear();
+    std::wstring query;
+    if (text.size() <= 480) query = winrt::to_hstring(text);
+    if (query.size() < 2 || query.size() > 120 || query.find(L'\0') != std::wstring::npos)
+      query.clear();
+    {
+      std::lock_guard lock(mailbox->mutex);
+      ++mailbox->generation;
+      mailbox->results.clear();
+      mailbox->query = std::move(query);
+      if (!mailbox->query.empty()) {
+        if (!mailbox->searching) {
+          try {
+            std::thread(SearchFiles, mailbox).detach();
+            mailbox->searching = true;
+          } catch (...) {
+            mailbox->query.clear();
+          }
+        }
+        if (mailbox->searching) {
+          file_reply = std::move(result);
+          return;
+        }
+      }
+    }
+    result->Success(Value(List{}));
+  }
+
+  void DeliverFiles(WPARAM generation) {
+    if (!file_reply) return;
+    std::vector<launcher::shell::Match> matches;
+    {
+      std::lock_guard lock(mailbox->mutex);
+      if (generation != mailbox->generation || generation != mailbox->completed) return;
+      matches.swap(mailbox->results);
+    }
+    List rows;
+    for (auto& match : matches) {
+      const auto id = "file:" + std::to_string(generation) + ":" + std::to_string(rows.size());
+      const auto name = match.path.substr(match.path.find_last_of(L'\\') + 1);
+      rows.emplace_back(Map{{Value("id"), Value(id)}, {Value("name"), Value(winrt::to_string(name))},
+          {Value("path"), Value(winrt::to_string(match.path))}, {Value("folder"), Value(match.folder)},
+          {Value("openable"), Value(match.openable)}});
+      files.emplace(id, std::move(match));
+    }
+    auto reply = std::move(file_reply);
+    reply->Success(Value(std::move(rows)));
   }
 
   Value Status() const {
@@ -402,7 +508,10 @@ Launcher::~Launcher() {
 
 bool Launcher::shortcut_ready() const { return state_->shortcut; }
 
+void Launcher::RememberTarget(HWND foreground) { state_->target.Remember(foreground); }
+
 void Launcher::Open() {
+  RememberTarget(GetForegroundWindow());
   if (!state_->closing && state_->prepare()) state_->channel.InvokeMethod("open", nullptr);
 }
 
@@ -417,6 +526,8 @@ void Launcher::Shutdown() {
     s.mailbox->owner = nullptr;
   }
   for (auto& reply : s.waiting) reply->Error("closing");
+  if (s.file_reply) s.file_reply->Success(Value(List{}));
+  s.file_reply.reset();
   s.waiting.clear();
   for (auto& reply : s.configuring) reply->Error("closing");
   s.configuring.clear();
@@ -432,6 +543,8 @@ bool Launcher::HandleMessage(UINT message, WPARAM wparam) {
     s.Loaded();
   } else if (message == kIcon) {
     s.DeliverIcons();
+  } else if (message == kFiles) {
+    s.DeliverFiles(wparam);
   } else if ((message == WM_HOTKEY && wparam == kShortcut && s.shortcut) ||
              (message == kOpen && s.use_win)) {
     Open();

@@ -1,8 +1,8 @@
 Oh My System local voice engine
-Bridge source and build instructions: https://github.com/shastitko1970-netizen/OhMySystem/tree/v0.5.9/voice
-TinyASR and the en-ru-uk model: GPL-3.0-or-later. See LICENSE.txt.
+Bridge source and build instructions: https://github.com/shastitko1970-netizen/OhMySystem/tree/v0.5.12/voice
+TinyASR and the en-ru-uk model: GPL-3.0-or-later. See GPL-3.0.txt.
 Source and model files: https://github.com/dkaraush/tinyasr/tree/074a32767c4e9a1088355399156372b38ee09354
-The IslandBot combined distribution uses GPL version 3.
+OMS code is AGPL-3.0-only. GPL components retain their own terms under section 13 of GPLv3.
 Silero VAD: https://github.com/snakers4/silero-vad
 MIT License
 

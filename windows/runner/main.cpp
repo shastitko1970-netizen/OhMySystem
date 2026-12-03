@@ -4,6 +4,7 @@
 #include <ole2.h>
 
 #include "flutter_window.h"
+#include "palette_window.h"
 #include "utils.h"
 
 namespace {
@@ -32,6 +33,23 @@ int RunWindowLoop(FlutterWindow& window, HANDLE restore) {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  const auto args = GetCommandLineArguments();
+  if (args.size() == 1 && args.front() == "--oms-palette") {
+    if (GetFileType(GetStdHandle(STD_INPUT_HANDLE)) != FILE_TYPE_PIPE ||
+        GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_PIPE ||
+        FAILED(OleInitialize(nullptr))) return EXIT_FAILURE;
+    {
+      PaletteWindow popup;
+      if (!popup.Create()) return EXIT_FAILURE;
+      MSG msg{};
+      while (GetMessage(&msg,nullptr,0,0)>0) {
+        TranslateMessage(&msg);
+        DispatchMessage(&msg);
+      }
+    }
+    OleUninitialize();
+    return 0;
+  }
   HANDLE restore = CreateEventW(nullptr, FALSE, FALSE, kRestoreEvent);
   if (!restore) return EXIT_FAILURE;
   if (GetLastError() == ERROR_ALREADY_EXISTS) {

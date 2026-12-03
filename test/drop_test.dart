@@ -223,6 +223,8 @@ void main() {
       ),
     );
     await animate(tester);
+    // The idle pill no longer schedules continuous frames. Start the event ticker.
+    await tester.pump(const Duration(milliseconds: 500));
     expect(shapes.last, [500.0, 48.0]);
     expect(find.text('Проверяю работу'), findsOneWidget);
     expect(miniToggle, findsOneWidget);

@@ -174,6 +174,23 @@ void main() {
     },
   );
 
+  testWidgets('ambient gestures release vsync and yield to a tap', (
+    tester,
+  ) async {
+    await show(tester);
+    await tester.pump(const Duration(milliseconds: 1600));
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.tap(find.byType(IslandMascot));
+    await tester.pump();
+    expect(tester.binding.transientCallbackCount, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(hands(tester).any((p) => p.dy < 22), isTrue);
+    await show(tester, reduced: true);
+    await tester.pump(const Duration(seconds: 4));
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('autonomous routine changes even with no input', (tester) async {
     await show(tester);
     final poses = <Offset>{};

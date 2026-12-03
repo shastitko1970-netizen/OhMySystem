@@ -109,6 +109,7 @@ install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
 
 # Build with voice/build.ps1 before packaging. No network or model download at runtime.
 set(VOICE_DIST "${CMAKE_CURRENT_SOURCE_DIR}/../.tools/voice59/dist")
-foreach(VOICE_FILE island_voice.dll en-ru-uk.tzf silero_vad.onnx TinyASR.txt)
+foreach(VOICE_FILE island_voice.dll en-ru-uk.tzf silero_vad.onnx)
   install(FILES "${VOICE_DIST}/${VOICE_FILE}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
 endforeach()
+install(FILES "../voice/TinyASR.txt" "../voice/GPL-3.0.txt" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)

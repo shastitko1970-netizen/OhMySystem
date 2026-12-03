@@ -15,6 +15,9 @@ import 'package:island_bot/desktop.dart';
 import 'package:island_bot/focus_timer.dart';
 import 'package:island_bot/l10n.dart';
 import 'package:island_bot/launcher.dart';
+import 'package:island_bot/launcher_custom.dart';
+import 'package:island_bot/launcher_math.dart';
+import 'package:island_bot/palette.dart';
 import 'package:island_bot/main.dart' show IslandApp;
 import 'package:island_bot/media_panel.dart';
 import 'package:island_bot/pocket.dart';
@@ -86,7 +89,7 @@ void main() {
   testWidgets('Render the launcher with sample recent commands', (t) async {
     await loadFonts(t);
     uiLanguage = 'en';
-    t.view.physicalSize = const Size(680, 490);
+    t.view.physicalSize = const Size(696, 456);
     t.view.devicePixelRatio = 1;
     // The icon renderer embeds each size as a PNG. Reuse the largest one.
     final ico = ByteData.sublistView(
@@ -105,6 +108,18 @@ void main() {
           {'id': 'sample-oms', 'name': 'Oh My System'},
         ],
         'icon' => icon,
+        'files' =>
+          call.arguments == 'roadmap'
+              ? [
+                  {
+                    'name': 'Roadmap.pdf',
+                    'folder': false,
+                    'id': 'file:1',
+                    'path': r'C:\Users\Demo\Documents\Roadmap.pdf',
+                    'openable': true,
+                  },
+                ]
+              : [],
         _ => null,
       },
     );
@@ -120,6 +135,7 @@ void main() {
     ]) {
       controller.remember(id);
     }
+    final custom = LauncherCustom();
     await t.pumpWidget(
       MaterialApp(
         theme: ThemeData(
@@ -130,27 +146,72 @@ void main() {
         home: RepaintBoundary(
           key: _key,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: LauncherPanel(
+            borderRadius: BorderRadius.circular(18),
+            child: PaletteScreen(
               controller: controller,
               colors: const IslandColors(),
               agent: 'Codex',
               hasTask: true,
-              onPick: (_) async => true,
-              onClose: () {},
+              custom: custom,
+              calculator: CalculatorService(),
+              close: () async {},
             ),
           ),
         ),
       ),
     );
     await _settle(t);
-    final context = t.element(find.byType(LauncherPanel));
+    final context = t.element(find.byType(PaletteScreen));
     await t.runAsync(() => precacheImage(MemoryImage(icon), context));
     await t.pump();
     await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await _settle(t);
     expect(find.text('Latest session · Codex'), findsOneWidget);
     await capture(t, 'launcher');
+    var frame = 0;
+    Future<void> hold(int count) async {
+      for (int i = 0; i < count; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+        await capture(
+          t,
+          '../.tools/omsfilm/frame' + (frame++).toString().padLeft(4, '0'),
+          scale: 1.5,
+        );
+      }
+    }
+
+    Future<void> type(String value) async {
+      t.testTextInput.enterText('');
+      await hold(2);
+      for (int i = 1; i <= value.length; i++) {
+        t.testTextInput.enterText(value.substring(0, i));
+        await hold(1);
+      }
+      await hold(6);
+    }
+
+    Future<void> actions() async {
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await hold(3);
+    }
+
+    await hold(12);
+    await type('roadmap');
+    await actions();
+    expect(find.text('Copy path'), findsOneWidget);
+    await capture(t, 'actions');
+    await hold(13);
+    await actions();
+    await type('12 km to mi');
+    await capture(t, 'calculator');
+    await hold(14);
+    await type('window');
+    await hold(13);
+    await type('25');
+    await hold(12);
+    custom.dispose();
     await t.pumpWidget(const SizedBox.shrink());
     controller.dispose();
   });

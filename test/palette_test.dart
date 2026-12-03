@@ -1,0 +1,300 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:island_bot/l10n.dart';
+import 'package:island_bot/launcher.dart';
+import 'package:island_bot/launcher_custom.dart';
+import 'package:island_bot/launcher_math.dart';
+import 'package:island_bot/palette.dart';
+import 'package:island_bot/preferences.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _Permissions extends LauncherCustom {
+  bool allowNotes = false, allowClipboard = false;
+  @override
+  bool get notes => allowNotes;
+  @override
+  bool get clipboard => allowClipboard;
+  @override
+  bool get ready => true;
+  @override
+  Future<void> setPermissions({bool? notes, bool? clipboard}) async {
+    allowNotes = notes ?? allowNotes;
+    allowClipboard = clipboard ?? allowClipboard;
+    notifyListeners();
+  }
+}
+
+class _Harness {
+  _Harness(this.t);
+  final WidgetTester t;
+  final custom = _Permissions();
+  final host = LauncherController();
+  final calls = <MethodCall>[];
+  final copies = <String>[];
+  final blocked = Completer<List<Object>>();
+  int closes = 0;
+  List<String> callsFor(String name) => calls
+      .where((call) => call.method == name)
+      .map((call) => call.arguments.toString())
+      .toList();
+  Future<void> start({String language = 'en', double width = 680}) async {
+    uiLanguage = language;
+    final m = t.binding.defaultBinaryMessenger;
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = Size(width, 448);
+    addTearDown(() {
+      t.view.resetDevicePixelRatio();
+      t.view.resetPhysicalSize();
+      m.setMockMethodCallHandler(LauncherController.channel, null);
+      m.setMockMethodCallHandler(SystemChannels.platform, null);
+      uiLanguage = 'en';
+      host.dispose();
+      custom.dispose();
+    });
+    m.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData')
+        copies.add(call.arguments['text'] as String);
+      return null;
+    });
+    m.setMockMethodCallHandler(LauncherController.channel, (call) async {
+      calls.add(call);
+      switch (call.method) {
+        case 'apps':
+          return [
+            {'name': 'Example Writer', 'id': 'app:writer'},
+          ];
+        case 'files':
+          if (call.arguments == 'oldquery') return blocked.future;
+          if (call.arguments == 'paper')
+            return [
+              {
+                'id': 'file:1',
+                'name': 'paper.txt',
+                'path': r'C:\Example\paper.txt',
+                'openable': true,
+                'folder': false,
+              },
+              {
+                'id': 'file:2',
+                'name': 'paper bin.exe',
+                'path': r'C:\Example\paper bin.exe',
+                'openable': false,
+                'folder': false,
+              },
+              {
+                'id': 'file:3',
+                'name': 'paper folder',
+                'path': r'C:\Example\paper folder',
+                'openable': true,
+                'folder': true,
+              },
+            ];
+          return [];
+        case 'private':
+          return [
+            if (custom.notes) ['note:1', 'Notebook example', 'Synthetic note'],
+            if (custom.clipboard)
+              ['clip:1', 'Clipboard example', 'Synthetic clip'],
+          ];
+        case 'launch':
+        case 'command':
+        case 'reveal':
+        case 'copyPrivate':
+          return true;
+        default:
+          return null;
+      }
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: PaletteScreen(
+          controller: host,
+          custom: custom,
+          calculator: CalculatorService(),
+          agent: 'Codex',
+          hasTask: true,
+          colors: const IslandColors(),
+          close: () async {
+            closes++;
+          },
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(
+      t.widget<TextField>(find.byType(TextField)).focusNode!.hasPrimaryFocus,
+      isTrue,
+    );
+  }
+
+  Future<void> search(String s) async {
+    t.testTextInput.enterText(s);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 350));
+    await t.pump();
+  }
+
+  Future<void> key(LogicalKeyboardKey k, {bool ctrl = false}) async {
+    if (ctrl) await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(k);
+    if (ctrl) await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pump();
+  }
+}
+
+void main() {
+  testWidgets(
+    'edit during file search, repeat Backspace, Delete, select all and clear',
+    (t) async {
+      final h = _Harness(t);
+      await h.start();
+      final field = t.widget<TextField>(find.byType(TextField));
+      final c = field.controller!;
+      await h.search('oldquery');
+      expect(h.callsFor('files'), ['oldquery']);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.backspace);
+      await t.sendKeyRepeatEvent(LogicalKeyboardKey.backspace);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.backspace);
+      await t.pump();
+      expect(c.text, 'oldque');
+      c.selection = const TextSelection.collapsed(offset: 3);
+      await h.key(LogicalKeyboardKey.delete);
+      expect(c.text, 'oldue');
+      h.blocked.complete([]);
+      await t.pump();
+      expect(c.text, 'oldue');
+      await h.key(LogicalKeyboardKey.keyA, ctrl: true);
+      await h.key(LogicalKeyboardKey.backspace);
+      expect(c.text, isEmpty);
+      await h.search('Привіт👩‍💻');
+      await h.key(LogicalKeyboardKey.backspace);
+      expect(c.text, 'Привіт');
+      await h.key(LogicalKeyboardKey.backspace);
+      expect(c.text, 'Приві');
+      expect(field.focusNode!.hasPrimaryFocus, isTrue);
+      await t.pump(const Duration(milliseconds: 500));
+    },
+  );
+  for (final language in ['en', 'uk', 'ru']) {
+    testWidgets(
+      'detached launcher • keyboard actions, focus and Escape • $language',
+      (t) async {
+        final h = _Harness(t);
+        await h.start(language: language, width: language == 'en' ? 680 : 460);
+        expect(h.callsFor('private'), isEmpty);
+        expect(h.callsFor('files'), isEmpty);
+        await h.search('writer');
+        expect(find.text('Example Writer'), findsOneWidget);
+        await h.key(LogicalKeyboardKey.keyK, ctrl: true);
+        final copy = tr('Копировать название', 'Copy name', 'Скопіювати назву');
+        expect(find.text(copy), findsOneWidget);
+        await h.key(LogicalKeyboardKey.escape);
+        expect(find.text(copy), findsNothing);
+        expect(h.closes, 0);
+        await h.key(LogicalKeyboardKey.enter);
+        expect(h.callsFor('launch'), ['app:writer']);
+        expect(h.closes, 1);
+      },
+    );
+  }
+
+  testWidgets('calculator result is copied without a file or private query', (
+    t,
+  ) async {
+    final h = _Harness(t);
+    await h.start();
+    await h.custom.setPermissions(notes: true, clipboard: true);
+    await h.search('2 + 3 * 7');
+    expect(find.text('23'), findsOneWidget);
+    expect(h.callsFor('private'), isEmpty);
+    expect(h.callsFor('files'), isEmpty);
+    await h.key(LogicalKeyboardKey.enter);
+    expect(h.copies, ['23']);
+    expect(h.closes, 1);
+  });
+
+  testWidgets(
+    'file mode strips its prefix, allows Copy path and never opens a restricted result',
+    (t) async {
+      final h = _Harness(t);
+      await h.start();
+      await h.custom.setPermissions(notes: true);
+      await h.search('files paper');
+      expect(h.callsFor('files'), ['paper']);
+      expect(h.callsFor('private'), isEmpty);
+      expect(find.text('paper.txt'), findsOneWidget);
+      expect(find.text('paper folder'), findsOneWidget);
+      await h.key(LogicalKeyboardKey.keyK, ctrl: true);
+      expect(find.text('Show in folder'), findsOneWidget);
+      await t.tap(find.text('Copy path'));
+      await t.pump();
+      expect(h.copies, [r'C:\Example\paper.txt']);
+      await h.search('file paper');
+      await h.key(LogicalKeyboardKey.arrowDown);
+      await h.key(LogicalKeyboardKey.enter);
+      expect(h.callsFor('reveal'), ['file:2']);
+      expect(h.callsFor('launch'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'no private lookup before opt-in, Ctrl+, opens both switches, query minimum applies',
+    (t) async {
+      final h = _Harness(t);
+      await h.start();
+      await h.search('personal');
+      expect(h.callsFor('private'), isEmpty);
+      await h.key(LogicalKeyboardKey.comma, ctrl: true);
+      expect(find.byType(Switch), findsNWidgets(2));
+      await t.tap(find.byType(Switch).first);
+      await t.pumpAndSettle();
+      expect(h.custom.notes, isTrue);
+      expect(h.custom.clipboard, isFalse);
+      await h.key(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+      expect(h.callsFor('private'), ['personal']);
+      h.calls.clear();
+      await h.search('x');
+      expect(h.callsFor('private'), isEmpty);
+      await h.search('sample');
+      expect(h.callsFor('private'), ['sample']);
+      expect(find.text('Synthetic note'), findsOneWidget);
+      expect(find.text('Synthetic clip'), findsNothing);
+      await h.key(LogicalKeyboardKey.enter);
+      expect(h.callsFor('copyPrivate'), ['note:1']);
+      expect(h.closes, 1);
+    },
+  );
+
+  testWidgets('revoking one permission removes only its results', (t) async {
+    final h = _Harness(t);
+    await h.start();
+    await h.custom.setPermissions(notes: true, clipboard: true);
+    await h.search('examplequery');
+    expect(find.text('Synthetic note'), findsOneWidget);
+    expect(find.text('Synthetic clip'), findsOneWidget);
+    await h.custom.setPermissions(notes: false);
+    await t.pump();
+    expect(find.text('Synthetic note'), findsNothing);
+    expect(find.text('Synthetic clip'), findsOneWidget);
+    await h.key(LogicalKeyboardKey.enter);
+    expect(h.callsFor('copyPrivate'), ['clip:1']);
+  });
+
+  testWidgets('a delayed file result cannot overwrite the current query', (
+    t,
+  ) async {
+    final h = _Harness(t);
+    await h.start();
+    await h.search('file oldquery');
+    await h.search('file paper');
+    h.blocked.complete([
+      {'id': 'file:old', 'name': 'stale.txt', 'path': r'C:\Example\stale.txt'},
+    ]);
+    await t.pumpAndSettle();
+    expect(find.text('paper.txt'), findsOneWidget);
+    expect(find.text('stale.txt'), findsNothing);
+  });
+}

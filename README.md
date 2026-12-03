@@ -1,30 +1,79 @@
 <div align="center">
 
-<img src="docs/icon.png" alt="" width="96" height="96">
+<img src="docs/icon.png" alt="" width="104" height="104">
 
 # Oh My System
 
-**A keyboard launcher, offline dictation and a small desktop companion for Windows.**
+**Launch apps, dictate offline and follow your AI agents on Windows.**
 
-[Download for Windows x64](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.11/OhMySystem-0.5.11-windows-x64-setup.exe) &nbsp;·&nbsp; [Portable ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.11/OhMySystem-0.5.11-windows-x64.zip) &nbsp;·&nbsp; [Release notes](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.11)
+[Launcher](#oms-launcher) &nbsp;·&nbsp; [Island](#oms-island) &nbsp;·&nbsp; [Voice](#oms-voice) &nbsp;·&nbsp; [Workspace](#workspace) &nbsp;·&nbsp; [Extensions](docs/extensions.md)
+
+<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OhMySystem-0.5.12-windows-x64-setup.exe"><img src="docs/badges/setup.svg" alt="Install for Windows x64"></a>&nbsp;
+<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OhMySystem-0.5.12-windows-x64.zip"><img src="docs/badges/portable.svg" alt="Download portable ZIP"></a>&nbsp;
+<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OMS-Launcher.mp4"><img src="docs/badges/watch.svg" alt="Watch the Launcher demo (MP4)"></a>
+
+<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.12"><img src="docs/badges/release.svg" alt="Release v0.5.12"></a>
+<a href="#get-started"><img src="docs/badges/platform.svg" alt="Windows x64"></a>
+<a href="LICENSE"><img src="docs/badges/license.svg" alt="AGPL-3.0-only"></a>
 
 English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [Русский](docs/guide.ru.md)
 
 </div>
 
-Press **Ctrl+Alt+L** to find an app, start a focus timer or jump back to your latest agent session. A small island at the top of your screen shows what’s running. When everything goes quiet, it shrinks to a drop.
-
 <p align="center">
-  <img src="docs/side-widgets.png" alt="An agent update with a clock, CPU and RAM usage, and volume controls pinned alongside it" width="816">
+  <a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OMS-Launcher.mp4"><img src="docs/launcher.gif" alt="OMS Launcher keyboard walkthrough. Open the MP4 demo." width="720"></a>
 </p>
+
+| Start here | What happens |
+| --- | --- |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>L</kbd> | **Launcher** opens a translucent search window in the middle of the screen. The top island stays in place. |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> | **Voice** starts listening. Press again to insert your words into the active field. |
+| Hover over the drop | **Island** expands at the top of your screen. Check an agent update, pause a track or start a focus session. |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>I</kbd> | **Workspace** brings up your widgets, sessions, files, notes and clipboard history. |
 
 ## OMS Launcher
 
-Type a few letters, move with **↑** and **↓**, then press **Enter**. Try `sound` for Windows audio settings, `25` for a focus session or `notes` to open your notebook. Built-in commands accept English, Ukrainian and Russian search terms in any interface language. If nothing matches, OMS also checks the same keys on English, Ukrainian and Russian layouts.
+Open the launcher from the magnifying glass, tray menu or **Ctrl+Alt+L**. Start typing immediately. Move with **↑** and **↓**, press **Enter** to run the highlighted result and **Esc** to go back. **Ctrl+K** opens actions for the selected item. **Ctrl+,** opens **Customize launcher**.
 
 <p align="center">
-  <img src="docs/launcher.png" alt="OMS Launcher showing search results and keyboard controls" width="660">
+  <img src="docs/launcher.png" alt="The standalone OMS search window with the selected command and its keyboard hints" width="690">
 </p>
+
+### Try these searches
+
+| Type | Result |
+| --- | --- |
+| `sound` or `звук` | Open Windows sound settings. Built-in commands accept English, Ukrainian and Russian in any interface language. |
+| `25` | Start a 25-minute focus session on the island. |
+| `20% of 150` or `sqrt(81) + 5` | Get **30** or **14**. Use Enter to copy the answer. |
+| `1 GiB to MiB` or `32°F to C` | Convert data sizes or temperatures. Distance, area, weight, volume, time and speed also work. |
+| `50 USD to EUR` | See a reference conversion and the rate date. [Frankfurter](https://frankfurter.dev/) supplies the rate table. OMS sends the same request for every pair, without your amount or search text. The cache refreshes on demand after six hours. |
+| `file invoice` | Find files and folders by name. Press **Ctrl+K** to copy a path or show the item in Explorer. |
+| `move window left` or `center window` | Position the app that had focus before you opened Launcher. You can also move it right, maximize, restore or minimize it. |
+| `new desktop`, `next desktop`, `previous desktop` or `task view` | Use the corresponding Windows virtual desktop controls. |
+| `spotify`, `notes` or `sessions` | Jump straight into a module. |
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/calculator.png" alt="A calculation in the search field with its result" width="420"><br><strong>Calculate in place</strong><br>Use decimal points or commas. Calculations and unit conversions work offline.</td>
+<td width="50%" valign="top"><img src="docs/actions.png" alt="Actions for a selected search result" width="420"><br><strong>Choose an action</strong><br>Press Ctrl+K to see what you can do with the selected result.</td>
+</tr>
+</table>
+
+If nothing matches, OMS tries the same keys on the other two keyboard layouts. For example, `срфепзе` finds ChatGPT when it is installed. Windows keeps your current layout.
+
+**Local files.** Name search starts at two characters. Add `file ` to narrow the search. OMS checks Desktop, Downloads, Documents, Pictures, Videos and Music on local fixed drives. Windows Search provides indexed matches. A short scan of the same folders also catches some recent or unindexed items. Results are limited to 32. Hidden items, system files, offline placeholders and junctions are skipped. Common documents and media open directly. For other types, use Explorer. OMS reads names and paths only.
+
+### Make it yours
+
+Open **Customize launcher** with the sliders button or **Ctrl+,**.
+
+- **Quicklink** gives a web address a short name. Save your team's project board as `board`.
+- **Custom command** gives an installed app or OMS action an alias. Map `write` to Quick notes.
+- **Extension** imports a JSON collection of commands and links. Review its destinations before enabling it. [Build your first extension](docs/extensions.md).
+- **Note contents** and **Clipboard history** are separate opt-ins. Enter copies a matching private result to the Windows clipboard. Keep both off when sharing your screen. If you use Windows clipboard sync, copied text may reach your other devices.
+
+Links, commands, extension definitions and search permissions live in `%LOCALAPPDATA%\IslandBot\launcher.json` as plain text. Avoid URLs with private tokens.
 
 Under **Settings → OMS Launcher**, you can use a single press of **Win** to open the launcher. Shortcuts such as **Win+E** still work. You can also assign the **Copilot** key to an installed app such as ChatGPT. This binding covers **Win+Shift+F23** and **Win+C** while OMS runs. Both options start off and depend on your keyboard and other shortcut handlers.
 
@@ -40,11 +89,11 @@ Windows supplies a rough direction while the pointer is nearby. OMS keeps no cur
 
 ## Get started
 
-**0.5.11+19** is a Windows x64 preview. New installations start in English. Choose **EN**, **UK** or **RU** in Settings to switch languages immediately. Updates keep your saved choice.
+**0.5.12+20** is a Windows x64 preview. New installations start in English. Choose **EN**, **UK** or **RU** in Settings to switch languages immediately. Updates keep your saved choice.
 
-- **Install** with the [setup wizard](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.11/OhMySystem-0.5.11-windows-x64-setup.exe). Choose English, Ukrainian or Russian in the installer. It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\OhMySystem`. A desktop shortcut is optional.
-- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.11/OhMySystem-0.5.11-windows-x64.zip) and opening `OhMySystem.exe`. Keep the libraries, voice models, `data` and `agents` folders together. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. OMS checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.11/OhMySystem-0.5.11-windows-x64-setup.exe.sha256).
+- **Install** with the [setup wizard](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OhMySystem-0.5.12-windows-x64-setup.exe). Choose English, Ukrainian or Russian in the installer. It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\OhMySystem`. A desktop shortcut is optional.
+- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OhMySystem-0.5.12-windows-x64.zip) and opening `OhMySystem.exe`. Keep the libraries, voice models, `data` and `agents` folders together. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. OMS checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OhMySystem-0.5.12-windows-x64-setup.exe.sha256).
 
 | To do this | Use |
 | --- | --- |
@@ -62,7 +111,7 @@ Windows supplies a rough direction while the pointer is nearby. OMS keeps no cur
 | Change the look | Choose **Settings → Island → Appearance**. Pick a theme or edit five colors with RGB or HEX |
 | Adjust idle behavior | Pick 15 seconds, 1 minute, 3 minutes or never. The main panel collapses after 20 idle seconds |
 
-## Offline dictation
+## OMS Voice
 
 Place the cursor in a text field. Press **Ctrl+Alt+Space**, speak, then press it again to insert the text. **Esc** cancels. If you switched windows, refocus the field and press **Ctrl+Alt+J** to paste the last phrase. OMS never presses Enter.
 
@@ -81,7 +130,13 @@ TinyASR picks a language for each decoding pass. Mixed-language sentences can lo
 
 The last phrase stays available until you forget it or quit. The voice filter in **Clipboard** shows earlier phrases when history is enabled. Pausing history also pauses transcript storage. Notes are unencrypted, and Windows can sync clipboard contents across devices.
 
-## Desktop island
+## OMS Island
+
+The island stays at the top of the primary display. An agent update briefly stretches the pill. Click the message to open the linked chat or expand the island to read the steps. When idle, it shrinks back to a drop.
+
+<p align="center">
+  <img src="docs/side-widgets.png" alt="An agent update with a clock, CPU and RAM usage, and volume controls pinned alongside it" width="816">
+</p>
 
 ### Focus and appearance
 
@@ -104,6 +159,8 @@ Open **Settings → AI agent** and pick one source. Codex is the default. The pi
 **Claude Code, Cursor, Gemini CLI, Antigravity, OpenCode and Hermes** have experimental adapters. They require manual setup and have not been verified with the real clients. For hook-based tools, use **Copy JSON** and merge the entries with your existing configuration. For OpenCode or Hermes, open **Adapters folder** and copy the plugin to the indicated location. Restart the agent. See the [adapter guide](docs/agents.md).
 
 Adapters report task status and steps, including input requests when supported. Review permissions inside the agent. Clicking an experimental agent alert opens the corresponding task in Sessions. Chat links, final replies and pasting files into a draft remain Codex features.
+
+<img src="docs/agents.png" alt="Agent selection and monitoring settings" width="560">
 
 ### Live activities
 
@@ -152,6 +209,8 @@ Clicking outside collapses the island by default. Change this in **Settings → 
 
 Select **Customize** to drag tiles or move them with arrows. Click a tile in edit mode to change its size (1×1, 2×1, 1×2 or 2×2), background, local picture and accent. **Music → Album art** fills the tile with the current artwork when supplied. **Show media subtitle** displays an extra line of metadata below the artist when the player supplies it. Synchronized lyrics are unavailable. The board packs tiles into two to four columns. Your layout and colors survive restarts. Keep local images in place. The workspace and Spotify can expand to 816 logical pixels.
 
+<img src="docs/widget-editor.png" alt="Customize a widget with a different size, background and accent" width="620">
+
 **Sessions.** Search by project, task number, reply or step. Select a task to review its timestamped activity and copy an available answer. Pin tasks you want to keep at the top. Clearing history preserves pinned and running tasks. The journal holds up to 64 tasks, including up to 16 pins, with up to 96 steps and 65,536 characters of reply per task. Use **In memory** in Sessions to opt into encrypted local storage. The launch icon opens a known Codex thread using the registered Windows handler. Entries without a verified thread ID have no link. After 30 minutes of silence, a task is marked as having no updates.
 
 **Files.** Drop files onto the island or click **Add**. The pocket holds up to 100 local files. New items point to their originals until you quit. Click **Save** to keep copies of the selected temporary files across restarts. With no selection, this saves all temporary items. Further actions on a saved row use its copy. Removing a row leaves both the original and any saved copy on disk. Drag a file out to copy it, reveal it in Explorer or copy its path. Select files to create a ZIP, or leave everything unselected to archive the whole pocket. Use a new ZIP filename. Duplicate names get numbered inside the archive. Folders, network paths and reparse points are unsupported.
@@ -198,10 +257,10 @@ flutter build windows --release
 
 The release bundle is in `build/windows/x64/runner/Release`. Stage the portable ZIP with its guides, licenses and `agents` directory. [Build and test the installer](docs/updates.md) with Inno Setup, then upload the ZIP, setup EXE and both SHA-256 files manually to GitHub Releases.
 
-To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.11/OhMySystem-0.5.11-windows-x64.zip.sha256).
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OhMySystem-0.5.12-windows-x64.zip.sha256).
 
 ```powershell
-$zip = "OhMySystem-0.5.11-windows-x64.zip"
+$zip = "OhMySystem-0.5.12-windows-x64.zip"
 $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```
@@ -218,9 +277,9 @@ ffmpeg -y -framerate 20 -i .tools/little-one/frame%03d.png -filter_complex '[0:v
 
 ## Limitations and contributions
 
-[Report an issue](https://github.com/shastitko1970-netizen/OhMySystem/issues/new/choose)
+[Report an issue](https://github.com/shastitko1970-netizen/OhMySystem/issues/new/choose) · [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md)
 
-- The primary monitor is the only supported display. Focus sessions reset when the app exits.
+- The island stays on the primary monitor. Launcher uses the monitor under your pointer. Focus sessions reset when the app exits.
 - If **Ctrl+Alt+V** is taken, automatic mode tries **Ctrl+Alt+Shift+V**, then **Ctrl+Alt+B**. Check the active shortcut in the tray menu. If another program owns **Ctrl+Alt+I**, use the grid or the context menu. The menu displays the shortcut only when Windows registered it successfully.
 - Flutter on Windows can crash while an accessibility client reads a changing interface. See [Flutter issue 195399](https://github.com/flutter/flutter/issues/195399). Relaunch OMS if it disappears.
 - Please include Windows version, scaling and reproduction steps in bug reports. Remove private messages, account names, local paths and credentials. For UI changes, include a screenshot and a reduced-motion check.
@@ -238,4 +297,6 @@ OMS is an independent project with an original mascot. It is not affiliated with
 
 ## License
 
-Copyright © 2026 IslandBot contributors. Distributed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only).
+Copyright © 2026 IslandBot contributors. OMS 0.5.12 uses the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). Earlier releases retain their original terms.
+
+TinyASR and its model retain [GPL-3.0-or-later](voice/GPL-3.0.txt). See the [voice component notices](voice/TinyASR.txt) for upstream sources and other licenses.

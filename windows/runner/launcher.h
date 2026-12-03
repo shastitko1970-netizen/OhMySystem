@@ -13,6 +13,7 @@ class Launcher {
 
   bool HandleMessage(UINT message, WPARAM wparam);
   bool shortcut_ready() const;
+  void RememberTarget(HWND foreground);
   void Open();
   void Shutdown();
 

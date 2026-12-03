@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="161" height="28" viewBox="0 0 161 28" role="img" aria-label="RELEASE v0.5.12">
+  <style>.label{fill:#4e5764}.value{fill:#655299}.icon{stroke:#4e5764}@media(prefers-color-scheme:dark){.label{fill:#d2d6de}.value{fill:#ccb7ff}.icon{stroke:#d2d6de}}</style>
+  <path class="icon" d="M3 4h9l9 9-8 8-10-10ZM8 8h.1" transform="translate(5 5) scale(.76)" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+  <g font-family="Consolas,monospace" font-size="13" font-weight="600">
+    <text class="label" x="29" y="19">RELEASE</text>
+    <text class="value" x="94" y="19">v0.5.12</text>
+  </g>
+</svg>

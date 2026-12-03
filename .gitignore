@@ -28,3 +28,5 @@ docs/*.png
 !docs/agents.png
 !docs/icon.png
 !docs/launcher.png
+!docs/actions.png
+!docs/calculator.png

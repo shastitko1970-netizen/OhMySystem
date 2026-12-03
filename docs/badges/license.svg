@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="182" height="28" viewBox="0 0 182 28" role="img" aria-label="LICENSE AGPL-3.0">
+  <style>.label{fill:#4e5764}.value{fill:#655299}.icon{stroke:#4e5764}@media(prefers-color-scheme:dark){.label{fill:#d2d6de}.value{fill:#ccb7ff}.icon{stroke:#d2d6de}}</style>
+  <path class="icon" d="M12 2v18m-5 0h10M4 6h16M5 6l-4 9h8Zm14 0-4 9h8Z" transform="translate(5 5) scale(.76)" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+  <g font-family="Consolas,monospace" font-size="13" font-weight="600">
+    <text class="label" x="29" y="19">LICENSE</text>
+    <text class="value" x="95" y="19">AGPL-3.0</text>
+  </g>
+</svg>

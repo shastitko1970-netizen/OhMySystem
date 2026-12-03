@@ -402,8 +402,6 @@ bool FlutterWindow::OnCreate() {
           return false;
         if (clipboard_ && GetForegroundWindow() != GetHandle())
           clipboard_->RememberTarget(GetForegroundWindow());
-        RestoreIsland();
-        SetInteractive(true);
         return true;
       });
   vault_ = std::make_unique<VaultBridge>(
@@ -432,6 +430,22 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), "island/desktop",
       &flutter::StandardMethodCodec::GetInstance());
   channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "palette" && call.arguments() && !closing_) {
+      if(auto pid=std::get_if<int32_t>(call.arguments()); pid && *pid>0) {
+        AllowSetForegroundWindow(static_cast<DWORD>(*pid));
+      } else {
+        HWND previous = GetForegroundWindow();
+        launcher_->RememberTarget(previous);
+        if (clipboard_ && previous != GetHandle()) clipboard_->RememberTarget(previous);
+      }
+      result->Success(flutter::EncodableValue(true));
+      return;
+    }
+    if (call.method_name() == "restoreModule") {
+      RestoreIsland();
+      result->Success();
+      return;
+    }
     if (call.method_name() == "shape") {
       const auto* args = std::get_if<flutter::EncodableList>(call.arguments());
       if (args && (args->size() == 2 || args->size() == 3)) {

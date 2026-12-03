@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="195" height="42" viewBox="0 0 195 42" role="img" aria-label="Install for Windows">
+  <rect x=".5" y=".5" width="194" height="41" rx="11" fill="#b4f0d6" stroke="#94dfbd"/>
+  <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" transform="translate(14 9)" stroke="#10261f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="46" y="26" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="600" fill="#10261f">Install for Windows</text>
+</svg>

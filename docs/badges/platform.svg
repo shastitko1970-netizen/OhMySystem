@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="148" height="28" viewBox="0 0 148 28" role="img" aria-label="WINDOWS x64">
+  <style>.label{fill:#4e5764}.value{fill:#655299}.icon{stroke:#4e5764}@media(prefers-color-scheme:dark){.label{fill:#d2d6de}.value{fill:#ccb7ff}.icon{stroke:#d2d6de}}</style>
+  <path class="icon" d="M3 4h8v7H3zM14 4h7v7h-7zM3 14h8v7H3zM14 14h7v7h-7z" transform="translate(5 5) scale(.76)" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+  <g font-family="Consolas,monospace" font-size="13" font-weight="600">
+    <text class="label" x="29" y="19">WINDOWS</text>
+    <text class="value" x="104" y="19">x64</text>
+  </g>
+</svg>

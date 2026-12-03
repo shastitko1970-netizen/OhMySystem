@@ -1,0 +1,134 @@
+#pragma once
+#include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+#include <windows.h>
+#include <algorithm>
+#include <memory>
+
+// Standalone rendering host. Requests travel only over the parent-owned
+// anonymous pipes. The host owns no system integrations or global keys.
+class PaletteWindow {
+  using Value = flutter::EncodableValue;
+  using Channel = flutter::MethodChannel<Value>;
+  HWND window_ = nullptr;
+  HWND child_ = nullptr;
+  HWND previous_ = nullptr;
+  bool ready_ = false;
+  bool shown_ = false;
+  bool pending_ = false;
+  std::unique_ptr<flutter::FlutterViewController> view_;
+  std::unique_ptr<Channel> bridge_;
+  static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_NCCREATE) SetWindowLongPtr(h, GWLP_USERDATA,
+      reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCT*>(l)->lpCreateParams));
+    auto* self = reinterpret_cast<PaletteWindow*>(GetWindowLongPtr(h, GWLP_USERDATA));
+    if (self) {
+      if (m == WM_CLOSE || (m == WM_ACTIVATE && LOWORD(w)==WA_INACTIVE && self->shown_)) {
+        self->Hide(m == WM_CLOSE);
+        return 0;
+      }
+      if (m == WM_SETFOCUS && self->child_) SetFocus(self->child_);
+      if (m == WM_ERASEBKGND) return 1;
+      if (self->view_) {
+        auto handled = self->view_->HandleTopLevelWindowProc(h,m,w,l);
+        if (handled) return *handled;
+      }
+    }
+    return DefWindowProc(h,m,w,l);
+  }
+  void Release() {
+    if (bridge_) bridge_->SetMethodCallHandler(nullptr);
+    bridge_.reset();
+    child_ = nullptr;
+    ready_ = false;
+    auto old = std::move(view_);
+    old.reset();
+  }
+  void Place() {
+    POINT p{};
+    GetCursorPos(&p);
+    MONITORINFO mi{sizeof(MONITORINFO)};
+    GetMonitorInfo(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi);
+    auto r = mi.rcWork;
+    SetWindowPos(window_,nullptr,r.left+8,r.top+8,0,0,SWP_NOACTIVATE|SWP_NOSIZE|SWP_NOZORDER);
+    int dpi = static_cast<int>(GetDpiForWindow(window_));
+    const int w = (std::min)(MulDiv(696,dpi,96),static_cast<int>(r.right-r.left)-24);
+    const int h = (std::min)(MulDiv(456,dpi,96),static_cast<int>(r.bottom-r.top)-24);
+    SetWindowPos(window_,HWND_TOPMOST,(r.left+r.right-w)/2,(r.top+r.bottom-h)/2,
+                 w,h,SWP_NOACTIVATE);
+    const int corner=MulDiv(36,dpi,96);
+    auto region=CreateRoundRectRgn(0,0,w+1,h+1,corner,corner);
+    if (!SetWindowRgn(window_,region,TRUE)) DeleteObject(region);
+    if(child_) MoveWindow(child_,0,0,w,h,TRUE);
+  }
+ public:
+  ~PaletteWindow() {
+    if (!window_) return;
+    SetWindowLongPtr(window_,GWLP_USERDATA,0);
+    Release();
+    DestroyWindow(window_);
+  }
+  bool active() const { return pending_ || shown_; }
+  void Hide(bool restore) {
+    if(!active()) return;
+    shown_=pending_=false;
+    bool ours = GetForegroundWindow()==window_;
+    ShowWindow(window_,SW_HIDE);
+    if (bridge_ && ready_) bridge_->InvokeMethod("dismiss",nullptr);
+    if (restore && ours && previous_ && IsWindow(previous_)) SetForegroundWindow(previous_);
+  }
+  bool Create() {
+    if(!window_) {
+      WNDCLASS wc{};
+      wc.hInstance=GetModuleHandle(nullptr);
+      wc.lpfnWndProc=Proc;
+      wc.lpszClassName=L"OMS_LAUNCHER_WINDOW";
+      wc.hCursor=LoadCursor(nullptr,IDC_ARROW);
+      RegisterClass(&wc);
+      window_=CreateWindowEx(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED,
+        wc.lpszClassName,L"OMS Launcher",WS_POPUP|WS_CLIPCHILDREN,
+        0,0,640,420,nullptr,nullptr,wc.hInstance,this);
+      if (!window_) return false;
+      SetLayeredWindowAttributes(window_,0,243,LWA_ALPHA);
+    }
+    previous_=GetForegroundWindow();
+    Place();
+    {
+      RECT rect{};
+      GetClientRect(window_, &rect);
+      flutter::DartProject project(L"data");
+      project.set_dart_entrypoint("launcherMain");
+      view_=std::make_unique<flutter::FlutterViewController>(rect.right,rect.bottom,project);
+      if(!view_->engine() || !view_->view()) {pending_=false; Release(); return false;}
+      child_=view_->view()->GetNativeWindow();
+      SetParent(child_,window_);
+      MoveWindow(child_,0,0,rect.right,rect.bottom,TRUE);
+      auto messenger=view_->engine()->messenger();
+      bridge_=std::make_unique<Channel>(messenger,"oms/palette",&flutter::StandardMethodCodec::GetInstance());
+      bridge_->SetMethodCallHandler([this](const auto& call,auto result) {
+        if(call.method_name()=="ready") {ready_=true;}
+        else if(call.method_name()=="toggle") {
+          if(active()) Hide(true);
+          else {
+            previous_=GetForegroundWindow();
+            Place();
+            pending_=true;
+            bridge_->InvokeMethod("present",std::make_unique<Value>(*call.arguments()));
+          }
+        }
+        else if(call.method_name()=="painted" && pending_) {
+          pending_=false;
+          shown_=true;
+          ShowWindow(window_,SW_SHOW);
+          SetForegroundWindow(window_);
+          SetFocus(child_);
+          view_->ForceRedraw();
+        } else if(call.method_name()=="hide") Hide(true);
+        result->Success();
+      });
+      view_->ForceRedraw();
+    }
+    return true;
+  }
+};
