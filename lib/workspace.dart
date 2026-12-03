@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'widget_board.dart';
+import 'widget_tiles.dart';
 import 'notebook.dart';
 import 'desktop.dart';
 import 'clipboard_history.dart';
@@ -16,11 +18,21 @@ class WorkspacePanel extends StatefulWidget {
     required this.journal,
     required this.pocket,
     required this.section,
+    required this.preferences,
+    required this.configure,
+    required this.tilesData,
+    required this.shortcut,
+    required this.chooseShortcut,
     required this.clips,
     required this.clipRequest,
     required this.onClose,
   });
   final IslandColors colors;
+  final IslandPreferences preferences;
+  final ValueChanged<IslandPreferences> configure;
+  final TileData Function() tilesData;
+  final ValueNotifier<String> shortcut;
+  final Future<bool> Function(String) chooseShortcut;
   final SessionJournal journal;
   final Pocket pocket;
   final ValueNotifier<int> section, clipRequest;
@@ -32,7 +44,7 @@ class WorkspacePanel extends StatefulWidget {
 
 class _WorkspacePanelState extends State<WorkspacePanel> {
   bool hotkey = false;
-  String clipHotkey = '';
+  String issue = '';
   final visited = <int>{};
   @override
   void initState() {
@@ -45,7 +57,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   Future<void> checkShortcut() async {
     try {
       final ck = await Desktop.channel.invokeMethod<String>('clipboardHotkey');
-      if (mounted && ck != null) setState(() => clipHotkey = ck);
+      if (mounted && ck != null) widget.shortcut.value = ck;
       final ready = await workspaceChannel.invokeMethod<bool>('hotkeyReady');
       if (mounted && ready == true) setState(() => hotkey = true);
     } on PlatformException {
@@ -80,8 +92,9 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
       Icons.folder_open_rounded,
       Icons.edit_note_rounded,
       Icons.content_paste_rounded,
+      Icons.dashboard_rounded,
     ];
-    const labels = ['Сессии', 'Файлы', 'Заметки', 'Буфер'];
+    const labels = ['Сессии', 'Файлы', 'Заметки', 'Буфер', 'Виджеты'];
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.digit1, control: true): () =>
@@ -92,6 +105,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
             widget.section.value = 2,
         const SingleActivator(LogicalKeyboardKey.digit4, control: true): () =>
             widget.section.value = 3,
+        const SingleActivator(LogicalKeyboardKey.digit5, control: true): () =>
+            widget.section.value = 4,
       },
       child: Focus(
         autofocus: true,
@@ -128,14 +143,76 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                           ),
                         ),
                         const Spacer(),
-                        Text(
-                          index == 3 && clipHotkey.isNotEmpty
-                              ? clipHotkey
-                              : hotkey
-                              ? 'Ctrl + Alt + I'
-                              : 'Рабочая панель',
-                          style: TextStyle(color: c.muted, fontSize: 12),
-                        ),
+                        if (index == 3) ...[
+                          if (issue.isNotEmpty)
+                            Text(
+                              issue,
+                              style: TextStyle(color: c.accent, fontSize: 11),
+                            ),
+                          ValueListenableBuilder<String>(
+                            valueListenable: widget.shortcut,
+                            builder: (_, key, _) => PopupMenuButton<String>(
+                              tooltip: 'Клавиши буфера',
+                              color: c.panel,
+                              initialValue:
+                                  widget.preferences.clipboardShortcut,
+                              onSelected: (v) async {
+                                final ok = await widget.chooseShortcut(v);
+                                if (mounted)
+                                  setState(() => issue = ok ? '' : 'Занято · ');
+                              },
+                              itemBuilder: (_) => [
+                                for (final s in [
+                                  'auto',
+                                  'Ctrl+Alt+B',
+                                  'Ctrl+Shift+V',
+                                  'Ctrl+Alt+Shift+V',
+                                ])
+                                  PopupMenuItem(
+                                    value: s,
+                                    child: Text(
+                                      s == 'auto'
+                                          ? 'Авто · Ctrl+Alt+V'
+                                          : s == 'Ctrl+Shift+V'
+                                          ? 'Ctrl+Shift+V · заменит вставку без стиля'
+                                          : s,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: c.text,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.keyboard_rounded,
+                                    size: 16,
+                                    color: c.accent,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    key.isEmpty ? 'Назначить клавиши' : key,
+                                    style: TextStyle(
+                                      color: c.text,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.expand_more_rounded,
+                                    color: c.muted,
+                                    size: 16,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ] else
+                          Text(
+                            hotkey ? 'Ctrl + Alt + I' : 'Рабочая панель',
+                            style: TextStyle(color: c.muted, fontSize: 12),
+                          ),
                         const SizedBox(width: 10),
                       ],
                     ),
@@ -154,9 +231,12 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                         AnimatedAlign(
                           duration: speed,
                           curve: Curves.easeOutCubic,
-                          alignment: Alignment(index * 2 / 3 - 1.0, 0),
+                          alignment: Alignment(
+                            ((index + 1) % 5) * 2 / 4 - 1.0,
+                            0,
+                          ),
                           child: FractionallySizedBox(
-                            widthFactor: 1 / 4,
+                            widthFactor: 1 / 5,
                             heightFactor: 1,
                             child: DecoratedBox(
                               decoration: BoxDecoration(
@@ -173,7 +253,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                           ]),
                           builder: (_, _) => Row(
                             children: [
-                              for (int i = 0; i < 4; i++)
+                              for (final i in const [4, 0, 1, 2, 3])
                                 Expanded(
                                   child: Semantics(
                                     selected: index == i,
@@ -253,7 +333,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                       index: index,
                       sizing: StackFit.expand,
                       children: [
-                        for (int i = 0; i < 4; i++)
+                        for (int i = 0; i < 5; i++)
                           TickerMode(
                             enabled: index == i,
                             child: ExcludeFocus(
@@ -279,6 +359,25 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                                             colors: c,
                                           ),
                                           2 => Notebook(colors: c),
+                                          4 => ListenableBuilder(
+                                            listenable: Listenable.merge([
+                                              widget.journal,
+                                              widget.pocket,
+                                              widget.clips,
+                                            ]),
+                                            builder: (_, _) => WidgetBoard(
+                                              colors: c,
+                                              tiles: widget.preferences.tiles,
+                                              data: widget.tilesData(),
+                                              active: index == 4,
+                                              change: (tiles) =>
+                                                  widget.configure(
+                                                    widget.preferences.copyWith(
+                                                      tiles: tiles,
+                                                    ),
+                                                  ),
+                                            ),
+                                          ),
                                           _ => ClipboardPanel(
                                             history: widget.clips,
                                             colors: c,

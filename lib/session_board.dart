@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'codex_events.dart';
+import 'codex_thread.dart';
+import 'history_store.dart';
 import 'preferences.dart';
 
 enum _Filter { all, active, history, pinned }
@@ -18,6 +20,18 @@ String _time(DateTime timestamp) {
   return [t.hour, t.minute, t.second].map(two).join(':');
 }
 
+String _when(DateTime timestamp) {
+  final t = timestamp.toLocal();
+  final now = DateTime.now();
+  if (t.year == now.year && t.month == now.month && t.day == now.day) {
+    return _time(t);
+  }
+  final day = t.day.toString().padLeft(2, '0');
+  final month = t.month.toString().padLeft(2, '0');
+  final year = t.year == now.year ? '' : '.${t.year}';
+  return '$day.$month$year  ${_time(t).substring(0, 5)}';
+}
+
 class _Step {
   const _Step(this.at, this.text, this.comment);
   final DateTime at;
@@ -28,20 +42,21 @@ class _Step {
 class _Task {
   _Task(this.id, this.number, this.updated);
   final String id;
-  final int number;
+  int number;
   DateTime updated;
   DateTime? started, ended;
-  String? project;
+  String? project, threadId;
+  bool detached = false;
   String answer = '';
   bool pinned = false, expired = false, interrupted = false;
   bool fromHook = false, trimmed = false;
   final steps = <_Step>[];
 
-  bool get active => ended == null;
+  bool get active => ended == null && !detached;
   String get title => project ?? 'IslandBot';
   String get status => active
       ? 'В работе'
-      : expired
+      : expired || detached
       ? 'Нет обновлений'
       : interrupted
       ? 'Прервана'
@@ -49,10 +64,63 @@ class _Task {
   String get preview {
     if (answer.isNotEmpty)
       return _clip(answer, 160).replaceAll(RegExp(r'\s+'), ' ');
+    if (detached) return 'Нет новых событий после перезапуска';
     if (expired) return '30 минут без обновлений';
     if (interrupted) return 'Работа остановлена';
     if (steps.isNotEmpty) return steps.last.text;
     return active ? 'Ожидаю обновления' : 'Доступен только статус';
+  }
+
+  Map<String, Object?> snapshot() => {
+    'id': id,
+    'number': number,
+    'updated': updated.microsecondsSinceEpoch,
+    'started': started?.microsecondsSinceEpoch,
+    'ended': ended?.microsecondsSinceEpoch,
+    'project': project,
+    'thread': threadId,
+    'answer': answer,
+    'pinned': pinned,
+    'expired': expired,
+    'interrupted': interrupted,
+    'hook': fromHook,
+    'trimmed': trimmed,
+    'steps': [
+      for (final s in steps) [s.at.microsecondsSinceEpoch, s.text, s.comment],
+    ],
+  };
+
+  static _Task decode(Object? value) {
+    final m = value as Map;
+    DateTime time(Object? v) =>
+        DateTime.fromMicrosecondsSinceEpoch(v as int, isUtc: true);
+    final id = m['id'] as String;
+    final number = m['number'] as int;
+    final steps = m['steps'] as List;
+    if (id.isEmpty || id.length > 128 || number <= 0 || steps.length > 96) {
+      throw const FormatException();
+    }
+    final t = _Task(id, number, time(m['updated']))
+      ..started = m['started'] == null ? null : time(m['started'])
+      ..ended = m['ended'] == null ? null : time(m['ended'])
+      ..project = m['project'] as String?
+      ..threadId = m['thread'] as String?
+      ..answer = m['answer'] as String
+      ..pinned = m['pinned'] as bool
+      ..expired = m['expired'] as bool
+      ..interrupted = m['interrupted'] as bool
+      ..fromHook = m['hook'] as bool
+      ..trimmed = m['trimmed'] as bool;
+    // A restored task isn't live until the local Desktop feed confirms it.
+    t.detached = t.ended == null;
+    for (final step in steps) {
+      if (step case [int at, String text, bool comment]) {
+        t.steps.add(_Step(time(at), text, comment));
+      } else {
+        throw const FormatException();
+      }
+    }
+    return t;
   }
 
   void progress(CodexEvent event, DateTime at) {
@@ -62,7 +130,10 @@ class _Task {
     if (raw == null || raw.isEmpty) return;
     final text = _clip(raw, 1024);
     if (steps.any(
-      (s) => s.at == at && s.comment == event.comment && s.text == text,
+      (s) =>
+          s.at.isAtSameMomentAs(at) &&
+          s.comment == event.comment &&
+          s.text == text,
     ))
       return;
     final next = _Step(at, text, event.comment);
@@ -75,13 +146,166 @@ class _Task {
   }
 }
 
-/// Memory only. A hook and the local status feed use the same opaque turn id.
+/// A hook and the Desktop feed use the same opaque turn ID. Disk storage is
+/// opt-in. The encrypted snapshot itself records the choice to keep history.
 class SessionJournal extends ChangeNotifier {
+  SessionJournal({HistoryStore? store}) : _store = store;
+  HistoryStore? _store;
+  bool _enabled = false, _disposed = false, _restoring = false;
+  int _revision = 0;
+  bool get persistent => _enabled;
+  String? storageError;
+  Timer? _save;
   final _tasks = <String, _Task>{};
   final _removed = <String>{};
   int _number = 0;
   int get activeCount => _tasks.values.where((t) => t.active).length;
   int get length => _tasks.length;
+
+  _Task? get _latest {
+    _Task? latest;
+    for (final t in _tasks.values) {
+      if (latest == null ||
+          t.updated.isAfter(latest.updated) ||
+          (t.updated == latest.updated && t.number > latest.number))
+        latest = t;
+    }
+    return latest;
+  }
+
+  String? get latestProject => _latest?.title;
+  String? get latestStatus => _latest?.status;
+
+  Future<void> restore() async {
+    if (_disposed || _restoring || _enabled) return;
+    _restoring = true;
+    final revision = ++_revision;
+    final store = _store ??= HistoryStore('codex');
+    try {
+      final raw = await store.read();
+      if (_disposed || revision != _revision || raw == null) return;
+      if (raw is! List || raw.length > 64) throw const FormatException();
+      final restored = raw.map(_Task.decode).toList();
+      if (restored.where((t) => t.pinned).length > 16 ||
+          restored.map((t) => t.id).toSet().length != restored.length) {
+        throw const FormatException();
+      }
+      // The scanner may have published events while DPAPI was decoding.
+      final live = _tasks.values.toList();
+      _tasks.clear();
+      for (final t in restored) {
+        if (_removed.contains(t.id)) continue;
+        if (t.number > _number) _number = t.number;
+        _tasks[t.id] = t;
+      }
+      for (final t in live) {
+        final old = _tasks[t.id];
+        if (old == null) {
+          t.number = ++_number;
+        } else {
+          t.number = old.number;
+          t.pinned = t.pinned || old.pinned;
+          t.project ??= old.project;
+          t.threadId ??= old.threadId;
+          t.started ??= old.started;
+          if (old.ended != null && t.ended == null) {
+            t.ended = old.ended;
+            t.interrupted = old.interrupted;
+            t.expired = old.expired;
+            t.updated = old.updated;
+          }
+          if (t.answer.isEmpty || (old.fromHook && !t.fromHook)) {
+            t.answer = old.answer;
+            t.fromHook = old.fromHook;
+          }
+          t.trimmed = t.trimmed || old.trimmed;
+          for (final s in old.steps) {
+            t.progress(
+              CodexEvent(
+                t.id,
+                CodexPhase.progress,
+                '',
+                s.at,
+                true,
+                t.project,
+                s.text,
+                null,
+                s.comment,
+              ),
+              s.at,
+            );
+          }
+        }
+        _tasks[t.id] = t;
+        _bound();
+      }
+      _enabled = true;
+      if (live.isNotEmpty) _changed();
+    } catch (_) {
+      if (!_disposed && revision == _revision) {
+        storageError = 'Не удалось прочитать историю. Сохранение выключено.';
+      }
+    } finally {
+      _restoring = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  void _changed() {
+    if (_enabled) {
+      _save?.cancel();
+      _save = Timer(const Duration(milliseconds: 350), _write);
+    }
+    notifyListeners();
+  }
+
+  Future<void> _write() async {
+    _save?.cancel();
+    _save = null;
+    if (!_enabled) return;
+    final version = ++_revision;
+    final snapshot = [for (final task in _tasks.values) task.snapshot()];
+    String? error;
+    try {
+      await _store!.write(snapshot);
+    } catch (_) {
+      error = 'Не удалось сохранить историю на этом компьютере.';
+    }
+    if (!_disposed && version == _revision && storageError != error) {
+      storageError = error;
+      notifyListeners();
+    }
+  }
+
+  Future<void> setPersistence(bool enabled) async {
+    if (_disposed) return;
+    _save?.cancel();
+    _save = null;
+    _enabled = enabled;
+    storageError = null;
+    final version = ++_revision;
+    final store = _store ??= HistoryStore('codex');
+    notifyListeners();
+    if (enabled) return _write();
+    try {
+      await store.clear();
+    } catch (_) {
+      if (!_disposed && version == _revision) {
+        storageError =
+            'Не удалось удалить историю с диска. Повторите удаление.';
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> flush() async {
+    if (_save != null) await _write();
+    try {
+      await _store?.flush();
+    } catch (_) {
+      // Each individual write also reports its own error to the board.
+    }
+  }
 
   void _forget(String id) {
     _tasks.remove(id);
@@ -96,6 +320,8 @@ class SessionJournal extends ChangeNotifier {
       event.id,
       () => _Task(event.id, ++_number, at),
     );
+    task.detached = false;
+    if (codexThreadUri(event.threadId) != null) task.threadId = event.threadId;
     if (event.project?.trim().isNotEmpty == true) {
       task.project = _clip(event.project!.trim(), 128);
     }
@@ -126,6 +352,11 @@ class SessionJournal extends ChangeNotifier {
           }
         }
     }
+    _bound();
+    _changed();
+  }
+
+  void _bound() {
     if (_tasks.length > 64) {
       final candidates = _tasks.values.where((t) => !t.pinned).toList()
         ..sort(
@@ -137,7 +368,6 @@ class SessionJournal extends ChangeNotifier {
         );
       _forget(candidates.first.id);
     }
-    notifyListeners();
   }
 
   /// The main activity clock calls this after 30 minutes without updates.
@@ -146,32 +376,38 @@ class SessionJournal extends ChangeNotifier {
     if (task == null || !task.active) return;
     task.expired = true;
     task.ended = task.updated.add(const Duration(minutes: 30));
-    notifyListeners();
+    _changed();
   }
 
   void _pin(_Task task) {
     if (!task.pinned && _tasks.values.where((t) => t.pinned).length >= 16)
       return;
     task.pinned = !task.pinned;
-    notifyListeners();
+    _changed();
   }
 
   void _clearPast() {
     for (final t in _tasks.values.toList()) {
       if (!t.active && !t.pinned) _forget(t.id);
     }
-    notifyListeners();
+    _changed();
   }
 
   void clear() {
     _tasks.clear();
     _removed.clear();
     _number = 0;
-    notifyListeners();
+    if (_store != null) {
+      unawaited(setPersistence(false));
+    } else {
+      notifyListeners();
+    }
   }
 
   @override
   void dispose() {
+    if (_save != null) unawaited(_write());
+    _disposed = true;
     _tasks.clear();
     _removed.clear();
     super.dispose();
@@ -179,7 +415,13 @@ class SessionJournal extends ChangeNotifier {
 }
 
 class SessionBoard extends StatefulWidget {
-  const SessionBoard({super.key, required this.journal, required this.colors});
+  const SessionBoard({
+    super.key,
+    required this.journal,
+    required this.colors,
+    this.openThread = openCodexThread,
+  });
+  final Future<void> Function(Uri) openThread;
   final SessionJournal journal;
   final IslandColors colors;
 
@@ -192,7 +434,8 @@ class _SessionBoardState extends State<SessionBoard> {
   _Filter filter = _Filter.all;
   String? selected;
   bool? showAnswer;
-  bool confirm = false;
+  bool confirm = false, confirmStorage = false;
+  Uri? failedLink;
   Timer? feedback;
   String? copyStatus;
   IslandColors get c => widget.colors;
@@ -210,16 +453,34 @@ class _SessionBoardState extends State<SessionBoard> {
     feedback?.cancel();
     setState(() {
       selected = id;
+      confirmStorage = false;
+      failedLink = null;
       confirm = false;
       showAnswer = null;
       copyStatus = null;
     });
   }
 
-  Future<void> _copy(_Task task) async {
+  Future<void> _open(_Task task) async {
+    final uri = codexThreadUri(task.threadId);
+    if (uri == null) return;
+    final screen = selected;
+    try {
+      await widget.openThread(uri);
+    } catch (_) {
+      if (!mounted ||
+          selected != screen ||
+          !journal._tasks.containsKey(task.id))
+        return;
+      _select(task.id);
+      setState(() => failedLink = uri);
+    }
+  }
+
+  Future<void> _copy(_Task task, [String? link]) async {
     String message;
     try {
-      await Clipboard.setData(ClipboardData(text: task.answer));
+      await Clipboard.setData(ClipboardData(text: link ?? task.answer));
       message = 'Скопировано';
     } on Exception {
       message = 'Не удалось скопировать';
@@ -336,7 +597,7 @@ class _SessionBoardState extends State<SessionBoard> {
     final tone = t.active ? c.accent : c.muted;
     final glyph = t.active
         ? Icons.timelapse_rounded
-        : t.expired
+        : t.expired || t.detached
         ? Icons.history_rounded
         : t.interrupted
         ? Icons.stop_circle_outlined
@@ -370,7 +631,7 @@ class _SessionBoardState extends State<SessionBoard> {
                         const SizedBox(width: 6),
                         Flexible(child: label(t.status, color: tone, size: 12)),
                         const SizedBox(width: 9),
-                        label(_time(t.updated), size: 11, color: c.muted),
+                        label(_when(t.updated), size: 11, color: c.muted),
                       ],
                     ),
                     const SizedBox(height: 5),
@@ -379,12 +640,64 @@ class _SessionBoardState extends State<SessionBoard> {
                 ),
               ),
               const SizedBox(width: 4),
+              if (codexThreadUri(t.threadId) != null)
+                icon(
+                  Icons.open_in_new_rounded,
+                  'Открыть чат в Codex',
+                  () => _open(t),
+                ),
               pin(t),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Widget _storage() {
+    final error = journal.storageError;
+    final saving = journal.persistent || error != null;
+    if (error != null && !confirmStorage) {
+      return Row(
+        children: [
+          Expanded(child: label(error, color: c.muted, size: 12)),
+          TextButton(
+            onPressed: () => setState(() => confirmStorage = true),
+            child: label('Удалить с диска', color: c.accent, size: 12),
+          ),
+        ],
+      );
+    }
+    if (confirmStorage) {
+      return Row(
+        children: [
+          Expanded(
+            child: Text(
+              saving
+                  ? 'Удалить с диска все задачи, включая закреплённые? В памяти они останутся.'
+                  : 'Сохранять проекты, шаги, ответы и ссылки на чаты с шифрованием Windows?',
+              style: TextStyle(color: c.text, fontSize: 12),
+            ),
+          ),
+          TextButton(
+            onPressed: () => setState(() => confirmStorage = false),
+            child: label('Нет', color: c.muted),
+          ),
+          TextButton(
+            onPressed: () {
+              setState(() => confirmStorage = false);
+              unawaited(journal.setPersistence(!saving));
+            },
+            child: label(
+              saving ? 'Удалить с диска' : 'Сохранять',
+              color: c.accent,
+              bold: true,
+            ),
+          ),
+        ],
+      );
+    }
+    return const SizedBox.shrink();
   }
 
   Widget _list() {
@@ -432,14 +745,41 @@ class _SessionBoardState extends State<SessionBoard> {
               ),
             ),
             const SizedBox(width: 6),
+            if (journal._store != null)
+              TextButton.icon(
+                onPressed: journal._restoring
+                    ? null
+                    : () => setState(() {
+                        confirmStorage = !confirmStorage;
+                        confirm = false;
+                      }),
+                icon: Icon(
+                  journal.persistent
+                      ? Icons.lock_rounded
+                      : Icons.memory_rounded,
+                  size: 16,
+                  color: journal.persistent ? c.accent : c.muted,
+                ),
+                label: label(
+                  journal.persistent ? 'На диске' : 'В памяти',
+                  color: journal.persistent ? c.accent : c.muted,
+                  size: 12,
+                ),
+              ),
             icon(
               Icons.delete_sweep_outlined,
               'Очистить историю',
-              hasPast ? () => setState(() => confirm = !confirm) : null,
+              hasPast
+                  ? () => setState(() {
+                      confirm = !confirm;
+                      confirmStorage = false;
+                    })
+                  : null,
             ),
           ],
         ),
         const SizedBox(height: 7),
+        _storage(),
         if (confirm && hasPast)
           Row(
             children: [
@@ -495,7 +835,9 @@ class _SessionBoardState extends State<SessionBoard> {
                       const SizedBox(height: 5),
                       Text(
                         journal.length == 0
-                            ? 'История хранится только до закрытия IslandBot.'
+                            ? journal.persistent
+                                  ? 'До 64 задач в зашифрованной истории на этом компьютере.'
+                                  : 'История хранится только до закрытия IslandBot.'
                             : filter == _Filter.pinned && _search.text.isEmpty
                             ? 'Закрепите задачу кнопкой справа от неё.'
                             : 'Измените запрос или выберите другой фильтр.',
@@ -579,6 +921,13 @@ class _SessionBoardState extends State<SessionBoard> {
                 size: 12,
               ),
             ),
+            if (codexThreadUri(t.threadId) != null)
+              icon(
+                Icons.open_in_new_rounded,
+                'Открыть чат в Codex',
+                () => _open(t),
+                color: c.accent,
+              ),
             pin(t),
             if (t.answer.isNotEmpty)
               icon(
@@ -602,6 +951,18 @@ class _SessionBoardState extends State<SessionBoard> {
           ],
         ),
         const SizedBox(height: 8),
+        if (failedLink != null)
+          Row(
+            children: [
+              Expanded(
+                child: label('Не удалось открыть Codex', color: c.muted),
+              ),
+              TextButton(
+                onPressed: () => _copy(t, failedLink.toString()),
+                child: label('Скопировать ссылку', color: c.accent),
+              ),
+            ],
+          ),
         if (copyStatus != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
@@ -641,6 +1002,12 @@ class _SessionBoardState extends State<SessionBoard> {
                         ),
                       for (final step in t.steps)
                         _line(step.at, step.text, step.comment),
+                      if (t.detached)
+                        _line(
+                          t.updated,
+                          'Нет новых событий после перезапуска',
+                          false,
+                        ),
                       if (t.ended != null)
                         _line(
                           t.ended!,

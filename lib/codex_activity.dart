@@ -280,6 +280,7 @@ class ActivityScanner {
                   text,
                   comment ? null : action,
                   comment,
+                  session,
                 ),
               );
               continue;
@@ -309,7 +310,18 @@ class ActivityScanner {
                   at.isAfter(_since!) ||
                   (previous != null &&
                       now.difference(at) < const Duration(seconds: 10))) {
-                terminal = CodexEvent(id, phase, '', at, true, project);
+                terminal = CodexEvent(
+                  id,
+                  phase,
+                  '',
+                  at,
+                  true,
+                  project,
+                  null,
+                  null,
+                  false,
+                  session,
+                );
                 turn = marker[3]!;
                 continue;
               }
@@ -318,10 +330,32 @@ class ActivityScanner {
             if (old != null && old.id != id) {
               _live.remove(path);
               events.add(
-                CodexEvent(old.id, CodexPhase.completed, '', at, true),
+                CodexEvent(
+                  old.id,
+                  CodexPhase.completed,
+                  '',
+                  at,
+                  true,
+                  old.project,
+                  null,
+                  null,
+                  false,
+                  old.threadId,
+                ),
               );
             }
-            final event = CodexEvent(id, phase, '', at, true, project);
+            final event = CodexEvent(
+              id,
+              phase,
+              '',
+              at,
+              true,
+              project,
+              null,
+              null,
+              false,
+              session,
+            );
             if (old?.id != id) {
               _live[path] = event;
               events.add(event);
@@ -356,6 +390,10 @@ class ActivityScanner {
                 terminal.at,
                 true,
                 project,
+                null,
+                null,
+                false,
+                session,
               ),
             );
           }

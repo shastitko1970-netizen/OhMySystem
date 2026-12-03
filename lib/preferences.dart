@@ -1,3 +1,5 @@
+import 'widget_layout.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show Color;
@@ -80,6 +82,9 @@ class IslandPreferences {
     this.idleSeconds = 60,
     this.desktopStatus = true,
     this.clipboardEnabled = false,
+    this.tiles = starterTiles,
+    this.clipboardShortcut = 'auto',
+    this.clipboardPersistent = false,
     this.customColors,
   });
 
@@ -87,6 +92,9 @@ class IslandPreferences {
   final int idleSeconds;
   final bool desktopStatus;
   final bool clipboardEnabled;
+  final List<TileSpec> tiles;
+  final String clipboardShortcut;
+  final bool clipboardPersistent;
   final IslandColors? customColors;
   IslandColors get colors =>
       customColors ??
@@ -97,6 +105,9 @@ class IslandPreferences {
     int? idleSeconds,
     bool? desktopStatus,
     bool? clipboardEnabled,
+    List<TileSpec>? tiles,
+    String? clipboardShortcut,
+    bool? clipboardPersistent,
     IslandColors? colors,
     bool resetColors = false,
   }) => IslandPreferences(
@@ -104,6 +115,9 @@ class IslandPreferences {
     idleSeconds: idleSeconds ?? this.idleSeconds,
     desktopStatus: desktopStatus ?? this.desktopStatus,
     clipboardEnabled: clipboardEnabled ?? this.clipboardEnabled,
+    tiles: tiles ?? this.tiles,
+    clipboardShortcut: clipboardShortcut ?? this.clipboardShortcut,
+    clipboardPersistent: clipboardPersistent ?? this.clipboardPersistent,
     customColors: resetColors ? null : colors ?? customColors,
   );
 
@@ -123,7 +137,7 @@ class IslandPreferences {
     const defaults = IslandPreferences();
     try {
       final file = _file(directory);
-      if (file == null || await file.length() > 4096) return defaults;
+      if (file == null || await file.length() > 65536) return defaults;
       final data = jsonDecode(await file.readAsString());
       if (data is! Map<String, dynamic> ||
           (data.containsKey('version') && data['version'] != 1)) {
@@ -142,6 +156,17 @@ class IslandPreferences {
         idleSeconds: idle,
         desktopStatus: data['desktopStatus'] != false,
         clipboardEnabled: data['clipboardEnabled'] == true,
+        tiles: readTiles(data['tiles']),
+        clipboardShortcut:
+            const [
+              'Ctrl+Alt+V',
+              'Ctrl+Alt+Shift+V',
+              'Ctrl+Alt+B',
+              'Ctrl+Shift+V',
+            ].contains(data['clipboardShortcut'])
+            ? data['clipboardShortcut'] as String
+            : 'auto',
+        clipboardPersistent: data['clipboardPersistent'] == true,
         customColors: IslandColors.fromJson(data['colors']),
       );
     } on FileSystemException {
@@ -170,6 +195,9 @@ class IslandPreferences {
           'idleSeconds': idleSeconds,
           'desktopStatus': desktopStatus,
           'clipboardEnabled': clipboardEnabled,
+          'tiles': tiles.map((e) => e.toJson()).toList(),
+          'clipboardShortcut': clipboardShortcut,
+          'clipboardPersistent': clipboardPersistent,
           if (customColors != null) 'colors': customColors!.toJson(),
         }),
         flush: true,

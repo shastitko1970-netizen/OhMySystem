@@ -6,6 +6,9 @@ import 'package:flutter/services.dart';
 
 import 'spotify_panel.dart';
 import 'workspace.dart';
+import 'widget_layout.dart';
+import 'widget_tiles.dart';
+import 'history_store.dart';
 import 'clipboard_history.dart';
 import 'session_board.dart';
 import 'pocket.dart';
@@ -234,7 +237,62 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       accent.computeLuminance() > 0.179 ? Colors.black : Colors.white;
   final journal = SessionJournal();
   final pocket = Pocket();
+  final shortcut = ValueNotifier<String>('');
+  double panelWidth = 500;
+  double get sheetWidth => settings ? 500 : panelWidth;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    panelWidth = MediaQuery.sizeOf(context).width.clamp(500.0, 816.0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) resize();
+    });
+  }
+
+  Future<bool> chooseShortcut(String binding, {bool persist = true}) async {
+    try {
+      final actual = await Desktop.channel.invokeMethod<String>(
+        'setClipboardHotkey',
+        binding,
+      );
+      if (!mounted || actual == null) return false;
+      shortcut.value = actual;
+      if (binding != 'auto' &&
+          binding != 'Ctrl+Alt+V' &&
+          actual.replaceAll(' ', '') != binding)
+        return false;
+      if (persist) configure(prefs.copyWith(clipboardShortcut: binding));
+      return actual.isNotEmpty;
+    } on Exception {
+      return false;
+    }
+  }
+
+  void openTile(TileKind kind) {
+    if (kind == TileKind.music) {
+      showSheet(true);
+    } else if (kind == TileKind.focus) {
+      showSheet(false).then((_) {
+        if (mounted) selectActivity(0);
+      });
+    } else if (kind == TileKind.calendar || kind == TileKind.clock) {
+      return;
+    } else {
+      section.value = switch (kind) {
+        TileKind.files => 1,
+        TileKind.notes => 2,
+        TileKind.clipboard => 3,
+        _ => 0,
+      };
+    }
+  }
+
   late final clips = ClipboardHistory(
+    store: widget.save == null ? null : HistoryStore('clipboard'),
+    onPersistent: (value) {
+      if (mounted) configure(prefs.copyWith(clipboardPersistent: value));
+    },
     onOpen: () {
       if (!mounted) return;
       section.value = 3;
@@ -343,6 +401,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       } else {
         sheet.forward();
       }
+      resize();
       return;
     }
     if (sheet.status == AnimationStatus.reverse) return;
@@ -573,7 +632,16 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     movement.addListener(resize);
-    unawaited(clips.start(prefs.clipboardEnabled));
+    unawaited(
+      clips.start(
+        prefs.clipboardEnabled,
+        persistent: prefs.clipboardPersistent,
+      ),
+    );
+    if (widget.save != null) {
+      unawaited(journal.restore());
+      unawaited(chooseShortcut(prefs.clipboardShortcut, persist: false));
+    }
     playback.addListener(playbackChanged);
     pocket.addListener(pocketChanged);
     sheet.addListener(resize);
@@ -590,6 +658,14 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       }
     });
     Desktop.channel.setMethodCallHandler((call) async {
+      if (call.method == 'willClose') {
+        await Future.wait([clips.flush(), journal.flush(), writes]);
+        return;
+      }
+      if (mounted &&
+          call.method == 'clipboardHotkeyChanged' &&
+          call.arguments is String)
+        shortcut.value = call.arguments as String;
       if (mounted &&
           call.method == 'nearby' &&
           !hovering &&
@@ -616,7 +692,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         playback.start();
       }
     });
-    monitor();
+    if (prefs.desktopStatus) monitor();
     subscription = widget.events.listen(
       onCodex,
       onDone: () {
@@ -673,7 +749,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                   110 * squeeze +
                   extraWidth * (1 - squeeze)) *
               (1 - t) +
-          500 * t,
+          sheetWidth * t,
       (48 + (152 + shelfHeight) * progress.value - 34 * d + stretch * 3) *
               (1 - t) +
           490 * t,
@@ -711,6 +787,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     journal.dispose();
     section.dispose();
     clips.dispose();
+    shortcut.dispose();
     clipRequest.dispose();
     Desktop.channel.setMethodCallHandler(null);
     hideComment?.cancel();
@@ -1252,7 +1329,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             ),
             touch(
               'Рабочая панель',
-              openWorkspace,
+              () {
+                section.value = 4;
+                openWorkspace();
+              },
               SizedBox.square(
                 dimension: 34,
                 child: Icon(Icons.grid_view_rounded, color: muted, size: 20),
@@ -1340,7 +1420,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             ? Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: SizedBox(
-                  width: 500,
+                  width: sheetWidth,
                   height: 490,
                   child: CallbackShortcuts(
                     bindings: {
@@ -1353,6 +1433,30 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                           ? WorkspacePanel(
                               colors: prefs.colors,
                               journal: journal,
+                              preferences: prefs,
+                              configure: configure,
+                              shortcut: shortcut,
+                              chooseShortcut: chooseShortcut,
+                              tilesData: () => TileData(
+                                now: now,
+                                timer: timer,
+                                player: playback,
+                                toggleTimer: () => changeActivities(() {
+                                  timer.toggle(DateTime.now());
+                                  if (timer.running)
+                                    react(MascotEvent.focusStart);
+                                }),
+                                open: openTile,
+                                project: journal.latestProject ?? '',
+                                task: busy
+                                    ? 'В работе · ' + elapsed
+                                    : journal.latestStatus ?? '',
+                                tasks: journal.activeCount,
+                                pocket: pocket.items.length,
+                                lastFile: pocket.items.lastOrNull?.name ?? '',
+                                copies: clips.items.length,
+                                recording: clips.enabled,
+                              ),
                               pocket: pocket,
                               section: section,
                               clips: clips,

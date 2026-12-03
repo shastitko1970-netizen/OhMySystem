@@ -1,6 +1,10 @@
 #include "flutter_window.h"
 
 #include <flutter/standard_method_codec.h>
+#include <flutter/method_result_functions.h>
+#include <shobjidl.h>
+#include <winrt/base.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +16,7 @@
 #include "spotify_storage.h"
 #include "workspace_bridge.h"
 #include "clipboard_bridge.h"
+#include "vault_bridge.h"
 #include "resource.h"
 
 namespace {
@@ -19,12 +24,73 @@ constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kMenuMessage = WM_APP + 2;
 constexpr UINT_PTR kNearbyCursor = WM_APP + 4;
 constexpr UINT_PTR kRetryTray = WM_APP + 3;
+constexpr UINT_PTR kRetryHotkey = WM_APP + 5;
+constexpr UINT_PTR kCloseDeadline = WM_APP + 6;
+constexpr UINT kFinishClose = WM_APP + 7;
 constexpr UINT kToggle = 1;
 constexpr UINT kExit = 2;
 constexpr UINT kWorkspace = 3;
 constexpr UINT kClipboard = 4;
 constexpr int kClipboardHotkey = 0x492;
 constexpr int kTopGap = 10;
+
+struct Shortcut {
+  const char* title;
+  UINT modifiers;
+  UINT key;
+};
+constexpr Shortcut kShortcuts[] = {
+    {"Ctrl + Alt + V", MOD_CONTROL | MOD_ALT, 'V'},
+    {"Ctrl + Alt + Shift + V", MOD_CONTROL | MOD_ALT | MOD_SHIFT, 'V'},
+    {"Ctrl + Alt + B", MOD_CONTROL | MOD_ALT, 'B'},
+    {"Ctrl + Shift + V", MOD_CONTROL | MOD_SHIFT, 'V'},
+};
+
+std::string ShortcutName(int index) {
+  return index < 0 ? "" : kShortcuts[index].title;
+}
+
+std::string Compact(std::string text) {
+  std::erase(text, ' ');
+  return text;
+}
+
+int ShortcutIndex(const std::string& name) {
+  const auto compact = Compact(name);
+  if (compact == "auto") return 0;
+  for (int i = 0; i < static_cast<int>(std::size(kShortcuts)); ++i)
+    if (Compact(kShortcuts[i].title) == compact) return i;
+  return -1;
+}
+
+std::string PickWidgetPhoto(HWND owner) {
+  using Microsoft::WRL::ComPtr;
+  ComPtr<IFileOpenDialog> dialog;
+  if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                              IID_PPV_ARGS(&dialog)))) return {};
+  const COMDLG_FILTERSPEC files[] = {{L"Изображения", L"*.jpg;*.jpeg;*.png;*.webp"}};
+  FILEOPENDIALOGOPTIONS options{};
+  if (FAILED(dialog->GetOptions(&options)) ||
+      FAILED(dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST |
+                                FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR | FOS_DONTADDTORECENT)) ||
+      FAILED(dialog->SetFileTypes(1, files)) ||
+      FAILED(dialog->SetTitle(L"Выберите фотографию для островка")) ||
+      FAILED(dialog->Show(owner))) return {};
+  ComPtr<IShellItem> item;
+  PWSTR raw = nullptr;
+  if (FAILED(dialog->GetResult(&item)) ||
+      FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &raw))) return {};
+  const std::wstring path(raw);
+  CoTaskMemFree(raw);
+  if (path.size() < 4 || path[1] != L':' || path[2] != L'\\') return {};
+  const auto drive = GetDriveTypeW(path.substr(0, 3).c_str());
+  if (drive != DRIVE_FIXED && drive != DRIVE_REMOVABLE && drive != DRIVE_RAMDISK)
+    return {};
+  const auto* ext = wcsrchr(path.c_str(), L'.');
+  if (!ext || (_wcsicmp(ext, L".jpg") && _wcsicmp(ext, L".jpeg") &&
+               _wcsicmp(ext, L".png") && _wcsicmp(ext, L".webp"))) return {};
+  return winrt::to_string(path);
+}
 
 // Blend the horizontal outline at each row. The inverse cosine describes
 // a raised-cosine bead with horizontal tangents at the lip and at its tip.
@@ -60,7 +126,7 @@ void FlutterWindow::PositionIsland() {
   if (scale != scale_) clip_drop_ = -1;
   scale_ = scale;
   const RECT& work = monitor.rcWork;
-  const int width = std::lround(kWidth * scale_);
+  const int width = std::min<int>(work.right - work.left, std::lround(kWidth * scale_));
   const int height = std::lround(kHeight * scale_);
   SetWindowPos(GetHandle(), HWND_TOPMOST,
                work.left + (work.right - work.left - width) / 2,
@@ -69,7 +135,7 @@ void FlutterWindow::PositionIsland() {
 }
 
 void FlutterWindow::ClipIsland() {
-  const int width = std::lround(width_ * scale_);
+  const int width = std::min<int>(GetClientArea().right, std::lround(width_ * scale_));
   const int height = std::lround(height_ * scale_);
   const int x = (GetClientArea().right - width) / 2;
   const int top = std::lround(kTopGap * (1 - drop_) * scale_);
@@ -184,6 +250,32 @@ void FlutterWindow::OpenClipboardHistory() {
   clipboard_->Open();
 }
 
+bool FlutterWindow::BindClipboardHotkey(int binding) {
+  if (clipboard_hotkey_ == binding) return true;
+  const auto& shortcut = kShortcuts[binding];
+  // Acquire the replacement first, retaining the working shortcut on conflict.
+  if (!RegisterHotKey(GetHandle(), kClipboardHotkey + binding,
+                      shortcut.modifiers | MOD_NOREPEAT, shortcut.key)) return false;
+  if (clipboard_hotkey_ >= 0)
+    UnregisterHotKey(GetHandle(), kClipboardHotkey + clipboard_hotkey_);
+  clipboard_hotkey_ = binding;
+  return true;
+}
+
+void FlutterWindow::UseDefaultClipboardHotkey() {
+  automatic_hotkey_ = true;
+  if (BindClipboardHotkey(0)) {
+    KillTimer(GetHandle(), kRetryHotkey);
+    return;
+  }
+  // Ctrl+Shift+V is commonly paste-as-plain-text. Never claim it automatically.
+  if (!BindClipboardHotkey(1) && !BindClipboardHotkey(2) && clipboard_hotkey_ == 3) {
+    UnregisterHotKey(GetHandle(), kClipboardHotkey + clipboard_hotkey_);
+    clipboard_hotkey_ = -1;
+  }
+  SetTimer(GetHandle(), kRetryHotkey, 5000, nullptr);
+}
+
 void FlutterWindow::ShowMenu() {
   POINT cursor{};
   GetCursorPos(&cursor);
@@ -193,9 +285,10 @@ void FlutterWindow::ShowMenu() {
               workspace_ && workspace_->hotkey_ready()
                   ? L"Рабочая панель\tCtrl+Alt+I"
                   : L"Рабочая панель");
-  AppendMenuW(menu, MF_STRING, kClipboard, clipboard_hotkey_ ?
-              (clipboard_alternate_ ? L"История буфера обмена\tCtrl+Alt+Shift+V" :
-              L"История буфера обмена\tCtrl+Alt+V") : L"История буфера обмена");
+  std::wstring label = L"История буфера обмена";
+  const auto keys = Compact(ShortcutName(clipboard_hotkey_));
+  if (!keys.empty()) label += L"\t" + std::wstring(keys.begin(), keys.end());
+  AppendMenuW(menu, MF_STRING, kClipboard, label.c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (tray_.hWnd ? MF_ENABLED : MF_GRAYED), kToggle,
               IsWindowVisible(GetHandle()) ? L"Скрыть" : L"Показать");
@@ -235,12 +328,9 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->view()->GetNativeWindow());
   clipboard_ = std::make_unique<ClipboardBridge>(
       flutter_controller_->engine()->messenger(), GetHandle());
-  clipboard_hotkey_ = RegisterHotKey(GetHandle(), kClipboardHotkey,
-      MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'V') != FALSE;
-  if (!clipboard_hotkey_) {
-    clipboard_alternate_ = clipboard_hotkey_ = RegisterHotKey(GetHandle(), kClipboardHotkey,
-        MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'V') != FALSE;
-  }
+  vault_ = std::make_unique<VaultBridge>(
+      flutter_controller_->engine()->messenger(), GetHandle());
+  UseDefaultClipboardHotkey();
   media_ = std::make_unique<MediaBridge>(flutter_controller_->engine()->messenger());
   spotify_storage_ = std::make_unique<flutter::MethodChannel<>>(
       flutter_controller_->engine()->messenger(), "island/spotify-storage",
@@ -273,8 +363,25 @@ bool FlutterWindow::OnCreate() {
       }
       result->Error("invalid_shape", "Expected width and height in DIPs.");
     } else if (call.method_name() == "clipboardHotkey") {
-      result->Success(flutter::EncodableValue(std::string(!clipboard_hotkey_ ? "" :
-          clipboard_alternate_ ? "Ctrl + Alt + Shift + V" : "Ctrl + Alt + V")));
+      result->Success(flutter::EncodableValue(ShortcutName(clipboard_hotkey_)));
+    } else if (call.method_name() == "setClipboardHotkey") {
+      const auto* value = std::get_if<std::string>(call.arguments());
+      const int index = value ? ShortcutIndex(*value) : -1;
+      if (index == -1) {
+        result->Error("invalid_hotkey", "Unsupported clipboard shortcut.");
+        return;
+      }
+      if (index == 0) {
+        UseDefaultClipboardHotkey();
+      } else if (BindClipboardHotkey(index)) {
+        automatic_hotkey_ = false;
+        KillTimer(GetHandle(), kRetryHotkey);
+      }
+      result->Success(flutter::EncodableValue(ShortcutName(clipboard_hotkey_)));
+    } else if (call.method_name() == "pickWidgetPhoto") {
+      const auto path = PickWidgetPhoto(GetHandle());
+      if (path.empty()) result->Success();
+      else result->Success(flutter::EncodableValue(path));
     } else if (call.method_name() == "interactive") {
       if (const auto* enabled = std::get_if<bool>(call.arguments())) {
         if (*enabled && clipboard_ && GetForegroundWindow() != GetHandle()) {
@@ -309,7 +416,12 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   KillTimer(GetHandle(), kNearbyCursor);
-  if (clipboard_hotkey_) UnregisterHotKey(GetHandle(), kClipboardHotkey);
+  KillTimer(GetHandle(), kRetryHotkey);
+  KillTimer(GetHandle(), kCloseDeadline);
+  if (clipboard_hotkey_ >= 0)
+    UnregisterHotKey(GetHandle(), kClipboardHotkey + clipboard_hotkey_);
+  clipboard_hotkey_ = -1;
+  vault_.reset();
   clipboard_.reset();
   workspace_.reset();
   if (spotify_storage_) {
@@ -337,6 +449,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   if (clipboard_ && clipboard_->HandleMessage(message, wparam)) return 0;
+  if (vault_ && vault_->HandleMessage(message)) return 0;
   if (message == taskbar_created_ && taskbar_created_ && flutter_controller_) {
     PositionIsland();
     AddTrayIcon();
@@ -347,7 +460,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (clipboard_) clipboard_->Changed();
       return 0;
     case WM_HOTKEY:
-      if (wparam == kClipboardHotkey) {
+      if (clipboard_hotkey_ >= 0 &&
+          wparam == static_cast<WPARAM>(kClipboardHotkey + clipboard_hotkey_)) {
         OpenClipboardHistory();
         return 0;
       }
@@ -358,8 +472,38 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       break;
     case WM_CLOSE:
       if (workspace_ && workspace_->busy()) return 0;
+      if (closing_) return 0;
+      if (channel_ && SetTimer(hwnd, kCloseDeadline, 5000, nullptr)) {
+        closing_ = true;
+        // Dart flushes pending encrypted writes. Post the actual close to
+        // avoid destroying the engine from inside its own reply callback.
+        const auto finish = [hwnd]() { PostMessageW(hwnd, kFinishClose, 0, 0); };
+        channel_->InvokeMethod("willClose", nullptr,
+            std::make_unique<flutter::MethodResultFunctions<>>(
+                [finish](const auto*) { finish(); },
+                [finish](const auto&, const auto&, const auto*) { finish(); }, finish));
+        return 0;
+      }
       break;
+    case kFinishClose:
+      if (closing_) DestroyWindow(hwnd);
+      return 0;
     case WM_TIMER:
+      if (wparam == kCloseDeadline && closing_) {
+        DestroyWindow(hwnd);
+        return 0;
+      }
+      if (wparam == kRetryHotkey) {
+        // KillTimer does not remove a WM_TIMER already in the message queue.
+        if (!automatic_hotkey_) return 0;
+        const int previous = clipboard_hotkey_;
+        UseDefaultClipboardHotkey();
+        if (channel_ && previous != clipboard_hotkey_) {
+          channel_->InvokeMethod("clipboardHotkeyChanged",
+              std::make_unique<flutter::EncodableValue>(ShortcutName(clipboard_hotkey_)));
+        }
+        return 0;
+      }
       if (wparam == kNearbyCursor) {
         LookNearby();
         return 0;

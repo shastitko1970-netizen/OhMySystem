@@ -4,21 +4,35 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:island_bot/clipboard_history.dart';
 import 'package:island_bot/clipboard_panel.dart';
+import 'package:island_bot/history_store.dart';
 import 'package:island_bot/preferences.dart';
 import 'package:material_ui/material_ui.dart';
+
+class _MemoryStore extends HistoryStore {
+  _MemoryStore() : super('test');
+  Object? snapshot;
+  @override
+  Future<void> write(Object value) async => snapshot = value;
+  @override
+  Future<Object?> read() async => snapshot;
+  @override
+  Future<void> clear() async => snapshot = null;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late ClipboardHistory history;
+  late _MemoryStore store;
   late ValueNotifier<int> request;
   late List<MethodCall> writes;
   late String pasteResult;
   late int pasted;
 
   setUp(() {
-    history = ClipboardHistory(onOpen: () {});
+    store = _MemoryStore();
+    history = ClipboardHistory(onOpen: () {}, store: store);
     request = ValueNotifier(0);
     pasted = 0;
     writes = [];
@@ -54,6 +68,7 @@ void main() {
   Future<void> mount(
     WidgetTester tester, {
     bool enabled = true,
+    double width = 468,
     List<String> seed = const [],
   }) async {
     await history.start(enabled);
@@ -65,7 +80,7 @@ void main() {
         home: Material(
           child: Center(
             child: SizedBox(
-              width: 468,
+              width: width,
               height: 385,
               child: ClipboardPanel(
                 history: history,
@@ -85,6 +100,39 @@ void main() {
   Future<void> tap(WidgetTester tester, Finder finder) async {
     await tester.tap(finder);
     await tester.pumpAndSettle();
+  }
+
+  for (final width in [468.0, 780.0]) {
+    testWidgets('storage opt-in, revoke and re-enable at $width', (
+      tester,
+    ) async {
+      await mount(tester, enabled: false, width: width);
+      expect(history.persistent, isFalse);
+      await tap(tester, find.text('Сохранять на диске'));
+      expect(find.textContaining('DPAPI'), findsOneWidget);
+      expect(history.enabled, isFalse);
+      await tap(tester, find.text('Включить историю'));
+      expect(history.persistent, isTrue);
+      await text('remember this');
+      await tester.pumpAndSettle();
+      expect(store.snapshot, isNotNull);
+      expect(
+        tester.getSize(find.byType(ListView)).width,
+        width == 468 ? 190 : 300,
+      );
+      await tap(tester, find.text('На диске'));
+      await tap(tester, find.text('Отмена'));
+      expect(history.persistent, isTrue);
+      await tap(tester, find.text('На диске'));
+      await tap(tester, find.text('Удалить с диска'));
+      expect(store.snapshot, isNull);
+      expect(history.items.single.text, 'remember this');
+      await tap(tester, find.text('В памяти'));
+      expect(find.textContaining('DPAPI'), findsOneWidget);
+      await tap(tester, find.text('Сохранять'));
+      expect(store.snapshot, isNotNull);
+      expect(find.text('На диске'), findsOneWidget);
+    });
   }
 
   testWidgets(

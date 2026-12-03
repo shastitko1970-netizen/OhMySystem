@@ -13,12 +13,13 @@
 class MediaBridge;
 class WorkspaceBridge;
 class ClipboardBridge;
+class VaultBridge;
 
 // Windows shell for the Flutter island.
 class FlutterWindow : public Win32Window {
  public:
   // All visible shapes share this fixed, DPI-scaled Flutter surface.
-  static constexpr int kWidth = 500;
+  static constexpr int kWidth = 816;
   static constexpr int kHeight = 500;
 
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
@@ -43,8 +44,11 @@ class FlutterWindow : public Win32Window {
   void ToggleVisibility();
   void OpenWorkspace();
   void OpenClipboardHistory();
-  bool clipboard_hotkey_ = false;
-  bool clipboard_alternate_ = false;
+  bool BindClipboardHotkey(int binding);
+  void UseDefaultClipboardHotkey();
+  int clipboard_hotkey_ = -1;
+  bool automatic_hotkey_ = true;
+  bool closing_ = false;
   void ShowMenu();
 
   double width_ = 156;
@@ -66,6 +70,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<MediaBridge> media_;
   std::unique_ptr<WorkspaceBridge> workspace_;
   std::unique_ptr<ClipboardBridge> clipboard_;
+  std::unique_ptr<VaultBridge> vault_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

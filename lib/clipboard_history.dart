@@ -5,12 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:html/parser.dart' as html;
 import 'package:html/dom.dart' as dom;
 
+import 'history_store.dart';
+
 const clipboardChannel = MethodChannel('island/clipboard');
 
 enum ClipKind { text, code, link, color, files, image }
 
-/// Entries, pins and the single undo slot live in this process only. Never
-/// serialize the history to settings, print payloads or fetch link previews.
+/// Only opted-in snapshots go to the vault. Never serialize clipboard
+/// contents to settings, print payloads or fetch link previews.
 class ClipItem {
   ClipItem._({
     required this.id,
@@ -214,12 +216,12 @@ String _plainFragment(String value) {
   return fragment.text?.trim() ?? '';
 }
 
-ClipItem? _parse(Map data, String id) {
+ClipItem? _parse(Map data, String id, [DateTime? restoredAt]) {
   final source = data['source'] is String
       ? _short((data['source'] as String).trim(), 120)
       : '';
   if (_privateSource.hasMatch(source)) return null;
-  final at = DateTime.now();
+  final at = restoredAt ?? DateTime.now();
   switch (data['kind']) {
     case 'image':
       final bytes = data['bytes'],
@@ -250,7 +252,13 @@ ClipItem? _parse(Map data, String id) {
         text: '',
         source: source,
         at: at,
-        bytes: bytes.asUnmodifiableView(),
+        // The codec may return a view into the entire decrypted snapshot.
+        // Keeping one pinned image must not keep unrelated entries alive.
+        bytes:
+            (bytes.buffer.lengthInBytes == bytes.length
+                    ? bytes
+                    : Uint8List.fromList(bytes))
+                .asUnmodifiableView(),
         width: width,
         height: height,
         subtitle: 'PNG · $width × $height',
@@ -337,12 +345,53 @@ ClipItem? _parse(Map data, String id) {
 
 ClipItem? _parseLarge((Map, String) data) => _parse(data.$1, data.$2);
 
+List<ClipItem> _restoreItems(Object rows) {
+  if (rows is! List || rows.length > ClipboardHistory.maxItems) {
+    throw const FormatException('Invalid clipboard snapshot');
+  }
+  final items = <ClipItem>[];
+  var bytes = 0, pins = 0;
+  for (final row in rows) {
+    if (row is! Map || row['at'] is! int || row['pinned'] is! bool) continue;
+    final stamp = row['at'] as int;
+    if (stamp < 0 || stamp > 8640000000000000000) continue;
+    // Re-apply current privacy and payload checks, including after updates.
+    final item = _parse(
+      row,
+      (rows.length - items.length).toString(),
+      DateTime.fromMicrosecondsSinceEpoch(stamp),
+    );
+    if (item == null ||
+        bytes + item._size > ClipboardHistory.maxBytes ||
+        items.any((old) => old._same(item)))
+      continue;
+    final pinned = row['pinned'] == true && pins < ClipboardHistory.maxPins;
+    if (pinned) pins++;
+    bytes += item._size;
+    items.add(item._with(pinned: pinned));
+  }
+  return items;
+}
+
 class ClipboardHistory extends ChangeNotifier {
   int _generation = 0;
-  ClipboardHistory({required this.onOpen, this.onEnabled});
+  ClipboardHistory({
+    required this.onOpen,
+    this.onEnabled,
+    this.store,
+    this.onPersistent,
+  });
 
   final VoidCallback onOpen;
   final ValueChanged<bool>? onEnabled;
+  final HistoryStore? store;
+  final ValueChanged<bool>? onPersistent;
+  bool _persistent = false;
+  bool get persistent => _persistent;
+  Future<void>? _saving;
+  final _parsing = <Future<void>>{};
+  List<ClipItem>? _pending;
+  bool _purgeOnFailure = false;
   static const maxItems = 150, maxPins = 20, maxBytes = 32 * 1024 * 1024;
   final _items = <ClipItem>[];
   ClipItem? _undo;
@@ -392,7 +441,7 @@ class ClipboardHistory extends ChangeNotifier {
     return _results = List.unmodifiable([...pinned, ...others]);
   }
 
-  Future<void> start(bool enabled) async {
+  Future<void> start(bool enabled, {bool persistent = false}) async {
     if (_disposed || _started) return;
     _started = true;
     clipboardChannel.setMethodCallHandler((call) async {
@@ -409,11 +458,19 @@ class ClipboardHistory extends ChangeNotifier {
         final value = data['text'];
         ClipItem? next;
         try {
-          next =
-              value is String &&
-                  (value.length > 32768 || data['kind'] == 'html')
-              ? await compute(_parseLarge, (data, id))
-              : _parse(data, id);
+          if (value is String &&
+              (value.length > 32768 || data['kind'] == 'html')) {
+            final parsed = Completer<void>();
+            _parsing.add(parsed.future);
+            try {
+              next = await compute(_parseLarge, (data, id));
+            } finally {
+              _parsing.remove(parsed.future);
+              parsed.complete();
+            }
+          } else {
+            next = _parse(data, id);
+          }
         } catch (_) {
           next = null;
         }
@@ -427,7 +484,111 @@ class ClipboardHistory extends ChangeNotifier {
         }
       }
     });
-    if (enabled) await _listen(true, false, save: false);
+    if (!enabled) return;
+    var damaged = false;
+    if (persistent && store != null) {
+      _busy = true;
+      _persistent = true;
+      try {
+        final rows = await store!.read();
+        if (rows != null) {
+          final restored = await compute(_restoreItems, rows);
+          if (_disposed) return;
+          _items.addAll(restored);
+          _nextId = ClipboardHistory.maxItems;
+          _invalidate();
+        }
+      } catch (_) {
+        damaged = true;
+      }
+      if (_disposed) return;
+      _busy = false;
+      // Existing entries stay accessible even if Windows cannot subscribe.
+      _enabled = true;
+    }
+    await _listen(true, false, save: false);
+    if (damaged && !_disposed) {
+      _message = 'Не удалось открыть сохранённую историю.';
+      notifyListeners();
+    }
+  }
+
+  // Coalesce bursts while encryption is in flight. The pending snapshot
+  // keeps immutable entry references, not a second copy of the PNG bytes.
+  void _save({bool purgeOnFailure = false}) {
+    if (!_persistent || _disposed) return;
+    _pending = List.of(_items);
+    _purgeOnFailure |= purgeOnFailure;
+    _saving ??= _drain();
+  }
+
+  Future<void> _drain() async {
+    while (_pending != null) {
+      final snapshot = _pending!;
+      final purge = _purgeOnFailure;
+      _pending = null;
+      _purgeOnFailure = false;
+      try {
+        if (snapshot.isEmpty) {
+          await store!.clear();
+        } else {
+          await store!.write([
+            for (final item in snapshot)
+              {
+                ...item._payload(),
+                'source': item.source,
+                'at': item.at.microsecondsSinceEpoch,
+                'pinned': item.pinned,
+              },
+          ]);
+        }
+      } catch (_) {
+        // A failed replacement must not bring a deleted entry back at launch.
+        if (purge) await _eraseDisk();
+        if (!_disposed) {
+          _message ??= 'Не удалось сохранить историю на диске.';
+          notifyListeners();
+        }
+      }
+    }
+    _saving = null;
+  }
+
+  Future<void> flush() async {
+    // A clipboard event can already be accepted but still be parsing in a
+    // worker when a normal application shutdown or an update starts.
+    if (_parsing.isNotEmpty) await Future.wait(_parsing.toList());
+    while (_saving != null) {
+      await _saving;
+    }
+  }
+
+  Future<void> _eraseDisk() async {
+    try {
+      await store?.clear();
+    } catch (_) {
+      if (!_disposed) _message = 'Не удалось удалить историю с диска.';
+    }
+  }
+
+  Future<void> setPersistent(bool value) async {
+    if (!_enabled || _disposed || _busy || value == _persistent) return;
+    if (store == null) {
+      _message = 'Хранилище недоступно.';
+      notifyListeners();
+      return;
+    }
+    _busy = true;
+    _message = null;
+    _persistent = value;
+    notifyListeners();
+    if (value) _save(purgeOnFailure: true);
+    await flush();
+    if (!value) await _eraseDisk();
+    if (_disposed) return;
+    _busy = false;
+    onPersistent?.call(value);
+    notifyListeners();
   }
 
   Future<void> setEnabled(bool value) => _listen(value, false, save: true);
@@ -445,6 +606,13 @@ class ClipboardHistory extends ChangeNotifier {
       _invalidate();
       _items.clear();
       _undo = null;
+      if (_persistent) {
+        _persistent = false;
+        await flush();
+        await _eraseDisk();
+        if (_disposed) return;
+        onPersistent?.call(false);
+      }
     }
     notifyListeners();
     final capture = enabled && !paused;
@@ -485,6 +653,7 @@ class ClipboardHistory extends ChangeNotifier {
     if (size + (_undo?._size ?? 0) > maxBytes) _undo = null;
     if (!_items.contains(item))
       _message = 'Освободите место в закреплённых записях.';
+    _save();
     notifyListeners();
   }
 
@@ -500,6 +669,7 @@ class ClipboardHistory extends ChangeNotifier {
       _invalidate();
       _items[i] = _items[i]._with(pinned: !_items[i].pinned);
       _message = null;
+      _save();
     }
     notifyListeners();
   }
@@ -510,6 +680,7 @@ class ClipboardHistory extends ChangeNotifier {
     _invalidate();
     _undo = _items.removeAt(i);
     _message = null;
+    _save(purgeOnFailure: true);
     notifyListeners();
   }
 
@@ -527,6 +698,7 @@ class ClipboardHistory extends ChangeNotifier {
     _undo = null;
     _message = null;
     _items.removeWhere((entry) => includePinned || !entry.pinned);
+    _save(purgeOnFailure: true);
     notifyListeners();
   }
 

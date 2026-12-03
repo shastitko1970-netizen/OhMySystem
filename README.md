@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Windows-x64-91caff?style=flat-square)](#get-started)
 [![License](https://img.shields.io/badge/license-GPL--3.0-c7adff?style=flat-square)](LICENSE)
 
-[Download Windows x64 · 0.5.4](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.4/IslandBot-0.5.4-windows-x64.zip) · [Releases](https://github.com/shastitko1970-netizen/IslandBot/releases) · [Руководство на русском](docs/guide.ru.md) · [Spotify setup](docs/spotify.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
+[Download Windows x64 · 0.5.5](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.5/IslandBot-0.5.5-windows-x64.zip) · [Releases](https://github.com/shastitko1970-netizen/IslandBot/releases) · [Руководство на русском](docs/guide.ru.md) · [Spotify setup](docs/spotify.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
 
 </div>
 
@@ -42,7 +42,7 @@ This is a Windows x64 preview with a Russian interface. Extract the entire relea
 | --- | --- |
 | Show a hidden island | Click its tray icon or launch the executable again |
 | Open the workspace | Press **Ctrl+Alt+I**, click the grid next to the palette, or right-click the island or tray icon and select **Рабочая панель** |
-| Switch workspace tabs | **Ctrl+1** for sessions, **Ctrl+2** for files, **Ctrl+3** for notes, **Ctrl+4** for clipboard history |
+| Switch workspace tabs | **Ctrl+1** for sessions, **Ctrl+2** for files, **Ctrl+3** for notes, **Ctrl+4** for clipboard history, **Ctrl+5** for widgets |
 | Paste from history | Focus the destination, press **Ctrl+Alt+V**, search and press **Enter**. **Ctrl+Enter** only copies |
 | Return to the island | Click **К островку** or press **Esc** |
 | Review a task | Select Codex, use the step arrows and click the counter to follow the latest update |
@@ -57,19 +57,23 @@ Follow a Codex turn while watching your focus countdown and controlling the curr
 
 ### Workspace
 
-**Сессии · Sessions.** Search by project, task number, reply or step. Select a task to review its timestamped activity and copy an available answer. Pin tasks you want to keep at the top. Clearing history preserves pinned and running tasks. The journal holds up to 64 tasks, including up to 16 pins, with up to 96 steps and 65,536 characters of reply per task. It lives in memory until you quit. After 30 minutes of silence, a task is marked as having no updates.
+![Widget board with sample data](docs/widgets.png)
+
+**Виджеты · Widgets.** Use the grid button on the island or press **Ctrl+5** inside the workspace. Six widgets appear by default. Add files and clipboard from the gallery. Select **Настроить** to drag tiles or move them with arrows. Click a tile in edit mode to change its size (1×1, 2×1 or 2×2), background, local picture and accent. The board packs tiles into two to four columns. Your layout and colors survive restarts. Images are referenced by local path, so keep the original file in place. The workspace and Spotify can now expand to 816 logical pixels.
+
+**Сессии · Sessions.** Search by project, task number, reply or step. Select a task to review its timestamped activity and copy an available answer. Pin tasks you want to keep at the top. Clearing history preserves pinned and running tasks. The journal holds up to 64 tasks, including up to 16 pins, with up to 96 steps and 65,536 characters of reply per task. Use **В памяти** in Sessions to opt into encrypted local storage. The launch icon opens a known Codex thread using the registered Windows handler. Entries without a verified thread ID have no link. After 30 minutes of silence, a task is marked as having no updates.
 
 **Файлы · Files.** Drop files onto the island or click **Добавить**. The pocket holds up to 100 local file references until you quit. Drag a file out to copy it, reveal it in Explorer or copy its path. Select files to create a ZIP, or leave everything unselected to archive the whole pocket. Use a new ZIP filename. Duplicate names get numbered inside the archive. Removing a reference leaves the original intact. Folders, network paths and reparse points are unsupported.
 
 **Draft a Codex message.** Open the intended chat in Codex for Windows. In the pocket select one or more files, or leave a single file in the list. **В Codex** replaces the Windows clipboard with those file references and attempts a paste into the visible Codex editor. It never presses Enter. If the target is ambiguous, paste manually with Ctrl+V. Check the draft before sending. **Копировать** only copies files. The small copy icon on each row copies its path as text.
 
-**Буфер · Clipboard history.** Enable capture in the fourth workspace tab. Search by content, source app or file name. Filter text, code, links, colors, files and images. Preview links locally without contacting the site. Pin with **Ctrl+P**, pause recording before copying sensitive data and clear entries when done. Filtering cannot catch every secret. History and pins live in memory until exit, with a limit of 150 entries, 20 pins and a 32 MiB payload budget. Long previews load in chunks. Text is limited to 4,194,304 UTF-16 code units per entry. Only the enabled setting persists. Pasting replaces the Windows clipboard. If Windows cannot restore the original target, use **Ctrl+V** yourself.
+**Буфер · Clipboard history.** Enable capture under **Буфер**. Click the shortcut in the header to change it. Search by content, source app or file name. Filter text, code, links, colors, files and images. Preview links locally without contacting the site. Pin with **Ctrl+P**, pause recording before copying sensitive data and clear entries when done. Filtering cannot catch every secret. History defaults to memory only, with a limit of 150 entries, 20 pins and a 32 MiB payload budget. Long previews load in chunks. Text is limited to 4,194,304 UTF-16 code units per entry. Choose **Сохранять на диске** or click **В памяти** to keep entries and pins across restarts. Windows DPAPI protects each history separately for the current user. Upgrading from 0.5.4 loses unsaved in-memory entries when the old process exits. Save anything important before quitting. Pasting replaces the Windows clipboard. If Windows cannot restore the original target, use **Ctrl+V** yourself.
 
 **Заметки · Notes.** Save a note or HTTP(S) link with **Ctrl+Enter**. Search, edit, pin, copy or undo a deletion. Links open in your default browser on request. Saved entries persist in plain text in `%LOCALAPPDATA%\IslandBot\notebook.json`. Keep sensitive information out of notes.
 
 ### Codex and privacy
 
-By default the app reads recent local Codex Desktop session files to show activity, project folder names and general actions. Select **Все проекты** in the Codex card to switch to hooks only. **Switching off local monitoring clears the entire in-memory journal, including pins.** Click **Только хук** to resume monitoring. The local file format can change across Codex versions.
+By default the app reads recent local Codex Desktop session files to show activity, project folder names and general actions. Select **Все проекты** in the Codex card to switch to hooks only. **Switching off local monitoring clears the entire session journal, including saved entries and pins.** Click **Только хук** to resume monitoring. The local file format can change across Codex versions.
 
 The local reader shows public progress messages and available final answers only for a matching project folder. It looks for an IslandBot checkout above the executable or uses the folder you explicitly set in `ISLANDBOT_PROJECT_ROOT`. A standalone build outside a checkout shows general actions by default. The compact card keeps up to 24 recent steps. Previews and replies can be visible during screen sharing.
 
@@ -90,12 +94,12 @@ flutter test --no-test-assets
 flutter build windows --release
 ```
 
-The complete bundle is in `build/windows/x64/runner/Release`. Releases are manual. Build and test locally, ZIP the contents of the release directory and upload the archive and its SHA-256 checksum directly to GitHub Releases. No GitHub Actions workflow publishes builds. Increment only the patch number for the next release, from `0.5.4` to `0.5.5`.
+The complete bundle is in `build/windows/x64/runner/Release`. Releases are manual. Build and test locally, ZIP the contents of the release directory and upload the archive and its SHA-256 checksum directly to GitHub Releases. No GitHub Actions workflow publishes builds. Increment only the patch number for the next release, from `0.5.5` to `0.5.6`.
 
-To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.4/IslandBot-0.5.4-windows-x64.zip.sha256).
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.5/IslandBot-0.5.5-windows-x64.zip.sha256).
 
 ```powershell
-$zip = "IslandBot-0.5.4-windows-x64.zip"
+$zip = "IslandBot-0.5.5-windows-x64.zip"
 $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```

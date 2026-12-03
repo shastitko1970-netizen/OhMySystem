@@ -14,6 +14,7 @@ class CodexEvent {
     this.progress,
     this.action,
     this.comment = false,
+    this.threadId,
   ]);
   final String id;
   final CodexPhase phase;
@@ -22,6 +23,8 @@ class CodexEvent {
   final bool metadata;
   final bool comment;
   final String? project, progress, action;
+  // The local Desktop thread UUID is distinct from the opaque turn hash.
+  final String? threadId;
 }
 
 final _eventName = RegExp(r'^([A-F0-9]{64})\.(start|reply|cancel)$');

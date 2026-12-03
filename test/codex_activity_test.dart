@@ -81,6 +81,10 @@ void main() {
         initial.map((e) => e.id),
         unorderedEquals([id(sessionA), id(sessionB)]),
       );
+      expect(
+        initial.map((e) => e.threadId),
+        unorderedEquals([sessionA, sessionB]),
+      );
       for (final e in initial) {
         expect(e.phase, CodexPhase.started);
         expect(e.metadata, isTrue);
@@ -92,6 +96,7 @@ void main() {
       append(first, event('task_complete') + '\n');
       final done = scanner.poll(now).single;
       expect(done.id, id(sessionA));
+      expect(done.threadId, sessionA);
       expect(done.phase, CodexPhase.completed);
       expect(done.text, isEmpty);
       expect(done.metadata, isTrue);

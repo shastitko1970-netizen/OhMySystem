@@ -16,7 +16,7 @@ const _types = <ClipKind, (String, IconData)>{
   ClipKind.color: ('Цвета', Icons.palette_outlined),
 };
 
-enum _Action { clear, disable, all }
+enum _Action { clear, disable, all, saveToDisk, memoryOnly }
 
 class ClipboardPanel extends StatefulWidget {
   const ClipboardPanel({
@@ -45,6 +45,7 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
   final list = ScrollController();
   ClipKind? kind;
   bool pinned = false, zoom = false;
+  bool remember = false;
   String? selected;
   String target = '';
   _Action? confirmation;
@@ -237,57 +238,163 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
     ),
   );
 
+  Widget storageSwitch({bool initial = false}) {
+    final enabled = initial ? remember : h.persistent;
+    final ink = enabled ? c.accent : c.muted;
+    return Semantics(
+      toggled: enabled,
+      label: 'Сохранять историю на диске',
+      child: Tooltip(
+        message: initial
+            ? 'Шифрование Windows для текущей учётной записи (DPAPI)'
+            : enabled
+            ? 'История на диске зашифрована Windows (DPAPI)'
+            : 'Хранить историю после перезапуска',
+        child: Material(
+          color: enabled ? c.accent.withValues(alpha: .1) : c.panel,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: h.busy
+                ? null
+                : () => setState(() {
+                    if (initial) {
+                      remember = !remember;
+                    } else {
+                      confirmation = enabled
+                          ? _Action.memoryOnly
+                          : _Action.saveToDisk;
+                    }
+                  }),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: initial ? 14 : 9,
+                vertical: 7,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (initial) ...[
+                    Icon(Icons.lock_outline_rounded, size: 16, color: ink),
+                    const SizedBox(width: 7),
+                  ],
+                  label(
+                    initial
+                        ? 'Сохранять на диске'
+                        : enabled
+                        ? 'На диске'
+                        : 'В памяти',
+                    bold: true,
+                    color: enabled || !initial ? ink : c.text,
+                  ),
+                  const SizedBox(width: 8),
+                  AnimatedContainer(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 160),
+                    width: 30,
+                    height: 18,
+                    padding: const EdgeInsets.all(3),
+                    alignment: enabled
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(9),
+                      color: enabled
+                          ? c.accent
+                          : c.muted.withValues(alpha: .28),
+                    ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: enabled && c.accent.computeLuminance() > .179
+                            ? Colors.black
+                            : Colors.white,
+                      ),
+                      child: const SizedBox.square(dimension: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget intro() => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 66,
-          height: 66,
-          decoration: BoxDecoration(
-            color: c.accent.withValues(alpha: .12),
-            borderRadius: BorderRadius.circular(22),
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: c.accent.withValues(alpha: .12),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Icon(Icons.content_paste_rounded, size: 24, color: c.accent),
           ),
-          child: Icon(Icons.content_paste_rounded, size: 32, color: c.accent),
-        ),
-        const SizedBox(height: 18),
-        label('История буфера обмена', size: 19, bold: true, color: c.text),
-        const SizedBox(height: 10),
-        SizedBox(
-          width: 360,
-          child: Text(
-            'После включения здесь появятся новые копии текста, кода, ссылок, цветов, файлов и картинок. История хранится в памяти до выхода из IslandBot.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: c.muted, fontSize: 13, height: 1.45),
+          const SizedBox(height: 12),
+          label('История буфера обмена', size: 19, bold: true, color: c.text),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: 360,
+            child: Text(
+              'Здесь появятся новые копии текста, кода, ссылок, цветов, файлов и картинок.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: c.muted, fontSize: 13, height: 1.45),
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          width: 370,
-          child: Text(
-            'Перед копированием личных данных поставьте запись на паузу. Фильтр не распознаёт все секреты.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: c.muted, fontSize: 12, height: 1.35),
+          if (h.store != null) ...[
+            const SizedBox(height: 14),
+            storageSwitch(initial: true),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: 386,
+              child: Text(
+                remember
+                    ? 'Windows зашифрует историю для вашей учётной записи (DPAPI). Копии останутся после перезапуска.'
+                    : 'По умолчанию копии и закрепления хранятся в памяти до выхода из IslandBot.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: c.muted, fontSize: 12, height: 1.35),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          SizedBox(
+            width: 370,
+            child: Text(
+              'Перед копированием личных данных поставьте запись на паузу. Фильтр не распознаёт все секреты.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: c.muted, fontSize: 12, height: 1.35),
+            ),
           ),
-        ),
-        const SizedBox(height: 18),
-        button(
-          'Включить историю',
-          h.busy
-              ? null
-              : () async {
-                  await h.setEnabled(true);
-                  if (mounted && h.enabled) open();
-                },
-          primary: true,
-          glyph: Icons.add_rounded,
-        ),
-        if (h.message != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: label(h.message!, lines: 2),
+          const SizedBox(height: 18),
+          button(
+            'Включить историю',
+            h.busy
+                ? null
+                : () async {
+                    final persist = remember;
+                    await h.setEnabled(true);
+                    if (!mounted || !h.enabled) return;
+                    remember = false;
+                    if (persist) await h.setPersistent(true);
+                    if (mounted) open();
+                  },
+            primary: true,
+            glyph: Icons.add_rounded,
           ),
-      ],
+          if (h.message != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: label(h.message!, lines: 2),
+            ),
+        ],
+      ),
     ),
   );
   Widget filter(ClipKind? k) {
@@ -633,6 +740,59 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
 
   Widget confirm() {
     final action = confirmation!;
+    if (action == _Action.saveToDisk || action == _Action.memoryOnly) {
+      final turnOn = action == _Action.saveToDisk;
+      return Center(
+        child: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.lock_outline_rounded, color: c.accent, size: 32),
+              const SizedBox(height: 14),
+              label(
+                turnOn
+                    ? 'Сохранять историю на диске?'
+                    : 'Оставить копии только в памяти?',
+                color: c.text,
+                bold: true,
+                size: 17,
+                lines: 2,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                turnOn
+                    ? 'Windows зашифрует текущие и новые записи для вашей учётной записи (DPAPI). Копии и закрепления останутся после перезапуска и обновления IslandBot.'
+                    : 'IslandBot удалит зашифрованный файл истории. Все записи, включая закреплённые, останутся в памяти до выхода из приложения.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: c.muted, fontSize: 13, height: 1.45),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  button(
+                    'Отмена',
+                    h.busy ? null : () => setState(() => confirmation = null),
+                  ),
+                  const SizedBox(width: 10),
+                  button(
+                    turnOn ? 'Сохранять' : 'Удалить с диска',
+                    h.busy
+                        ? null
+                        : () async {
+                            await h.setPersistent(turnOn);
+                            if (mounted) setState(() => confirmation = null);
+                          },
+                    primary: true,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -785,6 +945,10 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                       ),
                     ),
                     const SizedBox(width: 6),
+                    if (h.store != null) ...[
+                      storageSwitch(),
+                      const SizedBox(width: 4),
+                    ],
                     icon(
                       'Только закреплённые',
                       pinned ? Icons.star_rounded : Icons.star_outline_rounded,
@@ -856,29 +1020,36 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                                   ? 'Измените запрос или фильтры'
                                   : h.paused
                                   ? 'Для новых копий возобновите запись'
+                                  : h.persistent
+                                  ? 'История сохранится после перезапуска'
                                   : 'Новые копии появятся здесь до выхода из IslandBot',
                             ),
                           ],
                         ),
                       )
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (showList) ...[
-                            SizedBox(
-                              width: 190,
-                              child: ListView.builder(
-                                controller: list,
-                                itemExtent: 54,
-                                itemCount: items.length,
-                                itemBuilder: (_, i) =>
-                                    tile(items[i], items[i].id == chosen.id),
+                    : LayoutBuilder(
+                        builder: (_, bounds) => Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (showList) ...[
+                              SizedBox(
+                                width: (bounds.maxWidth * .39).clamp(
+                                  190.0,
+                                  300.0,
+                                ),
+                                child: ListView.builder(
+                                  controller: list,
+                                  itemExtent: 54,
+                                  itemCount: items.length,
+                                  itemBuilder: (_, i) =>
+                                      tile(items[i], items[i].id == chosen.id),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
+                              const SizedBox(width: 8),
+                            ],
+                            Expanded(child: detail(chosen)),
                           ],
-                          Expanded(child: detail(chosen)),
-                        ],
+                        ),
                       ),
               ),
               const SizedBox(height: 9),
