@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 
@@ -72,7 +74,7 @@ class _CodexMarkdownState extends State<CodexMarkdown> {
   InlineSpan _image(String src, String alt) {
     if (notebookWebUri(src) != null || images++ >= 4) {
       return TextSpan(
-        text: alt.isEmpty ? 'Изображение' : alt,
+        text: alt.isEmpty ? tr('Изображение', 'Image') : alt,
         style: TextStyle(color: c.muted),
       );
     }
@@ -328,7 +330,7 @@ class _CodexMarkdownState extends State<CodexMarkdown> {
           _blocks(nodes),
           if (linkFailed)
             Text(
-              'Не удалось открыть ссылку',
+              tr('Не удалось открыть ссылку', 'Could not open link'),
               style: base.copyWith(color: c.muted),
             ),
         ],

@@ -1,10 +1,23 @@
 import 'dart:ui';
 
-enum TileKind { music, clock, calendar, focus, codex, notes, files, clipboard }
+enum TileKind {
+  music,
+  clock,
+  calendar,
+  focus,
+  codex,
+  notes,
+  files,
+  clipboard,
+  system,
+  battery,
+  volume,
+  calculator,
+}
 
-enum TileSize { small, wide, large }
+enum TileSize { small, wide, large, tall }
 
-enum TileFill { solid, glow, landscape, photo }
+enum TileFill { solid, glow, landscape, photo, artwork }
 
 class TileSpec {
   const TileSpec(
@@ -13,6 +26,7 @@ class TileSpec {
     this.fill = TileFill.glow,
     this.base = 0x202127,
     this.accent = 0xadcaff,
+    this.showSubtitle = true,
     this.photo = '',
   });
   final TileKind kind;
@@ -20,8 +34,9 @@ class TileSpec {
   final TileFill fill;
   final int base, accent;
   final String photo;
-  int get w => size == TileSize.small ? 1 : 2;
-  int get h => size == TileSize.large ? 2 : 1;
+  final bool showSubtitle;
+  int get w => size == TileSize.small || size == TileSize.tall ? 1 : 2;
+  int get h => size == TileSize.large || size == TileSize.tall ? 2 : 1;
   Color get background => Color(base | 0xff000000);
   Color get tint => Color(accent | 0xff000000);
   TileSpec copyWith({
@@ -30,6 +45,7 @@ class TileSpec {
     int? base,
     int? accent,
     String? photo,
+    bool? showSubtitle,
   }) => TileSpec(
     kind,
     size: size ?? this.size,
@@ -37,6 +53,7 @@ class TileSpec {
     base: base ?? this.base,
     accent: accent ?? this.accent,
     photo: photo ?? this.photo,
+    showSubtitle: showSubtitle ?? this.showSubtitle,
   );
   Map<String, dynamic> toJson() => {
     'kind': kind.name,
@@ -45,6 +62,7 @@ class TileSpec {
     'base': base,
     'accent': accent,
     if (photo.isNotEmpty) 'photo': photo,
+    if (!showSubtitle && kind == TileKind.music) 'showSubtitle': false,
   };
   static TileSpec? parse(Object? data) {
     if (data is! Map) return null;
@@ -58,7 +76,14 @@ class TileSpec {
     final photo = data['photo'];
     return original.copyWith(
       size: TileSize.values.where((s) => s.name == data['size']).firstOrNull,
-      fill: TileFill.values.where((s) => s.name == data['fill']).firstOrNull,
+      fill: TileFill.values
+          .where(
+            (s) =>
+                s.name == data['fill'] &&
+                (s != TileFill.artwork || kind == TileKind.music),
+          )
+          .firstOrNull,
+      showSubtitle: kind != TileKind.music || data['showSubtitle'] != false,
       base: color(data['base'], original.base),
       accent: color(data['accent'], original.accent),
       photo:
@@ -101,6 +126,18 @@ const starterTiles = [
 ];
 final tileDefaults = {
   for (final t in starterTiles) t.kind: t,
+  TileKind.system: TileSpec(TileKind.system, base: 0x19283c, accent: 0x83d6ff),
+  TileKind.volume: TileSpec(TileKind.volume, base: 0x24233c, accent: 0xb9b4ff),
+  TileKind.battery: TileSpec(
+    TileKind.battery,
+    base: 0x162d27,
+    accent: 0x83e8ad,
+  ),
+  TileKind.calculator: TileSpec(
+    TileKind.calculator,
+    base: 0x302523,
+    accent: 0xffbe84,
+  ),
   TileKind.files: TileSpec(TileKind.files, base: 0x162947, accent: 0x88bfff),
   TileKind.clipboard: TileSpec(
     TileKind.clipboard,

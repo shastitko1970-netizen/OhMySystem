@@ -23,3 +23,5 @@ docs/*.png
 !docs/focus.png
 !docs/events.png
 !docs/settings.png
+!docs/side-widgets.png
+!docs/agents.png

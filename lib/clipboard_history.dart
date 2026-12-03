@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -170,7 +172,7 @@ final _languages = <String, RegExp>{
     r'(?:^|\n)\s*(?:(?:export |async )?function\s+[\p{L}\p{N}_$]+\s*\(|(?:const|let|var)\s+[\p{L}\p{N}_$]+\s*=|console\.\w+\(|(?:import|export)\s+\{)',
     unicode: true,
   ),
-  'Код': RegExp(
+  tr('Код', 'Code'): RegExp(
     r'(?:^|\n)\s*(?:(?:public |private |static |async )*(?:class|interface|enum|struct|void|final)\s+\w+[^\n]*[;{=(]|(?:for|if|while)\s*\(.+\)\s*\{)|=>\s*[^;\n]+;',
   ),
 };
@@ -179,7 +181,7 @@ String? _language(String s) {
   final sample = s.substring(0, s.length.clamp(0, 4096));
   if (sample.startsWith('~~~') || sample.startsWith('\x60\x60\x60')) {
     final tag = RegExp(r'^[\x60~]{3}([a-zA-Z0-9+#-]{1,24})').firstMatch(sample);
-    return tag?[1] ?? 'Код';
+    return tag?[1] ?? tr('Код', 'Code');
   }
   for (final entry in _languages.entries) {
     if (entry.value.hasMatch(sample)) return entry.key;
@@ -248,7 +250,7 @@ ClipItem? _parse(Map data, String id, [DateTime? restoredAt]) {
       return ClipItem._(
         id: id,
         kind: ClipKind.image,
-        title: 'Изображение',
+        title: tr('Изображение', 'Image'),
         text: '',
         source: source,
         at: at,
@@ -294,7 +296,7 @@ ClipItem? _parse(Map data, String id, [DateTime? restoredAt]) {
           count == 1 ? first : '$first +' + (count - 1).toString(),
           96,
         ),
-        subtitle: 'Файлы · $count',
+        subtitle: tr('Файлы · $count', 'Files · $count'),
       );
     case 'html':
     case 'text':
@@ -320,12 +322,15 @@ ClipItem? _parse(Map data, String id, [DateTime? restoredAt]) {
       final first = _short(s, 96).split(RegExp(r'[\r\n]')).first;
       final subtitle = switch (kind) {
         ClipKind.link => _short(uri!.host, 96),
-        ClipKind.color => 'Цвет',
+        ClipKind.color => tr('Цвет', 'Color'),
         ClipKind.code =>
           '$language · ' +
               ('\n'.allMatches(text).length + 1).toString() +
-              ' стр.',
-        _ => 'Текст · ' + text.length.toString() + ' симв.',
+              tr(' стр.', ' lines'),
+        _ =>
+          tr('Текст · ', 'Text · ') +
+              text.length.toString() +
+              tr(' симв.', ' chars'),
       };
       return ClipItem._(
         id: id,
@@ -448,7 +453,10 @@ class ClipboardHistory extends ChangeNotifier {
       if (_disposed) return;
       if (call.method == 'openClipboard') onOpen();
       if (call.method == 'skipped' && _capturing) {
-        _message = 'Копия недоступна или защищена';
+        _message = tr(
+          'Копия недоступна или защищена',
+          'Unavailable or protected',
+        );
         notifyListeners();
       }
       if (call.method == 'item' && _capturing && call.arguments is Map) {
@@ -476,7 +484,7 @@ class ClipboardHistory extends ChangeNotifier {
         }
         if (_disposed || generation != _generation || !_capturing) return;
         if (next == null) {
-          _message = 'Копия пропущена фильтром';
+          _message = tr('Копия пропущена фильтром', 'Skipped by filter');
           notifyListeners();
         } else {
           _message = null;
@@ -508,7 +516,10 @@ class ClipboardHistory extends ChangeNotifier {
     }
     await _listen(true, false, save: false);
     if (damaged && !_disposed) {
-      _message = 'Не удалось открыть сохранённую историю.';
+      _message = tr(
+        'Не удалось открыть сохранённую историю.',
+        'Could not read saved history.',
+      );
       notifyListeners();
     }
   }
@@ -546,7 +557,10 @@ class ClipboardHistory extends ChangeNotifier {
         // A failed replacement must not bring a deleted entry back at launch.
         if (purge) await _eraseDisk();
         if (!_disposed) {
-          _message ??= 'Не удалось сохранить историю на диске.';
+          _message ??= tr(
+            'Не удалось сохранить историю на диске.',
+            'Could not save history.',
+          );
           notifyListeners();
         }
       }
@@ -567,14 +581,18 @@ class ClipboardHistory extends ChangeNotifier {
     try {
       await store?.clear();
     } catch (_) {
-      if (!_disposed) _message = 'Не удалось удалить историю с диска.';
+      if (!_disposed)
+        _message = tr(
+          'Не удалось удалить историю с диска.',
+          'Could not remove saved history.',
+        );
     }
   }
 
   Future<void> setPersistent(bool value) async {
     if (!_enabled || _disposed || _busy || value == _persistent) return;
     if (store == null) {
-      _message = 'Хранилище недоступно.';
+      _message = tr('Хранилище недоступно.', 'Storage unavailable.');
       notifyListeners();
       return;
     }
@@ -627,7 +645,11 @@ class ClipboardHistory extends ChangeNotifier {
     _capturing = capture && ok;
     _enabled = enabled && (ok || _enabled);
     _paused = _enabled && !_capturing;
-    if (!ok) _message = 'Не удалось изменить режим буфера. Запись остановлена.';
+    if (!ok)
+      _message = tr(
+        'Не удалось изменить режим буфера. Запись остановлена.',
+        'Clipboard mode change failed. Recording stopped.',
+      );
     if (save && (!enabled || ok)) onEnabled?.call(_enabled);
     if (!_disposed) notifyListeners();
   }
@@ -652,7 +674,10 @@ class ClipboardHistory extends ChangeNotifier {
     }
     if (size + (_undo?._size ?? 0) > maxBytes) _undo = null;
     if (!_items.contains(item))
-      _message = 'Освободите место в закреплённых записях.';
+      _message = tr(
+        'Освободите место в закреплённых записях.',
+        'Free up space in pinned items.',
+      );
     _save();
     notifyListeners();
   }
@@ -664,7 +689,10 @@ class ClipboardHistory extends ChangeNotifier {
     final i = _index(item);
     if (i < 0) return;
     if (!_items[i].pinned && _items.where((e) => e.pinned).length >= maxPins) {
-      _message = 'Можно закрепить до $maxPins записей.';
+      _message = tr(
+        'Можно закрепить до $maxPins записей.',
+        'Pin up to $maxPins items.',
+      );
     } else {
       _invalidate();
       _items[i] = _items[i]._with(pinned: !_items[i].pinned);
@@ -729,9 +757,21 @@ class ClipboardHistory extends ChangeNotifier {
     if (_disposed) return result;
     _busy = false;
     _message = switch (result) {
-      'pasted' => 'Вставлено в предыдущее окно',
-      'copied' => paste ? 'Скопировано. Вставьте через Ctrl+V' : 'Скопировано',
-      _ => 'Не удалось передать запись. Попробуйте ещё раз.',
+      'pasted' => tr(
+        'Вставлено в предыдущее окно',
+        'Pasted into previous window',
+      ),
+      'copied' =>
+        paste
+            ? tr(
+                'Скопировано. Вставьте через Ctrl+V',
+                'Copied. Press Ctrl+V to paste',
+              )
+            : tr('Скопировано', 'Copied'),
+      _ => tr(
+        'Не удалось передать запись. Попробуйте ещё раз.',
+        'Transfer failed. Try again.',
+      ),
     };
     notifyListeners();
     return result;

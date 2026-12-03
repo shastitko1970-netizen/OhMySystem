@@ -1,3 +1,6 @@
+import 'l10n.dart';
+import 'agents.dart';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -96,7 +99,13 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
       Icons.content_paste_rounded,
       Icons.dashboard_rounded,
     ];
-    const labels = ['Сессии', 'Файлы', 'Заметки', 'Буфер', 'Виджеты'];
+    final labels = [
+      tr('Сессии', 'Sessions'),
+      tr('Файлы', 'Files'),
+      tr('Заметки', 'Notes'),
+      tr('Буфер', 'Clipboard'),
+      tr('Виджеты', 'Widgets'),
+    ];
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.digit1, control: true): () =>
@@ -137,7 +146,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                             size: 18,
                           ),
                           label: Text(
-                            'К островку',
+                            tr('К островку', 'Back to island'),
                             style: TextStyle(
                               color: c.text,
                               fontWeight: FontWeight.w600,
@@ -154,14 +163,21 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                           ValueListenableBuilder<String>(
                             valueListenable: widget.shortcut,
                             builder: (_, key, _) => PopupMenuButton<String>(
-                              tooltip: 'Клавиши буфера',
+                              tooltip: tr(
+                                'Клавиши буфера',
+                                'Clipboard shortcuts',
+                              ),
                               color: c.panel,
                               initialValue:
                                   widget.preferences.clipboardShortcut,
                               onSelected: (v) async {
                                 final ok = await widget.chooseShortcut(v);
                                 if (mounted)
-                                  setState(() => issue = ok ? '' : 'Занято · ');
+                                  setState(
+                                    () => issue = ok
+                                        ? ''
+                                        : tr('Занято · ', 'In use · '),
+                                  );
                               },
                               itemBuilder: (_) => [
                                 for (final s in [
@@ -174,9 +190,15 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                                     value: s,
                                     child: Text(
                                       s == 'auto'
-                                          ? 'Авто · Ctrl+Alt+V'
+                                          ? tr(
+                                              'Авто · Ctrl+Alt+V',
+                                              'Auto · Ctrl+Alt+V',
+                                            )
                                           : s == 'Ctrl+Shift+V'
-                                          ? 'Ctrl+Shift+V · заменит вставку без стиля'
+                                          ? tr(
+                                              'Ctrl+Shift+V · заменит вставку без стиля',
+                                              'Ctrl+Shift+V · overrides plain paste',
+                                            )
                                           : s,
                                       style: TextStyle(
                                         fontSize: 12,
@@ -195,7 +217,12 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
-                                    key.isEmpty ? 'Назначить клавиши' : key,
+                                    key.isEmpty
+                                        ? tr(
+                                            'Назначить клавиши',
+                                            'Set shortcut',
+                                          )
+                                        : key,
                                     style: TextStyle(
                                       color: c.text,
                                       fontSize: 12,
@@ -212,12 +239,17 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                           ),
                         ] else
                           Text(
-                            hotkey ? 'Ctrl + Alt + I' : 'Рабочая панель',
+                            hotkey
+                                ? 'Ctrl + Alt + I'
+                                : tr('Рабочая панель', 'Workspace'),
                             style: TextStyle(color: c.muted, fontSize: 12),
                           ),
                         if (widget.onSettings != null)
                           IconButton(
-                            tooltip: 'Настройки IslandBot',
+                            tooltip: tr(
+                              'Настройки IslandBot',
+                              'IslandBot settings',
+                            ),
                             onPressed: widget.onSettings,
                             icon: Icon(
                               Icons.settings_rounded,
@@ -367,6 +399,9 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                                             colors: c,
                                           ),
                                           1 => PocketPanel(
+                                            codex:
+                                                widget.preferences.agent ==
+                                                Assistant.codex,
                                             pocket: widget.pocket,
                                             colors: c,
                                           ),

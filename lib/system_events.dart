@@ -14,6 +14,16 @@ extension SystemLabels on SystemKind {
     SystemKind.usb => 'USB',
     SystemKind.bluetooth => 'Bluetooth',
   };
+  String label(bool english) => !english
+      ? title
+      : switch (this) {
+          SystemKind.volume => 'Volume',
+          SystemKind.brightness => 'Brightness',
+          SystemKind.battery => 'Battery',
+          SystemKind.audio => 'Audio and headphones',
+          SystemKind.usb => 'USB',
+          SystemKind.bluetooth => 'Bluetooth',
+        };
   IconData get icon => switch (this) {
     SystemKind.volume => Icons.volume_up_rounded,
     SystemKind.brightness => Icons.brightness_6_rounded,
@@ -171,8 +181,20 @@ class SystemSignal {
       },
     ),
   };
-  String title(EventPreferences p) {
-    if (device) return p.names && name.isNotEmpty ? name : kind.title;
+  String title(EventPreferences p, {bool english = false}) {
+    if (device) return p.names && name.isNotEmpty ? name : kind.label(english);
+    if (english) {
+      if (kind == SystemKind.volume && muted) return 'Muted';
+      if (kind == SystemKind.battery)
+        return charging
+            ? 'Charging'
+            : ac
+            ? 'Plugged in'
+            : level! <= p.batteryThreshold
+            ? 'Low battery'
+            : 'On battery';
+      return kind.label(true);
+    }
     if (kind == SystemKind.volume && muted) return 'Без звука';
     if (kind == SystemKind.battery)
       return charging
@@ -194,6 +216,15 @@ class SystemSignal {
 
 class SystemMonitor {
   SystemMonitor(this.onEvent);
+  static Future<void> setEnglish(bool english) async {
+    try {
+      await const MethodChannel('island/desktop')
+          .invokeMethod<void>('setEnglish', english);
+    } on Exception {
+      // Optional in widget tests and on platforms without the Windows runner.
+    }
+  }
+
   final ValueChanged<SystemSignal> onEvent;
   final available = ValueNotifier<Map<String, bool>>({});
   static const channel = MethodChannel('island/system');
@@ -258,10 +289,12 @@ class EventBanner extends StatelessWidget {
     required this.event,
     required this.prefs,
     required this.accent,
+    this.english = false,
   });
   final SystemSignal event;
   final EventPreferences prefs;
   final Color accent;
+  final bool english;
   @override
   Widget build(BuildContext context) {
     final e = event;
@@ -320,7 +353,7 @@ class EventBanner extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      e.title(prefs),
+                      e.title(prefs, english: english),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -351,9 +384,11 @@ class EventBanner extends StatelessWidget {
                       )
                     else
                       Text(
-                        e.kind.title +
+                        e.kind.label(english) +
                             ' · ' +
-                            (e.connected ? 'Подключено' : 'Отключено'),
+                            (english
+                                ? (e.connected ? 'Connected' : 'Disconnected')
+                                : (e.connected ? 'Подключено' : 'Отключено')),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

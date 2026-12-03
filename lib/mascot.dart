@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -402,7 +404,10 @@ class _IslandMascotState extends State<IslandMascot>
   Widget build(BuildContext context) => Semantics(
     onTap: _tap,
     textDirection: TextDirection.ltr,
-    hint: 'Коснитесь ладошки, погладьте или зажмите кругляша',
+    hint: tr(
+      'Коснитесь ладошки, погладьте или зажмите кругляша',
+      'Tap a paw, pet or hold your companion',
+    ),
     child: MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) {

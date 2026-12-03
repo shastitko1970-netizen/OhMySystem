@@ -66,20 +66,21 @@ int ShortcutIndex(const std::string& name) {
   return -1;
 }
 
-std::string PickLocalItem(HWND owner, bool folder) {
+std::string PickLocalItem(HWND owner, bool folder, bool english) {
   using Microsoft::WRL::ComPtr;
   ComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                               IID_PPV_ARGS(&dialog)))) return {};
-  const COMDLG_FILTERSPEC files[] = {{L"Изображения", L"*.jpg;*.jpeg;*.png;*.webp"}};
+  const COMDLG_FILTERSPEC files[] = {{english ? L"Images" : L"Изображения", L"*.jpg;*.jpeg;*.png;*.webp"}};
   FILEOPENDIALOGOPTIONS options{};
   if (FAILED(dialog->GetOptions(&options)) ||
       FAILED(dialog->SetOptions(options | FOS_FORCEFILESYSTEM |
                                 (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST) |
                                 FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR | FOS_DONTADDTORECENT)) ||
       (!folder && FAILED(dialog->SetFileTypes(1, files))) ||
-      FAILED(dialog->SetTitle(folder ? L"Выберите папку для хранения данных IslandBot"
-                                     : L"Выберите фотографию для островка")) ||
+      FAILED(dialog->SetTitle(folder
+          ? (english ? L"Choose a folder for IslandBot data" : L"Выберите папку для хранения данных IslandBot")
+          : (english ? L"Choose an island photo" : L"Выберите фотографию для островка"))) ||
       FAILED(dialog->Show(owner))) return {};
   ComPtr<IShellItem> item;
   PWSTR raw = nullptr;
@@ -321,20 +322,20 @@ void FlutterWindow::ShowMenu() {
   GetCursorPos(&cursor);
   HMENU menu = CreatePopupMenu();
   if (!menu) return;
-  AppendMenuW(menu, MF_STRING, kWorkspace,
-              workspace_ && workspace_->hotkey_ready()
-                  ? L"Рабочая панель\tCtrl+Alt+I"
-                  : L"Рабочая панель");
-  std::wstring label = L"История буфера обмена";
+  std::wstring workspace = english_ ? L"Workspace" : L"Рабочая панель";
+  if (workspace_ && workspace_->hotkey_ready()) workspace += L"\tCtrl+Alt+I";
+  AppendMenuW(menu, MF_STRING, kWorkspace, workspace.c_str());
+  std::wstring label = english_ ? L"Clipboard history" : L"История буфера обмена";
   const auto keys = Compact(ShortcutName(clipboard_hotkey_));
   if (!keys.empty()) label += L"\t" + std::wstring(keys.begin(), keys.end());
   AppendMenuW(menu, MF_STRING, kClipboard, label.c_str());
-  AppendMenuW(menu, MF_STRING, kSettings, L"Настройки");
+  AppendMenuW(menu, MF_STRING, kSettings, english_ ? L"Settings" : L"Настройки");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (tray_.hWnd ? MF_ENABLED : MF_GRAYED), kToggle,
-              IsWindowVisible(GetHandle()) ? L"Скрыть" : L"Показать");
+              IsWindowVisible(GetHandle()) ? (english_ ? L"Hide" : L"Скрыть")
+                                          : (english_ ? L"Show" : L"Показать"));
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kExit, L"Выход");
+  AppendMenuW(menu, MF_STRING, kExit, english_ ? L"Quit" : L"Выход");
   own_dialog_ = true;
   const int selection = TrackPopupMenuEx(
       menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, cursor.x,
@@ -428,6 +429,9 @@ bool FlutterWindow::OnCreate() {
         KillTimer(GetHandle(), kRetryHotkey);
       }
       result->Success(flutter::EncodableValue(ShortcutName(clipboard_hotkey_)));
+    } else if (call.method_name() == "setEnglish") {
+      if (const auto* value = std::get_if<bool>(call.arguments())) english_ = *value;
+      result->Success();
     } else if (call.method_name() == "watchOutside") {
       const auto* enabled = std::get_if<bool>(call.arguments());
       if (!enabled) {
@@ -451,7 +455,7 @@ bool FlutterWindow::OnCreate() {
         return;
       }
       own_dialog_ = true;
-      const auto path = PickLocalItem(GetHandle(), call.method_name() == "pickStorageFolder");
+      const auto path = PickLocalItem(GetHandle(), call.method_name() == "pickStorageFolder", english_);
       own_dialog_ = false;
       button_down_ = MouseButtonDown();
       if (path.empty()) result->Success();

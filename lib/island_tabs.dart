@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'preferences.dart';
@@ -6,6 +8,7 @@ class IslandTabs extends StatelessWidget {
   const IslandTabs({
     super.key,
     required this.selected,
+    this.agentName = 'Codex',
     required this.onSelect,
     required this.colors,
     required this.busy,
@@ -13,6 +16,7 @@ class IslandTabs extends StatelessWidget {
   }) : assert(selected >= 0 && selected < 3);
 
   final int selected;
+  final String agentName;
   final ValueChanged<int> onSelect;
   final IslandColors colors;
   final bool busy;
@@ -25,9 +29,12 @@ class IslandTabs extends StatelessWidget {
   ];
 
   String? get _status => switch ((busy, unread)) {
-    (true, true) => 'В работе, есть новый ответ',
-    (true, false) => 'В работе',
-    (false, true) => 'Новый ответ',
+    (true, true) => tr(
+      'В работе, есть новый ответ',
+      'Working, new reply available',
+    ),
+    (true, false) => tr('В работе', 'Working'),
+    (false, true) => tr('Новый ответ', 'New reply'),
     _ => null,
   };
 
@@ -58,7 +65,11 @@ class IslandTabs extends StatelessWidget {
   Widget _tab(int index, bool reduceMotion) {
     final bounds = _bounds[index];
     final active = index == selected;
-    final label = const ['Фокус', 'Codex', 'Музыка'][index];
+    final label = [
+      tr('Фокус', 'Focus'),
+      agentName,
+      tr('Музыка', 'Music'),
+    ][index];
     final color = active
         ? (index == 2 ? colors.accent : colors.text)
         : colors.muted;

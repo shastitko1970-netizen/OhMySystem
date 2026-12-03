@@ -178,6 +178,7 @@ Value Snapshot(const Session& session,
   return Value(flutter::EncodableMap{
       {Value("title"), Value(winrt::to_string(media.Title()))},
       {Value("artist"), Value(winrt::to_string(media.Artist()))},
+      {Value("subtitle"), Value(winrt::to_string(media.Subtitle()))},
       {Value("playing"), Value(playing)},
       {Value("canToggle"), Value(toggle)},
       {Value("canNext"), Value(controls.IsNextEnabled())},

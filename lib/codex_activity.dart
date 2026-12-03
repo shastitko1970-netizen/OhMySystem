@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -255,12 +257,21 @@ class ActivityScanner {
                 preview = message.text;
               }
               final action = switch (type) {
-                'CommandExecution' => 'Выполнена команда',
-                'McpToolCall' => 'Получены данные инструмента',
-                'FileChange' => 'Обновлены файлы проекта',
-                'WebSearch' => 'Завершён поиск',
-                'SubAgentActivity' => 'Работа с помощниками',
-                _ => 'Обновлён ход задачи',
+                'CommandExecution' => tr('Выполнена команда', 'Ran a command'),
+                'McpToolCall' => tr(
+                  'Получены данные инструмента',
+                  'Received tool results',
+                ),
+                'FileChange' => tr(
+                  'Обновлены файлы проекта',
+                  'Updated project files',
+                ),
+                'WebSearch' => tr('Завершён поиск', 'Finished search'),
+                'SubAgentActivity' => tr(
+                  'Работа с помощниками',
+                  'Working with assistants',
+                ),
+                _ => tr('Обновлён ход задачи', 'Updated task progress'),
               };
               final text = preview ?? action;
               turn = item[2]!;
@@ -416,7 +427,9 @@ class ActivityScanner {
   }
 }
 
-void _watch(SendPort port) {
+void _watch((SendPort, bool) args) {
+  final port = args.$1;
+  english = args.$2;
   final env = Platform.environment;
   final home = env['CODEX_HOME'] ?? (env['USERPROFILE']! + r'\.codex');
   final scanner = ActivityScanner(
@@ -454,7 +467,7 @@ void _watch(SendPort port) {
 
 Stream<CodexEvent> desktopActivity() async* {
   final port = ReceivePort();
-  final worker = await Isolate.spawn(_watch, port.sendPort);
+  final worker = await Isolate.spawn(_watch, (port.sendPort, english));
   try {
     yield* port.cast<CodexEvent>();
   } finally {

@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
@@ -13,16 +15,25 @@ const workspaceChannel = MethodChannel('island/workspace');
 
 String _name(String path) => File(path).uri.pathSegments.last;
 String _size(int bytes) {
-  if (bytes < 1024) return '$bytes Б';
-  if (bytes < 1048576) return '${(bytes / 1024).toStringAsFixed(1)} КБ';
-  return '${(bytes / 1048576).toStringAsFixed(1)} МБ';
+  if (bytes < 1024) return tr('$bytes Б', '$bytes B');
+  if (bytes < 1048576)
+    return tr(
+      '${(bytes / 1024).toStringAsFixed(1)} КБ',
+      '${(bytes / 1024).toStringAsFixed(1)} KB',
+    );
+  return tr(
+    '${(bytes / 1048576).toStringAsFixed(1)} МБ',
+    '${(bytes / 1048576).toStringAsFixed(1)} MB',
+  );
 }
 
 // Use a flat ZIP without local directory names. Keep both names when files
 // from different folders collide on a case-insensitive filesystem.
 Future<void> createPocketZip(List<String> paths, String destination) async {
   if (paths.isEmpty || !destination.toLowerCase().endsWith('.zip')) {
-    throw const FormatException('Нужно выбрать файлы и имя .zip');
+    throw FormatException(
+      tr('Нужно выбрать файлы и имя .zip', 'Choose files and a ZIP name'),
+    );
   }
   final output = File(destination);
   await output.create(exclusive: true);
@@ -33,11 +44,11 @@ Future<void> createPocketZip(List<String> paths, String destination) async {
       for (final path in paths) {
         if (FileSystemEntity.typeSync(path, followLinks: false) !=
             FileSystemEntityType.file) {
-          throw const FileSystemException('Файл недоступен');
+          throw FileSystemException(tr('Файл недоступен', 'File unavailable'));
         }
         final file = File(path);
         if (await FileSystemEntity.identical(path, destination))
-          throw const FileSystemException('Недопустимый путь');
+          throw FileSystemException(tr('Недопустимый путь', 'Invalid path'));
         final name = _name(path);
         final dot = name.lastIndexOf('.');
         final stem = dot > 0 ? name.substring(0, dot) : name;
@@ -121,9 +132,15 @@ class Pocket extends ChangeNotifier {
       if (_items.length > 100) _items.length = 100;
       selected.retainAll(_items.map((f) => f.path));
       if (loaded.any((item) => item.bytes < 0))
-        message = 'Часть копий недоступна. Проверьте папку.';
+        message = tr(
+          'Часть копий недоступна. Проверьте папку.',
+          'Some copies are missing. Check the folder.',
+        );
     } catch (_) {
-      message = 'Не удалось открыть список сохранённых файлов.';
+      message = tr(
+        'Не удалось открыть список сохранённых файлов.',
+        'Could not open saved files.',
+      );
     } finally {
       busy = false;
       _change();
@@ -154,9 +171,15 @@ class Pocket extends ChangeNotifier {
         _items[index] = PocketFile(path, source.bytes, saved: true);
         if (selected.remove(source.path)) selected.add(path);
       }
-      message = 'Сохранено копий · ${copies.length}. Оригиналы на месте.';
+      message = tr(
+        'Сохранено копий · ${copies.length}. Оригиналы на месте.',
+        'Saved copies · ${copies.length}. Originals kept.',
+      );
     } catch (_) {
-      message = 'Копии не сохранены. Проверьте файлы и доступ к папке.';
+      message = tr(
+        'Копии не сохранены. Проверьте файлы и доступ к папке.',
+        'Could not save copies. Check files and folder access.',
+      );
     } finally {
       busy = saving = false;
       _change();
@@ -165,7 +188,10 @@ class Pocket extends ChangeNotifier {
 
   Future<bool> changeFolder(String parent) async {
     if (_closed || busy || transferring) {
-      message = 'Дождитесь завершения работы с файлами.';
+      message = tr(
+        'Дождитесь завершения работы с файлами.',
+        'Wait for the file operation to finish.',
+      );
       return false;
     }
     busy = true;
@@ -186,11 +212,16 @@ class Pocket extends ChangeNotifier {
         if (selected.remove(item.path)) selected.add(path);
       }
       _undo = [];
-      message = 'Папка выбрана. Прежние файлы на месте.';
+      message = tr(
+        'Папка выбрана. Прежние файлы на месте.',
+        'Folder selected. Previous files kept.',
+      );
       return true;
     } catch (_) {
-      message =
-          'Не удалось сменить папку. Проверьте доступ и сохранённые файлы.';
+      message = tr(
+        'Не удалось сменить папку. Проверьте доступ и сохранённые файлы.',
+        'Could not change folder. Check access and saved files.',
+      );
       return false;
     } finally {
       busy = false;
@@ -205,7 +236,10 @@ class Pocket extends ChangeNotifier {
           if (f.saved) f.name,
       ]);
     } catch (_) {
-      message = 'Список не сохранён. Проверьте доступ к папке.';
+      message = tr(
+        'Список не сохранён. Проверьте доступ к папке.',
+        'List not saved. Check folder access.',
+      );
       _change();
     }
   }
@@ -243,7 +277,10 @@ class Pocket extends ChangeNotifier {
       _items.insert(0, PocketFile(path, stat.size));
     }
     message = skipped > 0 || paths.length > 100
-        ? 'Часть файлов пропущена. До 100 локальных файлов.'
+        ? tr(
+            'Часть файлов пропущена. До 100 локальных файлов.',
+            'Some files skipped. Limit of 100 local files.',
+          )
         : null;
     _change();
   }
@@ -262,8 +299,14 @@ class Pocket extends ChangeNotifier {
     final saved = _undo.any((f) => f.saved);
     if (saved) unawaited(_rememberList());
     message = saved
-        ? 'Убрано из кармана. Копии остались на диске.'
-        : 'Убрано из кармана · ${_undo.length}. Оригиналы на месте.';
+        ? tr(
+            'Убрано из кармана. Копии остались на диске.',
+            'Removed from pocket. Copies kept on disk.',
+          )
+        : tr(
+            'Убрано из кармана · ${_undo.length}. Оригиналы на месте.',
+            'Removed · ${_undo.length}. Originals kept.',
+          );
     _change();
   }
 
@@ -286,7 +329,10 @@ class Pocket extends ChangeNotifier {
       );
       if (paths != null && paths.isNotEmpty) await add(paths);
     } on PlatformException {
-      message = 'Не удалось открыть выбор файлов';
+      message = tr(
+        'Не удалось открыть выбор файлов',
+        'Could not open file picker',
+      );
       _change();
     }
   }
@@ -295,7 +341,7 @@ class Pocket extends ChangeNotifier {
     try {
       if (method == 'copy') {
         await Clipboard.setData(ClipboardData(text: path));
-        message = 'Путь скопирован';
+        message = tr('Путь скопирован', 'Path copied');
         _change();
         return;
       }
@@ -303,7 +349,10 @@ class Pocket extends ChangeNotifier {
       final ok = await workspaceChannel.invokeMethod<bool>(method, path);
       if (ok != true && method == 'reveal') throw const FileSystemException();
     } on Exception {
-      message = 'Файл недоступен. Возможно, его переместили.';
+      message = tr(
+        'Файл недоступен. Возможно, его переместили.',
+        'File unavailable. It may have moved.',
+      );
       _change();
     }
   }
@@ -320,7 +369,7 @@ class Pocket extends ChangeNotifier {
         ? transferSelection
         : [dragPath];
     if (files.isEmpty) {
-      message = 'Выберите файлы для вставки';
+      message = tr('Выберите файлы для вставки', 'Choose files to paste');
       _change();
       return;
     }
@@ -334,16 +383,28 @@ class Pocket extends ChangeNotifier {
           files,
         );
         if (dropped != true)
-          message = 'Перенос отменён. Можно скопировать файлы.';
+          message = tr(
+            'Перенос отменён. Можно скопировать файлы.',
+            'Transfer canceled. You can still copy files.',
+          );
       } else if (codex) {
         final result = await workspaceChannel.invokeMethod<String>(
           'pasteToCodex',
           files,
         );
         message = switch (result) {
-          'pasted' => 'Проверьте черновик Codex · без отправки',
-          'copied' => 'Файлы скопированы. В чате Codex нажмите Ctrl+V',
-          _ => 'Не удалось скопировать. Проверьте доступ к файлам.',
+          'pasted' => tr(
+            'Проверьте черновик Codex · без отправки',
+            'Check Codex draft · nothing sent',
+          ),
+          'copied' => tr(
+            'Файлы скопированы. В чате Codex нажмите Ctrl+V',
+            'Files copied. Press Ctrl+V in Codex',
+          ),
+          _ => tr(
+            'Не удалось скопировать. Проверьте доступ к файлам.',
+            'Could not copy. Check file access.',
+          ),
         };
       } else {
         final copied = await workspaceChannel.invokeMethod<bool>(
@@ -351,11 +412,20 @@ class Pocket extends ChangeNotifier {
           files,
         );
         message = copied == true
-            ? 'Файлы скопированы · вставьте через Ctrl+V'
-            : 'Не удалось скопировать. Проверьте доступ к файлам.';
+            ? tr(
+                'Файлы скопированы · вставьте через Ctrl+V',
+                'Files copied · press Ctrl+V',
+              )
+            : tr(
+                'Не удалось скопировать. Проверьте доступ к файлам.',
+                'Could not copy. Check file access.',
+              );
       }
     } on Exception {
-      message = 'Не удалось передать файлы. Попробуйте снова.';
+      message = tr(
+        'Не удалось передать файлы. Попробуйте снова.',
+        'Transfer failed. Try again.',
+      );
     } finally {
       transferring = false;
       _change();
@@ -377,14 +447,20 @@ class Pocket extends ChangeNotifier {
       if (target == null || target.isEmpty) return;
       if (await FileSystemEntity.type(target, followLinks: false) !=
           FileSystemEntityType.notFound) {
-        message = 'Имя занято. Выберите новое имя для ZIP.';
+        message = tr(
+          'Имя занято. Выберите новое имя для ZIP.',
+          'Name taken. Choose another ZIP name.',
+        );
         return;
       }
       await _archiveInBackground(files, target);
       latestZip = target;
-      message = 'Готово · ${_name(target)}';
+      message = tr('Готово · ${_name(target)}', 'Done · ${_name(target)}');
     } on Exception {
-      message = 'Не удалось создать ZIP. Проверьте файлы и папку.';
+      message = tr(
+        'Не удалось создать ZIP. Проверьте файлы и папку.',
+        'Could not create ZIP. Check files and folder.',
+      );
     } finally {
       busy = false;
       _change();
@@ -393,7 +469,13 @@ class Pocket extends ChangeNotifier {
 }
 
 class PocketPanel extends StatelessWidget {
-  const PocketPanel({super.key, required this.pocket, required this.colors});
+  const PocketPanel({
+    super.key,
+    required this.pocket,
+    required this.colors,
+    this.codex = true,
+  });
+  final bool codex;
   final Pocket pocket;
   final IslandColors colors;
   Widget _action(
@@ -504,8 +586,12 @@ class PocketPanel extends StatelessWidget {
                               Text(
                                 f.saved
                                     ? f.bytes < 0
-                                          ? 'Копия недоступна'
-                                          : 'Сохранено  ·  ' + _size(f.bytes)
+                                          ? tr(
+                                              'Копия недоступна',
+                                              'Copy unavailable',
+                                            )
+                                          : tr('Сохранено  ·  ', 'Saved  ·  ') +
+                                                _size(f.bytes)
                                     : '${_size(f.bytes)}  ·  ${File(f.path).parent.uri.pathSegments.where((v) => v.isNotEmpty).lastOrNull ?? 'Диск'}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -525,17 +611,17 @@ class PocketPanel extends StatelessWidget {
             ),
           ),
           _icon(
-            'Скопировать путь',
+            tr('Скопировать путь', 'Copy path'),
             Icons.copy_rounded,
             () => pocket.use('copy', f.path),
           ),
           _icon(
-            'Показать в проводнике',
+            tr('Показать в проводнике', 'Show in Explorer'),
             Icons.folder_open_rounded,
             () => pocket.use('reveal', f.path),
           ),
           _icon(
-            'Убрать из кармана',
+            tr('Убрать из кармана', 'Remove from pocket'),
             Icons.close_rounded,
             () => pocket.remove([f.path]),
           ),
@@ -561,8 +647,14 @@ class PocketPanel extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     subset.isEmpty
-                        ? 'Файлы · ${files.length}'
-                        : 'Выбрано · ${subset.length}',
+                        ? tr(
+                            'Файлы · ${files.length}',
+                            'Files · ${files.length}',
+                          )
+                        : tr(
+                            'Выбрано · ${subset.length}',
+                            'Selected · ${subset.length}',
+                          ),
                     style: TextStyle(
                       color: colors.text,
                       fontWeight: FontWeight.w600,
@@ -573,7 +665,9 @@ class PocketPanel extends StatelessWidget {
               ),
               if (files.isNotEmpty) ...[
                 _icon(
-                  subset.isEmpty ? 'Очистить карман' : 'Убрать выбранные',
+                  subset.isEmpty
+                      ? tr('Очистить карман', 'Clear pocket')
+                      : tr('Убрать выбранные', 'Remove selected'),
                   Icons.remove_circle_outline_rounded,
                   () => pocket.remove(
                     subset.isEmpty ? files.map((e) => e.path) : subset,
@@ -583,17 +677,17 @@ class PocketPanel extends StatelessWidget {
                 _action(
                   Icons.folder_zip_outlined,
                   pocket.busy && !pocket.saving
-                      ? 'Сборка…'
+                      ? tr('Сборка…', 'Packing…')
                       : subset.isEmpty
-                      ? 'Всё в ZIP'
-                      : 'В ZIP',
+                      ? tr('Всё в ZIP', 'Zip all')
+                      : tr('В ZIP', 'Zip'),
                   pocket.busy ? null : pocket.archive,
                 ),
                 const SizedBox(width: 7),
               ],
               _action(
                 Icons.add_rounded,
-                'Добавить',
+                tr('Добавить', 'Add'),
                 pocket.pick,
                 primary: files.isEmpty,
               ),
@@ -628,7 +722,7 @@ class PocketPanel extends StatelessWidget {
                         ),
                         const SizedBox(height: 16),
                         Text(
-                          'Перетащите файлы сюда',
+                          tr('Перетащите файлы сюда', 'Drop files here'),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: colors.text,
@@ -638,7 +732,15 @@ class PocketPanel extends StatelessWidget {
                         ),
                         const SizedBox(height: 7),
                         Text(
-                          'Нажмите «Сохранить», чтобы оставить копию,\nили «В Codex», чтобы вставить файл в чат.',
+                          !codex
+                              ? tr(
+                                  'Сохраните копию или скопируйте файлы для вставки.',
+                                  'Save a copy or copy files to paste.',
+                                )
+                              : tr(
+                                  'Нажмите «Сохранить», чтобы оставить копию,\nили «В Codex», чтобы вставить файл в чат.',
+                                  'Click Save to keep a copy,\nor To Codex to paste into chat.',
+                                ),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: colors.muted,
@@ -665,8 +767,14 @@ class PocketPanel extends StatelessWidget {
                       width: bounds.maxWidth * .29,
                       child: Text(
                         pocket.transferSelection.isEmpty
-                            ? 'Выберите файлы для чата'
-                            : 'В черновик · ${pocket.transferSelection.length}',
+                            ? tr(
+                                'Выберите файлы для чата',
+                                'Select files for chat',
+                              )
+                            : tr(
+                                'В черновик · ${pocket.transferSelection.length}',
+                                'Draft · ${pocket.transferSelection.length}',
+                              ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: colors.muted, fontSize: 12),
@@ -682,11 +790,19 @@ class PocketPanel extends StatelessWidget {
                           if (pocket.toSave.isNotEmpty) ...[
                             Tooltip(
                               message: subset.isEmpty
-                                  ? 'Сохранить копии всех временных файлов'
-                                  : 'Сохранить копии выбранных файлов',
+                                  ? tr(
+                                      'Сохранить копии всех временных файлов',
+                                      'Save copies of all temporary files',
+                                    )
+                                  : tr(
+                                      'Сохранить копии выбранных файлов',
+                                      'Save copies of selected files',
+                                    ),
                               child: _action(
                                 Icons.save_outlined,
-                                pocket.saving ? 'Сохраняю…' : 'Сохранить',
+                                pocket.saving
+                                    ? tr('Сохраняю…', 'Saving…')
+                                    : tr('Сохранить', 'Save'),
                                 pocket.busy || pocket.transferring
                                     ? null
                                     : pocket.save,
@@ -695,27 +811,34 @@ class PocketPanel extends StatelessWidget {
                             const SizedBox(width: 7),
                           ],
                           Tooltip(
-                            message: 'Скопировать файлы в буфер обмена',
+                            message: tr(
+                              'Скопировать файлы в буфер обмена',
+                              'Copy files to clipboard',
+                            ),
                             child: _action(
                               Icons.content_copy_rounded,
-                              'Копировать',
+                              tr('Копировать', 'Copy'),
                               pocket.transferring
                                   ? null
                                   : () => pocket.transfer(),
                             ),
                           ),
                           const SizedBox(width: 7),
-                          Tooltip(
-                            message: 'Вставить через буфер обмена в открытый чат без отправки',
-                            child: _action(
-                              Icons.terminal_rounded,
-                              'В Codex',
-                              pocket.transferring
-                                  ? null
-                                  : () => pocket.transfer(codex: true),
-                              primary: true,
+                          if (codex)
+                            Tooltip(
+                              message: tr(
+                                'Вставить через буфер обмена в открытый чат без отправки',
+                                'Paste into the open chat without sending',
+                              ),
+                              child: _action(
+                                Icons.terminal_rounded,
+                                tr('В Codex', 'To Codex'),
+                                pocket.transferring
+                                    ? null
+                                    : () => pocket.transfer(codex: true),
+                                primary: true,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),
@@ -733,10 +856,19 @@ class PocketPanel extends StatelessWidget {
                   child: Text(
                     pocket.message ??
                         (files.isEmpty
-                            ? 'Временные файлы видны до выхода из IslandBot.'
+                            ? tr(
+                                'Временные файлы видны до выхода из IslandBot.',
+                                'Temporary files stay until you exit IslandBot.',
+                              )
                             : files.every((f) => f.saved)
-                            ? 'Копии сохранятся после выхода и обновления.'
-                            : 'Без сохранения файлы останутся только до выхода.'),
+                            ? tr(
+                                'Копии сохранятся после выхода и обновления.',
+                                'Copies stay after quitting and updating.',
+                              )
+                            : tr(
+                                'Без сохранения файлы останутся только до выхода.',
+                                'Unsaved files stay only until you quit.',
+                              )),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: colors.muted, fontSize: 12),
@@ -746,13 +878,13 @@ class PocketPanel extends StatelessWidget {
                   TextButton(
                     onPressed: pocket.undo,
                     child: Text(
-                      'Вернуть',
+                      tr('Вернуть', 'Restore'),
                       style: TextStyle(color: colors.accent),
                     ),
                   ),
                 if (pocket.latestZip != null)
                   _icon(
-                    'Показать архив',
+                    tr('Показать архив', 'Show archive'),
                     Icons.folder_open_rounded,
                     () => pocket.use('reveal', pocket.latestZip!),
                   ),

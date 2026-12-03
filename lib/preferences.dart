@@ -1,3 +1,4 @@
+import 'agents.dart';
 import 'widget_layout.dart';
 import 'system_events.dart';
 
@@ -80,6 +81,9 @@ class IslandColors {
 class IslandPreferences {
   const IslandPreferences({
     this.accent = 'mint',
+    this.english = false,
+    this.horizontal = true,
+    this.agent = Assistant.codex,
     this.idleSeconds = 60,
     this.desktopStatus = true,
     this.clipboardEnabled = false,
@@ -92,6 +96,8 @@ class IslandPreferences {
   });
 
   final String accent;
+  final bool english, horizontal;
+  final Assistant agent;
   final int idleSeconds;
   final bool desktopStatus;
   final bool clipboardEnabled;
@@ -117,6 +123,9 @@ class IslandPreferences {
 
   IslandPreferences copyWith({
     String? accent,
+    bool? english,
+    bool? horizontal,
+    Assistant? agent,
     int? idleSeconds,
     bool? desktopStatus,
     bool? clipboardEnabled,
@@ -128,6 +137,9 @@ class IslandPreferences {
     IslandColors? colors,
     bool resetColors = false,
   }) => IslandPreferences(
+    english: english ?? this.english,
+    horizontal: horizontal ?? this.horizontal,
+    agent: agent ?? this.agent,
     accent: resetColors ? 'mint' : accent ?? this.accent,
     idleSeconds: idleSeconds ?? this.idleSeconds,
     desktopStatus: desktopStatus ?? this.desktopStatus,
@@ -173,6 +185,9 @@ class IslandPreferences {
       return IslandPreferences(
         accent: accent,
         idleSeconds: idle,
+        english: data['language'] == 'en',
+        horizontal: data['horizontal'] != false,
+        agent: Assistant.read(data['agent']),
         desktopStatus: data['desktopStatus'] != false,
         clipboardEnabled: data['clipboardEnabled'] == true,
         tiles: readTiles(data['tiles']),
@@ -224,6 +239,9 @@ class IslandPreferences {
           'version': 1,
           'accent': accent,
           'idleSeconds': idleSeconds,
+          'language': english ? 'en' : 'ru',
+          'horizontal': horizontal,
+          'agent': agent.name,
           'desktopStatus': desktopStatus,
           'clipboardEnabled': clipboardEnabled,
           'tiles': tiles.map((e) => e.toJson()).toList(),

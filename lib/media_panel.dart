@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:async';
 
 import 'preferences.dart';
@@ -384,15 +386,15 @@ class _MediaPanelState extends State<MediaPanel> {
       return Center(
         child: _heading(
           loading
-              ? 'Ищу плеер…'
+              ? tr('Ищу плеер…', 'Finding a player…')
               : error
-              ? 'Плеер недоступен'
-              : 'Нет активного плеера',
+              ? tr('Плеер недоступен', 'Player unavailable')
+              : tr('Нет активного плеера', 'No active player'),
           loading
-              ? 'Мультимедиа Windows'
+              ? tr('Мультимедиа Windows', 'Windows media')
               : error
-              ? 'Повторю через пару секунд'
-              : 'Включите музыку или видео',
+              ? tr('Повторю через пару секунд', 'Retrying in a few seconds')
+              : tr('Включите музыку или видео', 'Play some music or video'),
         ),
       );
     }
@@ -414,8 +416,13 @@ class _MediaPanelState extends State<MediaPanel> {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         _heading(
-          text('title', 'Без названия'),
-          text('artist', playing ? 'Воспроизводится' : 'На паузе'),
+          text('title', tr('Без названия', 'Untitled')),
+          text(
+            'artist',
+            playing
+                ? tr('Воспроизводится', 'Playing')
+                : tr('На паузе', 'Paused'),
+          ),
         ),
         LinearProgressIndicator(
           value: duration > 0 ? position / duration : 0,
@@ -429,21 +436,21 @@ class _MediaPanelState extends State<MediaPanel> {
             _time(position, Alignment.centerLeft),
             _control(
               'previous',
-              'Предыдущий трек',
+              tr('Предыдущий трек', 'Previous track'),
               Icons.skip_previous_rounded,
               track['canPrevious'] == true,
             ),
             const SizedBox(width: 10),
             _control(
               'toggle',
-              playing ? 'Пауза' : 'Воспроизвести',
+              playing ? tr('Пауза', 'Pause') : tr('Воспроизвести', 'Play'),
               playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
               track['canToggle'] == true,
             ),
             const SizedBox(width: 10),
             _control(
               'next',
-              'Следующий трек',
+              tr('Следующий трек', 'Next track'),
               Icons.skip_next_rounded,
               track['canNext'] == true,
             ),

@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -163,7 +165,10 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
   void _fail(Object e) {
     error = e is SpotifyException
         ? e.message
-        : 'Не удалось связаться со Spotify. Проверьте подключение.';
+        : tr(
+            'Не удалось связаться со Spotify. Проверьте подключение.',
+            'Could not reach Spotify. Check your connection.',
+          );
     if (e is SpotifyException && e.status == 401) {
       _transportQueue.clear();
       connected = false;
@@ -218,7 +223,10 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
       final user = await api.account();
       if (mounted && connected && snapshot == _accountRevision) {
         setState(
-          () => account = user['display_name'] ?? user['id'] ?? 'Мой аккаунт',
+          () => account =
+              user['display_name'] ??
+              user['id'] ??
+              tr('Мой аккаунт', 'My account'),
         );
       }
     } catch (e) {
@@ -247,7 +255,10 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
     if (!configured || editing) {
       final value = clientId.text.trim();
       if (value.isEmpty) {
-        error = 'Введите Client ID приложения Spotify.';
+        error = tr(
+          'Введите Client ID приложения Spotify.',
+          'Enter your Spotify app Client ID.',
+        );
         return;
       }
       await api.configure(value);
@@ -277,7 +288,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
     if (!mounted || !connected || confirmingLogout) return;
     if (key != null) _transportQueue.removeWhere((c) => c.key == key);
     if (_transportQueue.length >= 8) {
-      _say('Дождитесь ответа плеера');
+      _say(tr('Дождитесь ответа плеера', 'Wait for the player'));
       return;
     }
     final before = player;
@@ -573,7 +584,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
       Icon(Icons.graphic_eq_rounded, size: 45, color: accent),
       const SizedBox(height: 8),
       Text(
-        'Музыка в островке',
+        tr('Музыка в островке', 'Music on the island'),
         textAlign: TextAlign.center,
         style: TextStyle(
           fontWeight: FontWeight.w700,
@@ -583,7 +594,10 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
       ),
       const SizedBox(height: 6),
       Text(
-        'Для управления нужен Spotify Premium и открытый плеер на одном из устройств.',
+        tr(
+          'Для управления нужен Spotify Premium и открытый плеер на одном из устройств.',
+          'Control requires Spotify Premium and an open player on a device.',
+        ),
         textAlign: TextAlign.center,
         style: TextStyle(color: _quiet, fontSize: 13),
       ),
@@ -592,7 +606,13 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
         Row(
           children: [
             Expanded(
-              child: _label('1. Создайте приложение в Spotify', bold: true),
+              child: _label(
+                tr(
+                  '1. Создайте приложение в Spotify',
+                  '1. Create a Spotify app',
+                ),
+                bold: true,
+              ),
             ),
             TextButton(
               onPressed: busy ? null : () => _run(api.openDashboard),
@@ -601,24 +621,39 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
           ],
         ),
         _label(
-          '2. Добавьте этот Redirect URI и сохраните настройки',
+          tr(
+            '2. Добавьте этот Redirect URI и сохраните настройки',
+            '2. Add this Redirect URI and save',
+          ),
           bold: true,
         ),
         Row(
           children: [
             Expanded(child: _label(SpotifyClient.redirectUri, color: _quiet)),
-            _button(Icons.copy_rounded, 'Скопировать Redirect URI', () async {
-              await Clipboard.setData(
-                const ClipboardData(text: SpotifyClient.redirectUri),
-              );
-              _say('Адрес скопирован');
-            }),
+            _button(
+              Icons.copy_rounded,
+              tr('Скопировать Redirect URI', 'Copy Redirect URI'),
+              () async {
+                await Clipboard.setData(
+                  const ClipboardData(text: SpotifyClient.redirectUri),
+                );
+                _say(tr('Адрес скопирован', 'Address copied'));
+              },
+            ),
           ],
         ),
-        _field(clientId, '3. Вставьте Client ID', Icons.key_rounded, _login),
+        _field(
+          clientId,
+          tr('3. Вставьте Client ID', '3. Paste your Client ID'),
+          Icons.key_rounded,
+          _login,
+        ),
         const SizedBox(height: 5),
         _label(
-          'Client Secret не нужен. Вход откроется в браузере.',
+          tr(
+            'Client Secret не нужен. Вход откроется в браузере.',
+            'Client Secret is not required. Sign-in opens in the browser.',
+          ),
           size: 12,
           color: _quiet,
         ),
@@ -630,14 +665,20 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
           foregroundColor: _onAccent,
         ),
         onPressed: busy ? null : _login,
-        child: Text(busy ? 'Подождите…' : 'Подключить Spotify'),
+        child: Text(
+          busy
+              ? tr('Подождите…', 'Please wait…')
+              : tr('Подключить Spotify', 'Connect Spotify'),
+        ),
       ),
       if (configured)
         TextButton(
           onPressed: busy ? null : () => setState(() => editing = !editing),
           style: TextButton.styleFrom(foregroundColor: accent),
           child: Text(
-            editing ? 'Оставить прежний Client ID' : 'Изменить Client ID',
+            editing
+                ? tr('Оставить прежний Client ID', 'Keep existing Client ID')
+                : tr('Изменить Client ID', 'Change Client ID'),
           ),
         ),
     ],
@@ -694,9 +735,11 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
         item['is_active'] == true ||
         (device['id'] != null && item['id'] == device['id']);
     final subtitle = isDevice
-        ? (active ? 'Сейчас играет здесь' : item['type'] ?? 'Устройство')
+        ? (active
+              ? tr('Сейчас играет здесь', 'Playing here')
+              : item['type'] ?? tr('Устройство', 'Device'))
         : type == 'playlist'
-        ? _map(item['owner'])['display_name'] ?? 'Плейлист'
+        ? _map(item['owner'])['display_name'] ?? tr('Плейлист', 'Playlist')
         : _artists(item);
     final parentUri = collection?['uri'] as String?;
     void play() => _command(
@@ -737,7 +780,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
             else
               _cover(item),
             const SizedBox(width: 10),
-            _titles(item['name'] ?? 'Без названия', subtitle),
+            _titles(item['name'] ?? tr('Без названия', 'Untitled'), subtitle),
             if (isDevice)
               Icon(
                 active
@@ -755,23 +798,23 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               if (group)
                 _button(
                   Icons.chevron_right_rounded,
-                  'Открыть',
+                  tr('Открыть', 'Open'),
                   canOpen ? open : null,
                 )
               else
                 _button(
                   Icons.add_to_queue_rounded,
-                  'В очередь',
+                  tr('В очередь', 'Queue'),
                   enabled
                       ? () => _run(() async {
                           await api.addToQueue(uri);
-                          _say('Добавлено в очередь');
+                          _say(tr('Добавлено в очередь', 'Added to queue'));
                         })
                       : null,
                 ),
               _button(
                 Icons.play_arrow_rounded,
-                'Слушать',
+                tr('Слушать', 'Play'),
                 enabled ? play : null,
               ),
             ],
@@ -816,12 +859,24 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
     final empty = switch (tab) {
       _Tab.search =>
         lastQuery.isEmpty
-            ? 'Найдите трек, альбом или плейлист'
-            : 'Нет результатов в этой категории',
-      _Tab.playlists => 'Плейлистов пока нет',
-      _Tab.liked => 'Здесь появятся любимые треки',
-      _Tab.queue => 'Очередь пуста',
-      _Tab.devices => 'Откройте Spotify на устройстве и обновите список',
+            ? tr(
+                'Найдите трек, альбом или плейлист',
+                'Find a track, album or playlist',
+              )
+            : tr(
+                'Нет результатов в этой категории',
+                'No results in this category',
+              ),
+      _Tab.playlists => tr('Плейлистов пока нет', 'No playlists yet'),
+      _Tab.liked => tr(
+        'Здесь появятся любимые треки',
+        'Liked songs will appear here',
+      ),
+      _Tab.queue => tr('Очередь пуста', 'Queue is empty'),
+      _Tab.devices => tr(
+        'Откройте Spotify на устройстве и обновите список',
+        'Open Spotify on a device and refresh',
+      ),
     };
     return Column(
       children: [
@@ -830,11 +885,11 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
           child: Row(
             children: [
               for (final (index, name) in [
-                'Поиск',
-                'Плейлисты',
-                'Любимые',
-                'Очередь',
-                'Устройства',
+                tr('Поиск', 'Search'),
+                tr('Плейлисты', 'Playlists'),
+                tr('Любимые', 'Liked'),
+                tr('Очередь', 'Queue'),
+                tr('Устройства', 'Devices'),
               ].indexed)
                 _pill(
                   name,
@@ -848,14 +903,17 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
         if (collection != null)
           Row(
             children: [
-              _button(Icons.arrow_back_rounded, 'Назад', _back),
+              _button(Icons.arrow_back_rounded, tr('Назад', 'Back'), _back),
               Expanded(
-                child: _label(collection!['name'] ?? 'Треки', bold: true),
+                child: _label(
+                  collection!['name'] ?? tr('Треки', 'Tracks'),
+                  bold: true,
+                ),
               ),
               if (collectionUri != null)
                 _button(
                   Icons.play_arrow_rounded,
-                  'Слушать всё',
+                  tr('Слушать всё', 'Play all'),
                   () => _command(() => api.play(collectionUri)),
                   primary: true,
                 ),
@@ -867,7 +925,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               Expanded(
                 child: _field(
                   query,
-                  'Треки, альбомы, плейлисты',
+                  tr('Треки, альбомы, плейлисты', 'Tracks, albums, playlists'),
                   Icons.search_rounded,
                   () => _browse(_Tab.search),
                 ),
@@ -875,7 +933,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               const SizedBox(width: 6),
               _button(
                 Icons.arrow_forward_rounded,
-                'Найти',
+                tr('Найти', 'Search'),
                 () => _browse(_Tab.search),
                 primary: true,
               ),
@@ -888,9 +946,9 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               child: Row(
                 children: [
                   for (final (index, name) in [
-                    'Треки',
-                    'Альбомы',
-                    'Плейлисты',
+                    tr('Треки', 'Tracks'),
+                    tr('Альбомы', 'Albums'),
+                    tr('Плейлисты', 'Playlists'),
                   ].indexed)
                     _pill(
                       name,
@@ -919,7 +977,9 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               ),
             ),
             child: browsing && list.isEmpty
-                ? Center(child: _label('Загружаю…', color: _quiet))
+                ? Center(
+                    child: _label(tr('Загружаю…', 'Loading…'), color: _quiet),
+                  )
                 : list.isEmpty && !canLoad
                 ? Center(
                     child: Column(
@@ -934,7 +994,12 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          collection != null ? 'Нет доступных треков' : empty,
+                          collection != null
+                              ? tr(
+                                  'Нет доступных треков',
+                                  'No tracks available',
+                                )
+                              : empty,
                           textAlign: TextAlign.center,
                           style: TextStyle(color: _quiet, fontSize: 13),
                         ),
@@ -962,7 +1027,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                                     append: true,
                                     parent: collection,
                                   ),
-                            child: const Text('Показать ещё'),
+                            child: Text(tr('Показать ещё', 'Show more')),
                           )
                         : _row(list[i]),
                   ),
@@ -1002,16 +1067,23 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
         children: [
           _button(
             Icons.speaker_group_rounded,
-            'Выбрать устройство',
+            tr('Выбрать устройство', 'Choose device'),
             () => _browse(_Tab.devices),
             selected: true,
           ),
           const SizedBox(width: 8),
           _titles(
-            device['name'] ?? 'Нет активного плеера',
-            'Откройте Spotify и выберите устройство',
+            device['name'] ?? tr('Нет активного плеера', 'No active player'),
+            tr(
+              'Откройте Spotify и выберите устройство',
+              'Open Spotify and choose a device',
+            ),
           ),
-          _button(Icons.refresh_rounded, 'Обновить плеер', _poll),
+          _button(
+            Icons.refresh_rounded,
+            tr('Обновить плеер', 'Refresh player'),
+            _poll,
+          ),
         ],
       );
     }
@@ -1038,7 +1110,9 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                 saved == true
                     ? Icons.favorite_rounded
                     : Icons.favorite_border_rounded,
-                saved == true ? 'Убрать из любимых' : 'Сохранить в любимых',
+                saved == true
+                    ? tr('Убрать из любимых', 'Remove from favorites')
+                    : tr('Сохранить в любимых', 'Save to favorites'),
                 () => _run(() async {
                   final add = saved != true;
                   await api.save(uri, add);
@@ -1049,13 +1123,17 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                     rows.removeWhere((row) => row['uri'] == uri);
                     if (offset > 0) offset--;
                   }
-                  _say(add ? 'Трек в любимых' : 'Трек убран из любимых');
+                  _say(
+                    add
+                        ? tr('Трек в любимых', 'Track saved')
+                        : tr('Трек убран из любимых', 'Track removed'),
+                  );
                 }),
                 selected: saved == true,
               ),
             _button(
               Icons.devices_rounded,
-              device['name'] ?? 'Устройства',
+              device['name'] ?? tr('Устройства', 'Devices'),
               () => _browse(_Tab.devices),
             ),
             if (volume != null && device['supports_volume'] != false)
@@ -1105,7 +1183,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
           children: [
             _button(
               Icons.shuffle_rounded,
-              'Перемешать',
+              tr('Перемешать', 'Shuffle'),
               () => _command(
                 () => api.shuffle(!random),
                 key: 'shuffle',
@@ -1117,14 +1195,14 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
             const SizedBox(width: 15),
             _button(
               Icons.skip_previous_rounded,
-              'Предыдущий трек',
+              tr('Предыдущий трек', 'Previous track'),
               () => _command(api.previous),
               transport: true,
             ),
             const SizedBox(width: 5),
             _button(
               playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              playing ? 'Пауза' : 'Продолжить',
+              playing ? tr('Пауза', 'Pause') : tr('Продолжить', 'Resume'),
               () => _command(
                 playing ? api.pause : api.resume,
                 key: 'playing',
@@ -1136,7 +1214,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
             const SizedBox(width: 5),
             _button(
               Icons.skip_next_rounded,
-              'Следующий трек',
+              tr('Следующий трек', 'Next track'),
               () => _command(api.next),
               transport: true,
             ),
@@ -1145,7 +1223,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               repeat == 'track'
                   ? Icons.repeat_one_rounded
                   : Icons.repeat_rounded,
-              'Повтор',
+              tr('Повтор', 'Repeat'),
               () => _command(
                 () => api.repeat(nextRepeat),
                 key: 'repeat',
@@ -1189,7 +1267,11 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                     Flexible(
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: _label('К островку', color: accent, bold: true),
+                        child: _label(
+                          tr('К островку', 'Back to island'),
+                          color: accent,
+                          bold: true,
+                        ),
                       ),
                     ),
                   ],
@@ -1206,7 +1288,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
       if (!confirmingLogout)
         _button(
           Icons.open_in_new_rounded,
-          'Открыть приложение Spotify',
+          tr('Открыть приложение Spotify', 'Open Spotify app'),
           () => _run(api.openSpotify),
         ),
       if (widget.codexStatus case final String status) ...[
@@ -1224,12 +1306,12 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
       if (connected && !confirmingLogout) ...[
         _button(
           Icons.refresh_rounded,
-          'Обновить',
+          tr('Обновить', 'Refresh'),
           sending ? null : () => _run(_load),
         ),
         _button(
           Icons.logout_rounded,
-          'Выйти из Spotify',
+          tr('Выйти из Spotify', 'Sign out of Spotify'),
           sending ? null : () => _confirmLogout(true),
         ),
       ],
@@ -1245,7 +1327,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
           Icon(Icons.logout_rounded, color: _quiet, size: 30),
           const SizedBox(height: 14),
           Text(
-            'Выйти из аккаунта Spotify?',
+            tr('Выйти из аккаунта Spotify?', 'Sign out of Spotify?'),
             textAlign: TextAlign.center,
             style: TextStyle(
               color: _text,
@@ -1255,7 +1337,10 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Для управления музыкой из IslandBot придётся войти снова. В самом Spotify вы останетесь в аккаунте.',
+            tr(
+              'Для управления музыкой из IslandBot придётся войти снова. В самом Spotify вы останетесь в аккаунте.',
+              'To control music from IslandBot you will need to sign in again. Spotify itself stays signed in.',
+            ),
             textAlign: TextAlign.center,
             style: TextStyle(color: _quiet, fontSize: 13, height: 1.4),
           ),
@@ -1270,12 +1355,12 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                   foregroundColor: _onAccent,
                 ),
                 onPressed: () => _confirmLogout(false),
-                child: const Text('Отмена'),
+                child: Text(tr('Отмена', 'Cancel')),
               ),
               TextButton(
                 style: TextButton.styleFrom(foregroundColor: _warning),
                 onPressed: _logout,
-                child: const Text('Выйти из аккаунта'),
+                child: Text(tr('Выйти из аккаунта', 'Sign out')),
               ),
             ],
           ),
@@ -1321,12 +1406,16 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  _button(Icons.close_rounded, 'Скрыть сообщение', () {
-                    setState(() {
-                      error = notice = null;
-                    });
-                    _schedule();
-                  }),
+                  _button(
+                    Icons.close_rounded,
+                    tr('Скрыть сообщение', 'Dismiss'),
+                    () {
+                      setState(() {
+                        error = notice = null;
+                      });
+                      _schedule();
+                    },
+                  ),
                 ],
               ),
             Expanded(

@@ -1,4 +1,7 @@
+import 'l10n.dart';
+
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -6,40 +9,86 @@ import 'package:material_ui/material_ui.dart';
 import 'focus_timer.dart';
 import 'media_panel.dart';
 import 'widget_layout.dart';
+import 'widget_utilities.dart';
+export 'widget_utilities.dart' show isUtilityTile, openUtilityTile;
 
-const tileLabels = {
-  TileKind.music: ('Музыка', Icons.graphic_eq_rounded),
-  TileKind.clock: ('Часы', Icons.schedule_rounded),
-  TileKind.calendar: ('Календарь', Icons.calendar_month_rounded),
-  TileKind.focus: ('Фокус', Icons.timelapse_rounded),
-  TileKind.codex: ('Codex', Icons.terminal_rounded),
-  TileKind.notes: ('Заметки', Icons.edit_note_rounded),
-  TileKind.files: ('Файлы', Icons.folder_open_rounded),
-  TileKind.clipboard: ('Буфер', Icons.content_paste_rounded),
-};
-const months = [
-  'января',
-  'февраля',
-  'марта',
-  'апреля',
-  'мая',
-  'июня',
-  'июля',
-  'августа',
-  'сентября',
-  'октября',
-  'ноября',
-  'декабря',
-];
-const days = [
-  'Понедельник',
-  'Вторник',
-  'Среда',
-  'Четверг',
-  'Пятница',
-  'Суббота',
-  'Воскресенье',
-];
+Map<TileKind, (String, IconData)> get tileLabels => english
+    ? const {
+        TileKind.music: ('Music', Icons.graphic_eq_rounded),
+        TileKind.clock: ('Clock', Icons.schedule_rounded),
+        TileKind.calendar: ('Calendar', Icons.calendar_month_rounded),
+        TileKind.focus: ('Focus', Icons.timelapse_rounded),
+        TileKind.codex: ('Codex', Icons.terminal_rounded),
+        TileKind.notes: ('Notes', Icons.edit_note_rounded),
+        TileKind.files: ('Files', Icons.folder_open_rounded),
+        TileKind.clipboard: ('Clipboard', Icons.content_paste_rounded),
+        TileKind.system: ('System', Icons.monitor_heart_outlined),
+        TileKind.battery: ('Battery', Icons.battery_std_rounded),
+        TileKind.volume: ('Volume', Icons.volume_up_rounded),
+        TileKind.calculator: ('Windows', Icons.apps_rounded),
+      }
+    : const {
+        TileKind.music: ('Музыка', Icons.graphic_eq_rounded),
+        TileKind.clock: ('Часы', Icons.schedule_rounded),
+        TileKind.calendar: ('Календарь', Icons.calendar_month_rounded),
+        TileKind.focus: ('Фокус', Icons.timelapse_rounded),
+        TileKind.codex: ('Codex', Icons.terminal_rounded),
+        TileKind.notes: ('Заметки', Icons.edit_note_rounded),
+        TileKind.files: ('Файлы', Icons.folder_open_rounded),
+        TileKind.clipboard: ('Буфер', Icons.content_paste_rounded),
+        TileKind.system: ('Система', Icons.monitor_heart_outlined),
+        TileKind.battery: ('Батарея', Icons.battery_std_rounded),
+        TileKind.volume: ('Громкость', Icons.volume_up_rounded),
+        TileKind.calculator: ('Windows', Icons.apps_rounded),
+      };
+List<String> get months => english
+    ? const [
+        'January',
+        'February',
+        'March',
+        'April',
+        'May',
+        'June',
+        'July',
+        'August',
+        'September',
+        'October',
+        'November',
+        'December',
+      ]
+    : const [
+        'января',
+        'февраля',
+        'марта',
+        'апреля',
+        'мая',
+        'июня',
+        'июля',
+        'августа',
+        'сентября',
+        'октября',
+        'ноября',
+        'декабря',
+      ];
+List<String> get days => english
+    ? const [
+        'Monday',
+        'Tuesday',
+        'Wednesday',
+        'Thursday',
+        'Friday',
+        'Saturday',
+        'Sunday',
+      ]
+    : const [
+        'Понедельник',
+        'Вторник',
+        'Среда',
+        'Четверг',
+        'Пятница',
+        'Суббота',
+        'Воскресенье',
+      ];
 
 class TileData {
   const TileData({
@@ -54,6 +103,7 @@ class TileData {
     required this.pocket,
     required this.lastFile,
     required this.copies,
+    this.agentName = 'Codex',
     required this.recording,
   });
   final DateTime now;
@@ -61,7 +111,7 @@ class TileData {
   final MediaController player;
   final VoidCallback toggleTimer;
   final ValueChanged<TileKind> open;
-  final String project, task, lastFile;
+  final String project, task, lastFile, agentName;
   final int tasks, pocket, copies;
   final bool recording;
 }
@@ -70,16 +120,22 @@ class LiveTile extends StatelessWidget {
   const LiveTile({
     super.key,
     required this.spec,
+    this.active = true,
     required this.data,
     required this.note,
     required this.onTap,
   });
   final TileSpec spec;
+  final bool active;
+  bool get cover =>
+      spec.kind == TileKind.music && spec.fill == TileFill.artwork;
   final TileData data;
   final String note;
   final VoidCallback onTap;
   Color get ink =>
-      spec.fill == TileFill.photo || spec.background.computeLuminance() < .22
+      spec.fill == TileFill.photo ||
+          cover ||
+          spec.background.computeLuminance() < .22
       ? Colors.white
       : const Color(0xff12131a);
   Color get sub => ink.withValues(alpha: .72);
@@ -202,7 +258,25 @@ class LiveTile extends StatelessWidget {
                             child: FittedBox(
                               child: label(
                                 row < 0
-                                    ? ['П', 'В', 'С', 'Ч', 'П', 'С', 'В'][col]
+                                    ? (english
+                                          ? const [
+                                              'M',
+                                              'T',
+                                              'W',
+                                              'T',
+                                              'F',
+                                              'S',
+                                              'S',
+                                            ]
+                                          : const [
+                                              'П',
+                                              'В',
+                                              'С',
+                                              'Ч',
+                                              'П',
+                                              'С',
+                                              'В',
+                                            ])[col]
                                     : day < 1 || day > last
                                     ? ''
                                     : day.toString(),
@@ -234,12 +308,19 @@ class LiveTile extends StatelessWidget {
   Widget music(bool wide, bool tall) {
     final player = data.player, track = player.track;
     final playing = track?['playing'] == true;
+    final subtitle = track?['subtitle']?.toString().trim() ?? '';
+    final showSubtitle =
+        spec.showSubtitle &&
+        subtitle.isNotEmpty &&
+        subtitle != track?['artist'] &&
+        subtitle != track?['title'];
     final duration = (track?['duration'] as num?)?.toDouble() ?? 0;
     final position = (track?['position'] as num?)?.toDouble() ?? 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (tall)
+        if (tall && cover) const Spacer(),
+        if (tall && !cover)
           Expanded(
             child: Center(
               child: MediaArtwork(track: track, accent: tint, size: 130),
@@ -247,7 +328,7 @@ class LiveTile extends StatelessWidget {
           ),
         Row(
           children: [
-            if (!tall && wide) ...[
+            if (!tall && wide && !cover) ...[
               MediaArtwork(track: track, accent: tint, size: 56),
               const SizedBox(width: 12),
             ],
@@ -256,16 +337,21 @@ class LiveTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   label(
-                    track?['title']?.toString() ?? 'Музыка',
+                    track?['title']?.toString() ?? tr('Музыка', 'Music'),
                     wide ? 18 : 15,
                     weight: FontWeight.w700,
                   ),
                   const SizedBox(height: 4),
                   label(
-                    track?['artist']?.toString() ?? 'Открыть Spotify',
+                    track?['artist']?.toString() ??
+                        tr('Открыть Spotify', 'Open Spotify'),
                     12,
                     color: sub,
                   ),
+                  if (showSubtitle) ...[
+                    const SizedBox(height: 3),
+                    label(subtitle, 11, color: ink, lines: tall ? 2 : 1),
+                  ],
                 ],
               ),
             ),
@@ -290,10 +376,12 @@ class LiveTile extends StatelessWidget {
               if (key != 'previous') SizedBox(width: wide ? 12 : 2),
               smallButton(
                 key == 'toggle'
-                    ? (playing ? 'Пауза' : 'Воспроизвести')
+                    ? (playing
+                          ? tr('Пауза', 'Pause')
+                          : tr('Воспроизвести', 'Play'))
                     : key == 'next'
-                    ? 'Следующий'
-                    : 'Предыдущий',
+                    ? tr('Следующий', 'Next')
+                    : tr('Предыдущий', 'Previous'),
                 key == 'toggle'
                     ? (playing ? Icons.pause_rounded : Icons.play_arrow_rounded)
                     : key == 'next'
@@ -322,7 +410,7 @@ class LiveTile extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        smallTitle('Фокус', Icons.timelapse_rounded),
+        smallTitle(tr('Фокус', 'Focus'), Icons.timelapse_rounded),
         const Spacer(),
         Row(
           children: [
@@ -340,7 +428,9 @@ class LiveTile extends StatelessWidget {
             ),
             const SizedBox(width: 5),
             smallButton(
-              timer.running ? 'Приостановить фокус' : 'Начать фокус',
+              timer.running
+                  ? tr('Приостановить фокус', 'Pause focus')
+                  : tr('Начать фокус', 'Start focus'),
               timer.running ? Icons.pause_rounded : Icons.play_arrow_rounded,
               data.toggleTimer,
               primary: true,
@@ -360,10 +450,10 @@ class LiveTile extends StatelessWidget {
         const SizedBox(height: 8),
         label(
           timer.done
-              ? 'Готово'
+              ? tr('Готово', 'Done')
               : timer.running
-              ? 'Таймер запущен'
-              : timer.minutes.toString() + ' мин',
+              ? tr('Таймер запущен', 'Timer running')
+              : timer.minutes.toString() + tr(' мин', ' min'),
           12,
           color: sub,
         ),
@@ -378,22 +468,33 @@ class LiveTile extends StatelessWidget {
     if (k == TileKind.music) return music(wide, tall);
     if (k == TileKind.focus) return focus(tall);
     final meta = tileLabels[k]!;
+    if (isUtilityTile(k))
+      return WindowsTile(
+        kind: k,
+        tint: tint,
+        ink: ink,
+        active: active,
+        title: smallTitle(meta.$1, meta.$2),
+        tall: tall,
+      );
     final (heading, detail) = switch (k) {
       TileKind.codex => (
-        data.project.isEmpty ? 'Codex' : data.project,
-        data.task.isEmpty ? 'Открыть сессии' : data.task,
+        data.project.isEmpty ? data.agentName : data.project,
+        data.task.isEmpty ? tr('Открыть сессии', 'Open sessions') : data.task,
       ),
       TileKind.files => (
-        data.pocket == 0 ? 'Карман пуст' : data.lastFile,
-        'Файлов · ' + data.pocket.toString(),
+        data.pocket == 0 ? tr('Карман пуст', 'Pocket is empty') : data.lastFile,
+        tr('Файлов · ', 'Files · ') + data.pocket.toString(),
       ),
       TileKind.notes => (
-        note.isEmpty ? 'Новая заметка' : note,
-        'Открыть заметки',
+        note.isEmpty ? tr('Новая заметка', 'New note') : note,
+        tr('Открыть заметки', 'Open notes'),
       ),
       _ => (
-        data.recording ? data.copies.toString() + ' в истории' : 'История',
-        'Открыть буфер',
+        data.recording
+            ? data.copies.toString() + tr(' в истории', ' in history')
+            : tr('История', 'History'),
+        tr('Открыть буфер', 'Open clipboard'),
       ),
     };
     return Column(
@@ -401,7 +502,12 @@ class LiveTile extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: smallTitle(meta.$1, meta.$2)),
+            Expanded(
+              child: smallTitle(
+                k == TileKind.codex ? data.agentName : meta.$1,
+                meta.$2,
+              ),
+            ),
             if (k == TileKind.codex && data.tasks > 0)
               Container(
                 width: 8,
@@ -440,6 +546,7 @@ class LiveTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bg = spec.background;
+    final bytes = cover ? (data.player.track?['artwork']) : null;
     final photo = spec.fill == TileFill.photo && spec.photo.isNotEmpty;
     return ClipRRect(
       borderRadius: BorderRadius.circular(19),
@@ -465,6 +572,34 @@ class LiveTile extends StatelessWidget {
                 ),
               if (spec.fill == TileFill.landscape)
                 CustomPaint(painter: _Horizon(bg, tint)),
+              if (cover) ...[
+                if (bytes is Uint8List &&
+                    bytes.isNotEmpty &&
+                    bytes.length <= 2 * 1024 * 1024)
+                  Image.memory(
+                    bytes,
+                    cacheWidth: 640,
+                    fit: BoxFit.cover,
+                    excludeFromSemantics: true,
+                    errorBuilder: (_, _, _) =>
+                        CustomPaint(painter: _Horizon(bg, tint)),
+                  )
+                else
+                  CustomPaint(painter: _Horizon(bg, tint)),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x99000000),
+                        Color(0x55000000),
+                        Color(0xd9000000),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               if (photo) ...[
                 Image.file(
                   File(spec.photo),
@@ -522,4 +657,154 @@ class _Horizon extends CustomPainter {
 
   @override
   bool shouldRepaint(_Horizon old) => old.bg != bg || old.sun != sun;
+}
+
+/// Width beyond the core 380 logical pixels. On narrow screens only the
+/// side strip scrolls, leaving the current activity and its controls in place.
+double pinnedSideWidth(int count, double panelWidth) {
+  if (count <= 0 || panelWidth < 500) return 0;
+  final requested = switch (count) {
+    1 => 248.0,
+    2 => 382.0,
+    _ => 436.0,
+  };
+  return math.min(requested, panelWidth - 380);
+}
+
+class SidePins extends StatefulWidget {
+  const SidePins({
+    super.key,
+    required this.pins,
+    required this.tiles,
+    required this.data,
+    required this.note,
+    required this.open,
+  });
+  final List<TileKind> pins;
+  final List<TileSpec> tiles;
+  final TileData data;
+  final String note;
+  final ValueChanged<TileKind> open;
+  @override
+  State<SidePins> createState() => _SidePinsState();
+}
+
+class _SidePinsState extends State<SidePins> {
+  final scroll = ScrollController();
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  void page(int direction, double step) {
+    if (!scroll.hasClients) return;
+    final target = (scroll.offset + direction * step).clamp(
+      0.0,
+      scroll.position.maxScrollExtent,
+    );
+    if (MediaQuery.disableAnimationsOf(context)) {
+      scroll.jumpTo(target);
+      return;
+    }
+    scroll.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Widget arrow(int direction, double step) => SizedBox(
+    width: 35,
+    height: 24,
+    child: IconButton(
+      padding: EdgeInsets.zero,
+      tooltip: direction < 0
+          ? tr('Предыдущий виджет', 'Previous widget')
+          : tr('Следующий виджет', 'Next widget'),
+      icon: Icon(
+        direction < 0
+            ? Icons.chevron_left_rounded
+            : Icons.chevron_right_rounded,
+        size: 19,
+      ),
+      onPressed: () => page(direction, step),
+    ),
+  );
+  @override
+  Widget build(BuildContext context) {
+    if (widget.pins.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 12, 12, 12),
+      child: LayoutBuilder(
+        builder: (_, b) {
+          const gap = 8.0;
+          final visible = ((b.maxWidth + gap) / 140).floor().clamp(
+            1,
+            widget.pins.length,
+          );
+          final paged = visible < widget.pins.length;
+          final step = (b.maxWidth + gap) / visible;
+          return Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: scroll,
+                  scrollDirection: Axis.horizontal,
+                  physics: paged ? null : const NeverScrollableScrollPhysics(),
+                  child: Row(
+                    children: [
+                      for (final k in widget.pins) ...[
+                        if (k != widget.pins.first) const SizedBox(width: gap),
+                        SizedBox(
+                          width: step - gap,
+                          child: LayoutBuilder(
+                            builder: (_, box) {
+                              final card = LiveTile(
+                                key: ValueKey(k),
+                                spec:
+                                    widget.tiles
+                                        .where((t) => t.kind == k)
+                                        .firstOrNull ??
+                                    tileDefaults[k]!,
+                                data: widget.data,
+                                note: widget.note,
+                                onTap: () => widget.open(k),
+                              );
+                              if (box.maxWidth >= 132 && box.maxHeight >= 148)
+                                return card;
+                              final zoom = math.max(
+                                132 / box.maxWidth,
+                                148 / box.maxHeight,
+                              );
+                              return FittedBox(
+                                child: SizedBox(
+                                  width: box.maxWidth * zoom,
+                                  height: box.maxHeight * zoom,
+                                  child: card,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              if (paged)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    arrow(-1, step),
+                    const SizedBox(width: 6),
+                    arrow(1, step),
+                  ],
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }

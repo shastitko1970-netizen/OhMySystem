@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
@@ -59,12 +61,13 @@ Future<void> _openBrowser(Uri uri) async {
       .lookupFunction<_NativeOpen, _Open>('ShellExecuteW');
   final units = [...uri.toString().codeUnits, 0];
   final memory = allocate(units.length * 2);
-  if (memory == ffi.nullptr) throw StateError('Недостаточно памяти');
+  if (memory == ffi.nullptr)
+    throw StateError(tr('Недостаточно памяти', 'Out of memory'));
   try {
     final address = memory.cast<ffi.Uint16>();
     address.asTypedList(units.length).setAll(0, units);
     if (launch(0, ffi.nullptr, address, ffi.nullptr, ffi.nullptr, 1) <= 32) {
-      throw StateError('Нет браузера по умолчанию');
+      throw StateError(tr('Нет браузера по умолчанию', 'No default browser'));
     }
   } finally {
     free(memory);
@@ -338,7 +341,10 @@ class _NotebookState extends State<Notebook> {
     } catch (_) {
       if (mounted)
         setState(
-          () => error = 'Не удалось сохранить. Проверьте доступ к папке.',
+          () => error = tr(
+            'Не удалось сохранить. Проверьте доступ к папке.',
+            'Could not save. Check folder permissions.',
+          ),
         );
     } finally {
       if (mounted) setState(() => saving = false);
@@ -413,22 +419,38 @@ class _NotebookState extends State<Notebook> {
   Future<void> _copy(NotebookEntry item) async {
     try {
       await Clipboard.setData(ClipboardData(text: item.copyText));
-      _say(item.isLink ? 'Ссылка скопирована' : 'Заметка скопирована');
+      _say(
+        item.isLink
+            ? tr('Ссылка скопирована', 'Link copied')
+            : tr('Заметка скопирована', 'Note copied'),
+      );
     } catch (_) {
-      if (mounted) setState(() => error = 'Не удалось скопировать');
+      if (mounted)
+        setState(() => error = tr('Не удалось скопировать', 'Could not copy'));
     }
   }
 
   Future<void> _open(NotebookEntry item) async {
     final url = notebookWebUri(item.link);
     if (url == null) {
-      setState(() => error = 'Нужен адрес HTTP или HTTPS');
+      setState(
+        () => error = tr(
+          'Нужен адрес HTTP или HTTPS',
+          'Enter an HTTP or HTTPS address',
+        ),
+      );
       return;
     }
     try {
       await (widget.openUrl ?? _openBrowser)(url);
     } catch (_) {
-      if (mounted) setState(() => error = 'Не удалось открыть браузер');
+      if (mounted)
+        setState(
+          () => error = tr(
+            'Не удалось открыть браузер',
+            'Could not open browser',
+          ),
+        );
     }
   }
 
@@ -576,26 +598,34 @@ class _NotebookState extends State<Notebook> {
           height: 35,
           child: Row(
             children: [
-              _icon('Назад без сохранения', Icons.arrow_back_rounded, () {
-                FocusScope.of(context).unfocus();
-                setState(() {
-                  _drafts[draftOwner] = null;
-                  editing = false;
-                  error = null;
-                });
-              }),
+              _icon(
+                tr('Назад без сохранения', 'Discard changes'),
+                Icons.arrow_back_rounded,
+                () {
+                  FocusScope.of(context).unfocus();
+                  setState(() {
+                    _drafts[draftOwner] = null;
+                    editing = false;
+                    error = null;
+                  });
+                },
+              ),
               const SizedBox(width: 7),
               Expanded(
                 child: _label(
                   original == null
-                      ? (link ? 'Новая ссылка' : 'Новая заметка')
-                      : (link ? 'Изменить ссылку' : 'Изменить заметку'),
+                      ? (link
+                            ? tr('Новая ссылка', 'New link')
+                            : tr('Новая заметка', 'New note'))
+                      : (link
+                            ? tr('Изменить ссылку', 'Edit link')
+                            : tr('Изменить заметку', 'Edit note')),
                   size: 16,
                   bold: true,
                 ),
               ),
               _icon(
-                pinned ? 'Открепить' : 'Закрепить',
+                pinned ? tr('Открепить', 'Unpin') : tr('Закрепить', 'Pin'),
                 pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
                 () => setState(() {
                   pinned = !pinned;
@@ -618,7 +648,10 @@ class _NotebookState extends State<Notebook> {
             Padding(
               padding: const EdgeInsets.only(top: 4, left: 4),
               child: _label(
-                'Нужна ссылка HTTP или HTTPS без логина и пароля',
+                tr(
+                  'Нужна ссылка HTTP или HTTPS без логина и пароля',
+                  'Enter an HTTP or HTTPS link without credentials',
+                ),
                 size: 12,
                 color: c.accent,
               ),
@@ -627,14 +660,16 @@ class _NotebookState extends State<Notebook> {
         ],
         _field(
           title,
-          'Название (необязательно)',
+          tr('Название (необязательно)', 'Title (optional)'),
           icon: Icons.short_text_rounded,
         ),
         const SizedBox(height: 8),
         Expanded(
           child: _field(
             body,
-            link ? 'Описание или теги' : 'Напишите заметку…',
+            link
+                ? tr('Описание или теги', 'Description or tags')
+                : tr('Напишите заметку…', 'Write a note…'),
             focus: bodyFocus,
             multiline: true,
           ),
@@ -647,7 +682,12 @@ class _NotebookState extends State<Notebook> {
               Expanded(
                 child: _label(
                   error ??
-                      (saving ? 'Сохраняю…' : 'Ctrl + Enter для сохранения'),
+                      (saving
+                          ? tr('Сохраняю…', 'Saving…')
+                          : tr(
+                              'Ctrl + Enter для сохранения',
+                              'Ctrl + Enter to save',
+                            )),
                   color: error == null ? c.muted : c.accent,
                   size: 12,
                   lines: 2,
@@ -657,7 +697,7 @@ class _NotebookState extends State<Notebook> {
               SizedBox(
                 width: 138,
                 child: _action(
-                  'Сохранить',
+                  tr('Сохранить', 'Save'),
                   Icons.check_rounded,
                   valid ? _save : null,
                   solid: true,
@@ -684,7 +724,7 @@ class _NotebookState extends State<Notebook> {
             Expanded(
               child: Semantics(
                 button: true,
-                label: 'Изменить запись',
+                label: tr('Изменить запись', 'Edit entry'),
                 child: InkWell(
                   onTap: saving ? null : () => _edit(item: item),
                   borderRadius: BorderRadius.circular(10),
@@ -729,13 +769,13 @@ class _NotebookState extends State<Notebook> {
             ),
             if (item.isLink)
               _icon(
-                'Открыть в браузере',
+                tr('Открыть в браузере', 'Open in browser'),
                 Icons.open_in_new_rounded,
                 () => _open(item),
                 active: true,
               ),
             _icon(
-              item.pinned ? 'Открепить' : 'Закрепить',
+              item.pinned ? tr('Открепить', 'Unpin') : tr('Закрепить', 'Pin'),
               item.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
               () => _persist([
                 for (final e in records)
@@ -743,9 +783,21 @@ class _NotebookState extends State<Notebook> {
               ], () {}),
               active: item.pinned,
             ),
-            _icon('Копировать', Icons.copy_rounded, () => _copy(item)),
-            _icon('Изменить', Icons.edit_outlined, () => _edit(item: item)),
-            _icon('Удалить', Icons.delete_outline_rounded, () => _remove(item)),
+            _icon(
+              tr('Копировать', 'Copy'),
+              Icons.copy_rounded,
+              () => _copy(item),
+            ),
+            _icon(
+              tr('Изменить', 'Edit'),
+              Icons.edit_outlined,
+              () => _edit(item: item),
+            ),
+            _icon(
+              tr('Удалить', 'Delete'),
+              Icons.delete_outline_rounded,
+              () => _remove(item),
+            ),
           ],
         ),
       ),
@@ -827,12 +879,12 @@ class _NotebookState extends State<Notebook> {
               Expanded(
                 child: _field(
                   search,
-                  'Поиск',
+                  tr('Поиск', 'Search'),
                   icon: Icons.search_rounded,
                   suffix: search.text.isEmpty
                       ? null
                       : _icon(
-                          'Очистить поиск',
+                          tr('Очистить поиск', 'Clear search'),
                           Icons.close_rounded,
                           () => setState(search.clear),
                         ),
@@ -842,7 +894,7 @@ class _NotebookState extends State<Notebook> {
               SizedBox(
                 width: 106,
                 child: _action(
-                  'Заметка',
+                  tr('Заметка', 'Note'),
                   Icons.add_rounded,
                   () => _edit(),
                   solid: true,
@@ -852,7 +904,7 @@ class _NotebookState extends State<Notebook> {
               SizedBox(
                 width: 97,
                 child: _action(
-                  'Ссылка',
+                  tr('Ссылка', 'Link'),
                   Icons.add_link_rounded,
                   () => _edit(asLink: true),
                 ),
@@ -874,9 +926,9 @@ class _NotebookState extends State<Notebook> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _chip(_Filter.all, 'Все'),
-                        _chip(_Filter.notes, 'Заметки'),
-                        _chip(_Filter.links, 'Ссылки'),
+                        _chip(_Filter.all, tr('Все', 'All')),
+                        _chip(_Filter.notes, tr('Заметки', 'Notes')),
+                        _chip(_Filter.links, tr('Ссылки', 'Links')),
                       ],
                     ),
                   ),
@@ -897,13 +949,19 @@ class _NotebookState extends State<Notebook> {
           child: visible.isEmpty
               ? records.isEmpty
                     ? _message(
-                        'Всё под рукой',
-                        'Добавьте первую заметку или ссылку.\nЗаписи хранятся на этом устройстве.',
+                        tr('Всё под рукой', 'Close at hand'),
+                        tr(
+                          'Добавьте первую заметку или ссылку.\nЗаписи хранятся на этом устройстве.',
+                          'Add your first note or link.\nEntries stay on this device.',
+                        ),
                         Icons.edit_note_rounded,
                       )
                     : _message(
-                        'Ничего не найдено',
-                        'Измените запрос или выберите «Все».',
+                        tr('Ничего не найдено', 'Nothing found'),
+                        tr(
+                          'Измените запрос или выберите «Все».',
+                          'Try another search or select All.',
+                        ),
                         Icons.search_off_rounded,
                       )
               : ListView.separated(
@@ -926,8 +984,11 @@ class _NotebookState extends State<Notebook> {
                     error ??
                         notice ??
                         (removed.length > 1
-                            ? 'Удалено записей: ${removed.length}'
-                            : 'Запись удалена'),
+                            ? tr(
+                                'Удалено записей: ${removed.length}',
+                                'Deleted entries: ${removed.length}',
+                              )
+                            : tr('Запись удалена', 'Entry deleted')),
                     size: 12,
                     color: error != null ? c.accent : c.muted,
                   ),
@@ -936,11 +997,15 @@ class _NotebookState extends State<Notebook> {
                   const SizedBox(width: 6),
                   SizedBox(
                     width: 112,
-                    child: _action('Отменить', Icons.undo_rounded, _undo),
+                    child: _action(
+                      tr('Отменить', 'Undo'),
+                      Icons.undo_rounded,
+                      _undo,
+                    ),
                   ),
                 ],
                 _icon(
-                  'Скрыть сообщение',
+                  tr('Скрыть сообщение', 'Dismiss'),
                   Icons.close_rounded,
                   () => setState(() {
                     if (error == null && notice == null) removed.clear();
@@ -962,7 +1027,7 @@ class _NotebookState extends State<Notebook> {
     if (loading) {
       page = Center(
         child: reduced
-            ? _label('Загружаю…')
+            ? _label(tr('Загружаю…', 'Loading…'))
             : CircularProgressIndicator(color: c.accent),
       );
     } else if (failed) {
@@ -970,15 +1035,18 @@ class _NotebookState extends State<Notebook> {
         children: [
           Expanded(
             child: _message(
-              'Не удалось прочитать записи',
-              'Файл оставлен без изменений. Проверьте его\nсодержимое и права доступа.',
+              tr('Не удалось прочитать записи', 'Could not read entries'),
+              tr(
+                'Файл оставлен без изменений. Проверьте его\nсодержимое и права доступа.',
+                'File unchanged. Check its contents\nand access permissions.',
+              ),
               Icons.folder_off_outlined,
             ),
           ),
           SizedBox(
             height: 38,
             width: 172,
-            child: _action('Повторить', Icons.refresh_rounded, () {
+            child: _action(tr('Повторить', 'Retry'), Icons.refresh_rounded, () {
               setState(() => loading = true);
               _read();
             }),

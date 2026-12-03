@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -7,13 +9,13 @@ import 'clipboard_history.dart';
 import 'preferences.dart';
 
 const _channel = MethodChannel('island/clipboard');
-const _types = <ClipKind, (String, IconData)>{
-  ClipKind.text: ('Текст', Icons.notes_rounded),
-  ClipKind.code: ('Код', Icons.code_rounded),
-  ClipKind.link: ('Ссылки', Icons.link_rounded),
-  ClipKind.image: ('Фото', Icons.image_outlined),
-  ClipKind.files: ('Файлы', Icons.folder_open_rounded),
-  ClipKind.color: ('Цвета', Icons.palette_outlined),
+Map<ClipKind, (String, IconData)> get _types => <ClipKind, (String, IconData)>{
+  ClipKind.text: (tr('Текст', 'Text'), Icons.notes_rounded),
+  ClipKind.code: (tr('Код', 'Code'), Icons.code_rounded),
+  ClipKind.link: (tr('Ссылки', 'Links'), Icons.link_rounded),
+  ClipKind.image: (tr('Фото', 'Photo'), Icons.image_outlined),
+  ClipKind.files: (tr('Файлы', 'Files'), Icons.folder_open_rounded),
+  ClipKind.color: (tr('Цвета', 'Colors'), Icons.palette_outlined),
 };
 
 enum _Action { clear, disable, all, saveToDisk, memoryOnly }
@@ -243,13 +245,22 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
     final ink = enabled ? c.accent : c.muted;
     return Semantics(
       toggled: enabled,
-      label: 'Сохранять историю на диске',
+      label: tr('Сохранять историю на диске', 'Save history to disk'),
       child: Tooltip(
         message: initial
-            ? 'Шифрование Windows для текущей учётной записи (DPAPI)'
+            ? tr(
+                'Шифрование Windows для текущей учётной записи (DPAPI)',
+                'Windows encryption for this account (DPAPI)',
+              )
             : enabled
-            ? 'История на диске зашифрована Windows (DPAPI)'
-            : 'Хранить историю после перезапуска',
+            ? tr(
+                'История на диске зашифрована Windows (DPAPI)',
+                'History encrypted by Windows (DPAPI)',
+              )
+            : tr(
+                'Хранить историю после перезапуска',
+                'Keep history after restart',
+              ),
         child: Material(
           color: enabled ? c.accent.withValues(alpha: .1) : c.panel,
           borderRadius: BorderRadius.circular(12),
@@ -280,10 +291,10 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                   ],
                   label(
                     initial
-                        ? 'Сохранять на диске'
+                        ? tr('Сохранять на диске', 'Save to disk')
                         : enabled
-                        ? 'На диске'
-                        : 'В памяти',
+                        ? tr('На диске', 'On disk')
+                        : tr('В памяти', 'In memory'),
                     bold: true,
                     color: enabled || !initial ? ink : c.text,
                   ),
@@ -338,12 +349,20 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
             child: Icon(Icons.content_paste_rounded, size: 24, color: c.accent),
           ),
           const SizedBox(height: 12),
-          label('История буфера обмена', size: 19, bold: true, color: c.text),
+          label(
+            tr('История буфера обмена', 'Clipboard history'),
+            size: 19,
+            bold: true,
+            color: c.text,
+          ),
           const SizedBox(height: 10),
           SizedBox(
             width: 360,
             child: Text(
-              'Здесь появятся новые копии текста, кода, ссылок, цветов, файлов и картинок.',
+              tr(
+                'Здесь появятся новые копии текста, кода, ссылок, цветов, файлов и картинок.',
+                'New text, code, links, colors, files and pictures will appear here.',
+              ),
               textAlign: TextAlign.center,
               style: TextStyle(color: c.muted, fontSize: 13, height: 1.45),
             ),
@@ -356,8 +375,14 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
               width: 386,
               child: Text(
                 remember
-                    ? 'Windows зашифрует историю для вашей учётной записи (DPAPI). Копии останутся после перезапуска.'
-                    : 'По умолчанию копии и закрепления хранятся в памяти до выхода из IslandBot.',
+                    ? tr(
+                        'Windows зашифрует историю для вашей учётной записи (DPAPI). Копии останутся после перезапуска.',
+                        'Windows will encrypt history for your account (DPAPI). Copies survive restarts.',
+                      )
+                    : tr(
+                        'По умолчанию копии и закрепления хранятся в памяти до выхода из IslandBot.',
+                        'By default, copies and pins stay in memory until you exit IslandBot.',
+                      ),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: c.muted, fontSize: 12, height: 1.35),
               ),
@@ -367,14 +392,17 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
           SizedBox(
             width: 370,
             child: Text(
-              'Перед копированием личных данных поставьте запись на паузу. Фильтр не распознаёт все секреты.',
+              tr(
+                'Перед копированием личных данных поставьте запись на паузу. Фильтр не распознаёт все секреты.',
+                'Pause recording before copying private data. The filter can miss secrets.',
+              ),
               textAlign: TextAlign.center,
               style: TextStyle(color: c.muted, fontSize: 12, height: 1.35),
             ),
           ),
           const SizedBox(height: 18),
           button(
-            'Включить историю',
+            tr('Включить историю', 'Enable history'),
             h.busy
                 ? null
                 : () async {
@@ -430,7 +458,7 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: label(
-                k == null ? 'Все' : _types[k]!.$1,
+                k == null ? tr('Все', 'All') : _types[k]!.$1,
                 bold: active,
                 color: active ? c.accent : c.muted,
                 size: 12.5,
@@ -548,7 +576,7 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
         SingleChildScrollView(key: ValueKey((e.id, zoom)), child: child);
     switch (e.kind) {
       case ClipKind.image:
-        if (e.bytes == null) return label('Нет изображения');
+        if (e.bytes == null) return label(tr('Нет изображения', 'No image'));
         return ClipRRect(
           borderRadius: BorderRadius.circular(9),
           child: InteractiveViewer(
@@ -564,8 +592,13 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                 cacheHeight: e.height > (zoom ? 900 : 480) && e.width < 400
                     ? (zoom ? 900 : 480)
                     : null,
-                errorBuilder: (_, _, _) =>
-                    label('Не удалось показать изображение', lines: 2),
+                errorBuilder: (_, _, _) => label(
+                  tr(
+                    'Не удалось показать изображение',
+                    'Could not display image',
+                  ),
+                  lines: 2,
+                ),
               ),
             ),
           ),
@@ -704,20 +737,26 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
               ),
             ),
             icon(
-              e.pinned ? 'Открепить' : 'Закрепить',
+              e.pinned ? tr('Открепить', 'Unpin') : tr('Закрепить', 'Pin'),
               e.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
               () => h.togglePin(e),
               on: e.pinned,
             ),
-            icon('Удалить запись', Icons.delete_outline_rounded, () {
-              setState(() {
-                zoom = false;
-                selected = null;
-              });
-              h.remove(e);
-            }),
             icon(
-              zoom ? 'К списку' : 'Развернуть превью',
+              tr('Удалить запись', 'Delete entry'),
+              Icons.delete_outline_rounded,
+              () {
+                setState(() {
+                  zoom = false;
+                  selected = null;
+                });
+                h.remove(e);
+              },
+            ),
+            icon(
+              zoom
+                  ? tr('К списку', 'Back to list')
+                  : tr('Развернуть превью', 'Expand preview'),
               zoom
                   ? Icons.close_fullscreen_rounded
                   : Icons.open_in_full_rounded,
@@ -752,8 +791,11 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
               const SizedBox(height: 14),
               label(
                 turnOn
-                    ? 'Сохранять историю на диске?'
-                    : 'Оставить копии только в памяти?',
+                    ? tr('Сохранять историю на диске?', 'Save history to disk?')
+                    : tr(
+                        'Оставить копии только в памяти?',
+                        'Keep copies in memory only?',
+                      ),
                 color: c.text,
                 bold: true,
                 size: 17,
@@ -762,8 +804,14 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
               const SizedBox(height: 10),
               Text(
                 turnOn
-                    ? 'Windows зашифрует текущие и новые записи для вашей учётной записи (DPAPI). Копии и закрепления останутся после перезапуска и обновления IslandBot.'
-                    : 'IslandBot удалит зашифрованный файл истории. Все записи, включая закреплённые, останутся в памяти до выхода из приложения.',
+                    ? tr(
+                        'Windows зашифрует текущие и новые записи для вашей учётной записи (DPAPI). Копии и закрепления останутся после перезапуска и обновления IslandBot.',
+                        'Windows will encrypt current and future entries for your account (DPAPI). Copies and pins survive restarts and updates.',
+                      )
+                    : tr(
+                        'IslandBot удалит зашифрованный файл истории. Все записи, включая закреплённые, останутся в памяти до выхода из приложения.',
+                        'IslandBot will delete the encrypted history file. All entries including pins stay in memory until you quit.',
+                      ),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: c.muted, fontSize: 13, height: 1.45),
               ),
@@ -772,12 +820,14 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   button(
-                    'Отмена',
+                    tr('Отмена', 'Cancel'),
                     h.busy ? null : () => setState(() => confirmation = null),
                   ),
                   const SizedBox(width: 10),
                   button(
-                    turnOn ? 'Сохранять' : 'Удалить с диска',
+                    turnOn
+                        ? tr('Сохранять', 'Save')
+                        : tr('Удалить с диска', 'Delete from disk'),
                     h.busy
                         ? null
                         : () async {
@@ -801,8 +851,8 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
           const SizedBox(height: 11),
           label(
             action == _Action.disable
-                ? 'Выключить историю?'
-                : 'Очистить историю?',
+                ? tr('Выключить историю?', 'Disable history?')
+                : tr('Очистить историю?', 'Clear history?'),
             color: c.text,
             bold: true,
             size: 18,
@@ -810,18 +860,29 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
           const SizedBox(height: 9),
           label(
             action == _Action.clear
-                ? 'Закреплённые записи останутся.'
-                : 'Все записи, включая закреплённые, будут удалены.',
+                ? tr(
+                    'Закреплённые записи останутся.',
+                    'Pinned items will stay.',
+                  )
+                : tr(
+                    'Все записи, включая закреплённые, будут удалены.',
+                    'All entries including pins will be deleted.',
+                  ),
             lines: 2,
           ),
           const SizedBox(height: 20),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              button('Отмена', () => setState(() => confirmation = null)),
+              button(
+                tr('Отмена', 'Cancel'),
+                () => setState(() => confirmation = null),
+              ),
               const SizedBox(width: 10),
               button(
-                action == _Action.disable ? 'Выключить' : 'Очистить',
+                action == _Action.disable
+                    ? tr('Выключить', 'Disable')
+                    : tr('Очистить', 'Clear'),
                 () async {
                   if (action == _Action.disable) {
                     await h.setEnabled(false);
@@ -842,7 +903,10 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
           if (action == _Action.clear && h.items.any((e) => e.pinned))
             TextButton(
               onPressed: () => setState(() => confirmation = _Action.all),
-              child: label('Включая закреплённые…', color: c.accent),
+              child: label(
+                tr('Включая закреплённые…', 'Include pinned items…'),
+                color: c.accent,
+              ),
             ),
         ],
       ),
@@ -863,10 +927,10 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
       final status =
           h.message ??
           (h.paused
-              ? 'Запись на паузе'
+              ? tr('Запись на паузе', 'Recording paused')
               : target.isEmpty
-              ? '${items.length} записей'
-              : 'Вставка в $target');
+              ? tr('${items.length} записей', '${items.length} items')
+              : tr('Вставка в $target', 'Paste into $target'));
       return CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
@@ -918,7 +982,7 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                           isDense: true,
                           filled: true,
                           fillColor: c.panel,
-                          hintText: 'Поиск в буфере',
+                          hintText: tr('Поиск в буфере', 'Search clipboard'),
                           hintStyle: TextStyle(color: c.muted, fontSize: 13),
                           prefixIcon: Icon(
                             Icons.search_rounded,
@@ -930,10 +994,14 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                           ),
                           suffixIcon: query.text.isEmpty
                               ? null
-                              : icon('Очистить поиск', Icons.close_rounded, () {
-                                  query.clear();
-                                  reset();
-                                }),
+                              : icon(
+                                  tr('Очистить поиск', 'Clear search'),
+                                  Icons.close_rounded,
+                                  () {
+                                    query.clear();
+                                    reset();
+                                  },
+                                ),
                           contentPadding: const EdgeInsets.symmetric(
                             vertical: 10,
                           ),
@@ -950,7 +1018,7 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                       const SizedBox(width: 4),
                     ],
                     icon(
-                      'Только закреплённые',
+                      tr('Только закреплённые', 'Pinned only'),
                       pinned ? Icons.star_rounded : Icons.star_outline_rounded,
                       () {
                         pinned = !pinned;
@@ -959,20 +1027,22 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                       on: pinned,
                     ),
                     icon(
-                      h.paused ? 'Продолжить запись' : 'Пауза записи',
+                      h.paused
+                          ? tr('Продолжить запись', 'Resume recording')
+                          : tr('Пауза записи', 'Pause recording'),
                       h.paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
                       () => h.setPaused(!h.paused),
                       on: h.paused,
                     ),
                     icon(
-                      'Очистить историю',
+                      tr('Очистить историю', 'Clear history'),
                       Icons.delete_sweep_outlined,
                       h.items.isEmpty
                           ? null
                           : () => setState(() => confirmation = _Action.clear),
                     ),
                     icon(
-                      'Выключить историю',
+                      tr('Выключить историю', 'Disable history'),
                       Icons.power_settings_new_rounded,
                       () => setState(() => confirmation = _Action.disable),
                     ),
@@ -1006,10 +1076,16 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                             const SizedBox(height: 10),
                             label(
                               h.items.isNotEmpty
-                                  ? 'Ничего не найдено'
+                                  ? tr('Ничего не найдено', 'Nothing found')
                                   : h.paused
-                                  ? 'Запись приостановлена'
-                                  : 'Скопируйте что-нибудь',
+                                  ? tr(
+                                      'Запись приостановлена',
+                                      'Recording paused',
+                                    )
+                                  : tr(
+                                      'Скопируйте что-нибудь',
+                                      'Copy something',
+                                    ),
                               size: 16,
                               color: c.text,
                               bold: true,
@@ -1017,12 +1093,24 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                             const SizedBox(height: 5),
                             label(
                               h.items.isNotEmpty
-                                  ? 'Измените запрос или фильтры'
+                                  ? tr(
+                                      'Измените запрос или фильтры',
+                                      'Try another query or filter',
+                                    )
                                   : h.paused
-                                  ? 'Для новых копий возобновите запись'
+                                  ? tr(
+                                      'Для новых копий возобновите запись',
+                                      'Resume recording to capture new copies',
+                                    )
                                   : h.persistent
-                                  ? 'История сохранится после перезапуска'
-                                  : 'Новые копии появятся здесь до выхода из IslandBot',
+                                  ? tr(
+                                      'История сохранится после перезапуска',
+                                      'History survives restarts',
+                                    )
+                                  : tr(
+                                      'Новые копии появятся здесь до выхода из IslandBot',
+                                      'New copies stay here until you exit IslandBot',
+                                    ),
                             ),
                           ],
                         ),
@@ -1069,21 +1157,28 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                       ),
                     ),
                     if (h.canUndo)
-                      icon('Вернуть запись', Icons.undo_rounded, h.undo),
+                      icon(
+                        tr('Вернуть запись', 'Restore entry'),
+                        Icons.undo_rounded,
+                        h.undo,
+                      ),
                     if (chosen != null) ...[
                       const SizedBox(width: 5),
                       Tooltip(
-                        message: 'Копировать · Ctrl+Enter',
+                        message: tr(
+                          'Копировать · Ctrl+Enter',
+                          'Copy · Ctrl+Enter',
+                        ),
                         child: button(
-                          'Копировать',
+                          tr('Копировать', 'Copy'),
                           h.busy ? null : () => h.copy(chosen),
                         ),
                       ),
                       const SizedBox(width: 7),
                       Tooltip(
-                        message: 'Вставить · Enter',
+                        message: tr('Вставить · Enter', 'Paste · Enter'),
                         child: button(
-                          'Вставить',
+                          tr('Вставить', 'Paste'),
                           h.busy ? null : () => paste(chosen),
                           primary: true,
                           glyph: Icons.keyboard_return_rounded,

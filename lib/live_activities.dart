@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'media_panel.dart';
@@ -105,7 +107,7 @@ class MiniPlayer extends StatelessWidget {
     final name = track['title'];
     final title = name is String && name.trim().isNotEmpty
         ? name.trim()
-        : 'Плеер';
+        : tr('Плеер', 'Player');
     final duration = track['duration'];
     final position = track['position'];
     final fraction =
@@ -123,7 +125,7 @@ class MiniPlayer extends StatelessWidget {
         children: [
           Expanded(
             child: Semantics(
-              label: 'Открыть плеер',
+              label: tr('Открыть плеер', 'Open player'),
               value: title,
               button: true,
               child: InkWell(
@@ -180,10 +182,16 @@ class MiniPlayer extends StatelessWidget {
           action(
             'toggle',
             playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            playing ? 'Приостановить музыку' : 'Продолжить музыку',
+            playing
+                ? tr('Приостановить музыку', 'Pause music')
+                : tr('Продолжить музыку', 'Resume music'),
           ),
           if (track['canNext'] == true)
-            action('next', Icons.skip_next_rounded, 'Следующий трек'),
+            action(
+              'next',
+              Icons.skip_next_rounded,
+              tr('Следующий трек', 'Next track'),
+            ),
         ],
       ),
     );

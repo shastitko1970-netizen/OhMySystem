@@ -1,3 +1,6 @@
+import 'agents.dart';
+import 'l10n.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -60,6 +63,8 @@ class IslandApp extends StatelessWidget {
   final Stream<CodexEvent> Function()? activity;
   @override
   Widget build(BuildContext context) => MaterialApp(
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    supportedLocales: const [Locale('ru'), Locale('en')],
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       brightness: Brightness.dark,
@@ -152,7 +157,9 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   double get focusWidth =>
       Curves.easeInOutCubic.transform(focusMotion.value) * 76;
   double get pinWidth => 36.0 * prefs.pins.length;
-  double get pinnedHeight => prefs.pins.isEmpty
+  double get sideWidth =>
+      prefs.horizontal ? pinnedSideWidth(prefs.pins.length, panelWidth) : 0;
+  double get pinnedHeight => prefs.pins.isEmpty || sideWidth > 0
       ? 0
       : prefs.pins.length == 3
       ? 118
@@ -302,6 +309,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   void openTile(TileKind kind) {
+    if (isUtilityTile(kind)) {
+      openUtilityTile(kind);
+      return;
+    }
     if (kind == TileKind.music) {
       showSheet(true);
     } else if (kind == TileKind.focus) {
@@ -394,9 +405,23 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   StreamSubscription<CodexEvent>? activity;
   final metadataIds = <String>{}, hooks = <String>{}, finished = <String>{};
   bool statusOnly = false;
+  String get agentName => prefs.agent.label;
+  bool get external => prefs.agent != Assistant.codex;
+  final lastSignal = ValueNotifier<DateTime?>(null);
+  AgentFeed? agentFeed;
   void monitor() {
+    agentFeed?.close();
+    agentFeed = null;
     activity?.cancel();
     activity = null;
+    lastSignal.value = null;
+    if (external) {
+      if (widget.save != null)
+        activity = (agentFeed = AgentFeed(
+          prefs.agent,
+        )).listen().listen(onCodex);
+      return;
+    }
     if (prefs.desktopStatus) {
       activity = widget.activity?.call().listen(onCodex);
     } else {
@@ -487,9 +512,44 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   double get drop => Curves.easeInOutCubic.transform(sleep.value);
 
   void configure(IslandPreferences value) {
+    final switched = prefs.agent != value.agent;
+    final languageChanged = value.english != prefs.english;
+    if (value.english != prefs.english) {
+      english = value.english;
+      unawaited(SystemMonitor.setEnglish(english));
+    }
     final eventChange = prefs.events != value.events;
     final pinChange = prefs.pins != value.pins;
     setState(() => prefs = value);
+    if (switched) {
+      journal.detachActive();
+      active.clear();
+      summaries.clear();
+      history.clear();
+      metadataIds.clear();
+      hooks.clear();
+      lastSteps = [];
+      completedId = null;
+      reply = null;
+      receivedAt = null;
+      unread = false;
+      interrupted = false;
+      stale = false;
+      statusOnly = false;
+      clearNotice();
+      if (external || prefs.desktopStatus)
+        monitor();
+      else {
+        agentFeed?.close();
+        agentFeed = null;
+        activity?.cancel();
+        activity = null;
+        lastSignal.value = null;
+      }
+      syncActivities();
+    }
+    if (languageChanged && !switched && !external && prefs.desktopStatus)
+      monitor();
     if (pinChange) loadPinnedNote();
     if (eventChange) {
       unawaited(systemMonitor.configure(value.events));
@@ -574,7 +634,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   void onCodex(CodexEvent event) {
-    if (!mounted || (event.metadata && !prefs.desktopStatus)) return;
+    if (!mounted ||
+        (event.metadata && !prefs.desktopStatus) ||
+        Assistant.forTask(event.id) != prefs.agent)
+      return;
+    lastSignal.value = DateTime.now();
     final id = event.id;
     final hadThread = journal.threadFor(id) != null;
     journal.record(event);
@@ -590,7 +654,19 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               DateTime.now().difference(receivedAt!).inSeconds < 10 &&
               (event.at == null ||
                   DateTime.now().difference(event.at!).inSeconds < 10)) {
-            showComment('Codex · Задача завершена ↗', id, done: true);
+            showComment(
+              external
+                  ? tr(
+                      '$agentName · Задача завершена',
+                      '$agentName · Task complete',
+                    )
+                  : tr(
+                      '$agentName · Задача завершена ↗',
+                      '$agentName · Task complete ↗',
+                    ),
+              id,
+              done: true,
+            );
           }
         });
       }
@@ -599,7 +675,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           event.text.trim().isNotEmpty &&
           (!event.metadata ||
               reply == null ||
-              reply == 'Codex завершил ответ. Текст недоступен.')) {
+              reply ==
+                  tr(
+                    '$agentName завершил ответ. Текст недоступен.',
+                    '$agentName finished. Reply unavailable.',
+                  ))) {
         setState(() {
           reply = event.text;
           statusOnly = false;
@@ -608,6 +688,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       return;
     }
     if (event.phase == CodexPhase.progress) {
+      if (event.action == 'attention') {
+        doneNotice = false;
+        wake();
+        hideHud();
+      }
       if (active.containsKey(id))
         setState(() {
           summaries[id] = event;
@@ -632,7 +717,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       return;
     }
     if (event.phase == CodexPhase.started) {
-      if (event.metadata) summaries[id] = event;
+      if (event.metadata || external) summaries[id] = event;
       (event.metadata ? metadataIds : hooks).add(id);
       if (active.containsKey(id)) {
         if (event.at != null) active[id] = event.at!;
@@ -677,17 +762,32 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           react(MascotEvent.completed);
           if (!expanded &&
               prefs.events.notifyDone &&
-              journal.threadFor(id) != null &&
+              (external || journal.threadFor(id) != null) &&
               (event.at == null || now.difference(event.at!).inSeconds < 10)) {
-            showComment('Codex · Задача завершена ↗', id, done: true);
+            showComment(
+              external
+                  ? tr(
+                      '$agentName · Задача завершена',
+                      '$agentName · Task complete',
+                    )
+                  : tr(
+                      '$agentName · Задача завершена ↗',
+                      '$agentName · Task complete ↗',
+                    ),
+              id,
+              done: true,
+            );
           }
           active.remove(event.id);
           interrupted = false;
           receivedAt = now;
           reply = event.text.trim().isEmpty ? null : event.text;
-          statusOnly = event.metadata && reply == null;
-          if (!event.metadata)
-            reply ??= 'Codex завершил ответ. Текст недоступен.';
+          statusOnly = (external || event.metadata) && reply == null;
+          if (!event.metadata && !external)
+            reply ??= tr(
+              '$agentName завершил ответ. Текст недоступен.',
+              '$agentName finished. Reply unavailable.',
+            );
           unread = !expanded || !codex || editor || media;
       }
       wake();
@@ -702,6 +802,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    english = prefs.english;
+    unawaited(SystemMonitor.setEnglish(english));
     movement.addListener(resize);
     systemMonitor.start(prefs.events);
     IslandStorage.instance.addListener(loadPinnedNote);
@@ -780,7 +882,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         playback.start();
       }
     });
-    if (prefs.desktopStatus) monitor();
+    if (prefs.desktopStatus || external) monitor();
     subscription = widget.events.listen(
       onCodex,
       onDone: () {
@@ -833,7 +935,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     final stretch = 4 * d * (1 - d);
     final normal =
         (156 +
-        224 * progress.value -
+        (224 + sideWidth) * progress.value -
         110 * squeeze +
         extraWidth * (1 - squeeze));
     Desktop.shape(
@@ -901,7 +1003,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     sheet.dispose();
     notice.dispose();
     sleep.dispose();
+    agentFeed?.close();
+    agentFeed = null;
     activity?.cancel();
+    lastSignal.dispose();
     subscription.cancel();
     tick.cancel();
     progress.dispose();
@@ -955,8 +1060,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   Widget focusChip() => ActivityChip(
     key: const ValueKey('live-focus'),
     colors: prefs.colors,
-    label: 'Перейти к таймеру',
-    text: timer.done ? 'Готово' : timer.label,
+    label: tr('Перейти к таймеру', 'Go to timer'),
+    text: timer.done ? tr('Готово', 'Done') : timer.label,
     icon: timer.done
         ? Icons.check_rounded
         : timer.running
@@ -1012,10 +1117,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     child: ActivityChip(
                       key: const ValueKey('live-codex'),
                       colors: prefs.colors,
-                      label: 'Перейти к Codex',
+                      label: tr('Перейти к $agentName', 'Go to $agentName'),
                       text: busy
-                          ? (showMusic ? elapsed : 'Codex · $elapsed')
-                          : 'Ответ',
+                          ? (showMusic ? elapsed : '$agentName · $elapsed')
+                          : tr('Ответ', 'Reply'),
                       icon: unread
                           ? Icons.mark_chat_unread_rounded
                           : Icons.terminal_rounded,
@@ -1038,10 +1143,16 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   );
 
   Widget compact() => touch(
-    journal.threadFor(compactTask) != null
-        ? 'Открыть чат Codex'
-        : 'Раскрыть островок',
-    journal.threadFor(compactTask) != null ? () => jump(compactTask) : toggle,
+    external && compactTask != null
+        ? tr('Открыть сессию', 'Open session')
+        : journal.threadFor(compactTask) != null
+        ? tr('Открыть чат $agentName', 'Open $agentName chat')
+        : tr('Раскрыть островок', 'Expand island'),
+    external && compactTask != null
+        ? () => jump(compactTask)
+        : journal.threadFor(compactTask) != null
+        ? () => jump(compactTask)
+        : toggle,
     Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -1063,7 +1174,9 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    active.length == 1 ? 'Codex' : 'Codex ×${active.length}',
+                    active.length == 1
+                        ? '$agentName'
+                        : '$agentName ×${active.length}',
                     style: TextStyle(
                       fontSize: 11,
                       height: 1.1,
@@ -1097,7 +1210,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               fit: BoxFit.scaleDown,
               child: Text(
                 timer.done
-                    ? 'Готово'
+                    ? tr('Готово', 'Done')
                     : timer.running ||
                           timer.remaining.inSeconds != timer.minutes * 60
                     ? timer.label
@@ -1113,7 +1226,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           ),
         for (final k in prefs.pins)
           touch(
-            tileLabels[k]!.$1,
+            k == TileKind.codex ? agentName : tileLabels[k]!.$1,
             () => openPin(k),
             SizedBox.square(
               dimension: 36,
@@ -1162,7 +1275,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             ),
           ),
         touch(
-          'Раскрыть меню',
+          tr('Раскрыть меню', 'Expand menu'),
           toggle,
           SizedBox(
             width: 26,
@@ -1197,7 +1310,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             ),
           ),
           touch(
-            'Сбросить',
+            tr('Сбросить', 'Reset'),
             () => changeActivities(() => timer.reset(timer.minutes)),
             SizedBox.square(
               dimension: 38,
@@ -1206,7 +1319,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           ),
           const SizedBox(width: 6),
           touch(
-            timer.running ? 'Пауза' : 'Пуск',
+            timer.running ? tr('Пауза', 'Pause') : tr('Пуск', 'Start'),
             () => changeActivities(() {
               timer.toggle(DateTime.now());
               if (timer.running) react(MascotEvent.focusStart);
@@ -1226,7 +1339,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     size: 21,
                   ),
                   Text(
-                    timer.running ? 'Пауза' : 'Пуск',
+                    timer.running ? tr('Пауза', 'Pause') : tr('Пуск', 'Start'),
                     style: TextStyle(
                       color: onAccent,
                       fontSize: 14,
@@ -1256,7 +1369,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: touch(
-                '$m минут',
+                tr('$m минут', '$m minutes'),
                 () => changeActivities(() => timer.reset(m)),
                 Padding(
                   padding: const EdgeInsets.symmetric(
@@ -1280,10 +1393,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           const Spacer(),
           Text(
             timer.done
-                ? 'Готово!'
+                ? tr('Готово!', 'Done!')
                 : timer.running
-                ? 'В фокусе'
-                : 'Минуты',
+                ? tr('В фокусе', 'Focusing')
+                : tr('Минуты', 'Minutes'),
             style: TextStyle(color: muted, fontSize: 13),
           ),
         ],
@@ -1291,23 +1404,44 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     ],
   );
 
-  Widget statusSource() => touch(
-    prefs.desktopStatus
-        ? 'Все проекты Codex · отключить'
-        : 'Включить все проекты',
-    toggleSource,
-    Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      child: Text(
-        prefs.desktopStatus ? 'Все проекты' : 'Только хук',
-        style: TextStyle(color: accent, fontSize: 12),
-      ),
-    ),
-    color: accent.withValues(alpha: 0.10),
-  );
+  Widget statusSource() => external
+      ? touch(
+          tr('Сессии', 'Sessions'),
+          () {
+            section.value = 0;
+            openWorkspace();
+          },
+          Padding(
+            padding: const EdgeInsets.all(5),
+            child: Text(
+              tr('Сессии', 'Sessions'),
+              style: TextStyle(color: accent, fontSize: 12),
+            ),
+          ),
+        )
+      : touch(
+          prefs.desktopStatus
+              ? tr(
+                  'Все проекты Codex · отключить',
+                  'All Codex projects · disable',
+                )
+              : tr('Включить все проекты', 'Enable all projects'),
+          toggleSource,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Text(
+              prefs.desktopStatus
+                  ? tr('Все проекты', 'All projects')
+                  : tr('Только хук', 'Hook only'),
+              style: TextStyle(color: accent, fontSize: 12),
+            ),
+          ),
+          color: accent.withValues(alpha: 0.10),
+        );
 
   Widget codexPanel() => busy
       ? ActivityCard(
+          agentName: agentName,
           active: active,
           details: summaries,
           history: history,
@@ -1329,17 +1463,17 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      readerOffline && !prefs.desktopStatus
-                          ? 'Нет подключения'
+                      readerOffline && !prefs.desktopStatus && !external
+                          ? tr('Нет подключения', 'Disconnected')
                           : stale
-                          ? 'Нет обновлений'
+                          ? tr('Нет обновлений', 'No updates')
                           : interrupted
-                          ? 'Остановлено'
+                          ? tr('Остановлено', 'Stopped')
                           : reply == null
                           ? (statusOnly
-                                ? 'Задача завершена'
-                                : 'Нет активных задач')
-                          : 'Ответ Codex',
+                                ? tr('Задача завершена', 'Task complete')
+                                : tr('Нет активных задач', 'No active tasks'))
+                          : tr('Ответ $agentName', '$agentName reply'),
                       style: TextStyle(
                         color: accent,
                         fontSize: 14,
@@ -1365,7 +1499,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                   ),
                 if (reply != null && !interrupted && !stale)
                   touch(
-                    'Убрать ответ',
+                    tr('Убрать ответ', 'Dismiss reply'),
                     () => setState(() => reply = null),
                     SizedBox(
                       width: 32,
@@ -1385,7 +1519,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     if (reply != null &&
                         !stale &&
                         !interrupted &&
-                        !(readerOffline && !prefs.desktopStatus))
+                        !(readerOffline && !prefs.desktopStatus && !external))
                       GestureDetector(
                         onTap: journal.threadFor(completedId) == null
                             ? null
@@ -1398,24 +1532,42 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                       )
                     else
                       Text(
-                        readerOffline && !prefs.desktopStatus
-                            ? 'Закройте другие копии IslandBot и перезапустите приложение.'
+                        readerOffline && !prefs.desktopStatus && !external
+                            ? tr(
+                                'Закройте другие копии IslandBot и перезапустите приложение.',
+                                'Close other copies of IslandBot and restart the app.',
+                              )
                             : stale
-                            ? 'За 30 минут сигнал завершения не получен. Статус неизвестен.'
+                            ? tr(
+                                'За 30 минут сигнал завершения не получен. Статус неизвестен.',
+                                'No completion signal for 30 minutes. Status unknown.',
+                              )
                             : interrupted
-                            ? 'Запрос прерван в Codex.'
+                            ? tr(
+                                'Запрос прерван в $agentName.',
+                                'Request interrupted in $agentName.',
+                              )
                             : reply ??
                                   (statusOnly
-                                      ? 'Готово. Ответ можно прочитать в Codex.'
-                                      : prefs.desktopStatus
-                                      ? 'Здесь появятся задачи Codex Desktop с этого компьютера.'
-                                      : 'Ожидаю события из проекта IslandBot.'),
+                                      ? tr(
+                                          'Готово. Ответ можно прочитать в $agentName.',
+                                          'Done. Read the reply in $agentName.',
+                                        )
+                                      : prefs.desktopStatus || external
+                                      ? tr(
+                                          'Здесь появятся задачи $agentName с этого компьютера.',
+                                          'Local $agentName tasks will appear here.',
+                                        )
+                                      : tr(
+                                          'Ожидаю события из проекта IslandBot.',
+                                          'Waiting for events from the IslandBot project.',
+                                        )),
                         style: TextStyle(fontSize: 14, height: 1.4, color: ink),
                       ),
                     if (lastSteps.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       Text(
-                        'Ход работы',
+                        tr('Ход работы', 'Progress'),
                         style: TextStyle(
                           color: accent,
                           fontWeight: FontWeight.w600,
@@ -1506,10 +1658,21 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     arm();
   }
 
-  String? get currentTask => busy ? active.keys.last : completedId;
+  String? get currentTask => busy
+      ? active.keys
+                .where((id) => summaries[id]?.action == 'attention')
+                .firstOrNull ??
+            active.keys.last
+      : completedId;
   String? get compactTask =>
       banner > 0 ? snippetId : (busy || unread ? currentTask : null);
   Future<void> jump(String? id) async {
+    if (external) {
+      journal.requested = id;
+      section.value = 0;
+      openWorkspace();
+      return;
+    }
     final uri = codexThreadUri(journal.threadFor(id));
     if (uri != null) {
       try {
@@ -1527,8 +1690,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   void openPin(TileKind k) {
+    if (isUtilityTile(k)) {
+      openUtilityTile(k);
+      return;
+    }
     if (k == TileKind.codex) {
-      jump(currentTask ?? journal.latestLinkedId);
+      jump(currentTask ?? journal.latestFor(prefs.agent)?.id);
       return;
     }
     if (k == TileKind.focus) {
@@ -1548,6 +1715,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   TileData tileData() => TileData(
+    agentName: agentName,
     now: now,
     timer: timer,
     player: playback,
@@ -1556,8 +1724,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       if (timer.running) react(MascotEvent.focusStart);
     }),
     open: openTile,
-    project: journal.latestProject ?? '',
-    task: busy ? 'В работе · ' + elapsed : journal.latestStatus ?? '',
+    project: journal.latestFor(prefs.agent)?.title ?? '',
+    task: busy
+        ? tr('В работе · ', 'Working · ') + elapsed
+        : journal.latestFor(prefs.agent)?.status ?? '',
     tasks: journal.activeCount,
     pocket: pocket.items.length,
     lastFile: pocket.items.lastOrNull?.name ?? '',
@@ -1577,7 +1747,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               ?.heading ??
           '';
     } catch (_) {
-      label = 'Открыть заметки';
+      label = tr('Открыть заметки', 'Open notes');
     }
     if (mounted && id == noteRequest) setState(() => pinnedNote = label);
   }
@@ -1632,6 +1802,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             const SizedBox(width: 48, height: 40),
             const SizedBox(width: 6),
             IslandTabs(
+              agentName: agentName,
               selected: media
                   ? 2
                   : codex
@@ -1644,7 +1815,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             ),
             const Spacer(),
             touch(
-              'Настройки',
+              tr('Настройки', 'Settings'),
               openSettings,
               SizedBox.square(
                 dimension: 28,
@@ -1652,7 +1823,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               ),
             ),
             touch(
-              'Оформление',
+              tr('Оформление', 'Appearance'),
               () => showSheet(true, appearance: true),
               SizedBox.square(
                 dimension: 28,
@@ -1661,7 +1832,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               color: settings ? accent.withValues(alpha: 0.13) : null,
             ),
             touch(
-              'Рабочая панель',
+              tr('Рабочая панель', 'Workspace'),
               () {
                 section.value = 4;
                 openWorkspace();
@@ -1672,7 +1843,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               ),
             ),
             touch(
-              'Свернуть',
+              tr('Свернуть', 'Collapse'),
               toggle,
               SizedBox.square(
                 dimension: 28,
@@ -1743,159 +1914,169 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   );
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: prefs.colors.background,
-    child: Align(
-      alignment: Alignment.topCenter,
-      child: AnimatedBuilder(
-        animation: Listenable.merge([sheet, hud]),
-        child: editor
-            ? Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: SizedBox(
-                  width: sheetWidth,
-                  height: 490,
-                  child: CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(LogicalKeyboardKey.escape): () =>
-                          showSheet(false, appearance: settings),
-                    },
-                    child: Focus(
-                      autofocus: true,
-                      child: deskOpen
-                          ? WorkspacePanel(
-                              colors: prefs.colors,
-                              journal: journal,
-                              preferences: prefs,
-                              configure: configure,
-                              shortcut: shortcut,
-                              chooseShortcut: chooseShortcut,
-                              onSettings: openSettings,
-                              tilesData: tileData,
-                              pocket: pocket,
-                              section: section,
-                              clips: clips,
-                              clipRequest: clipRequest,
-                              onClose: () => showSheet(false),
-                            )
-                          : hub
-                          ? SettingsPanel(
-                              prefs: prefs,
-                              change: configure,
-                              close: () => showSheet(false),
-                              look: () => showSheet(true, appearance: true),
-                              workspace: (i) {
-                                section.value = i;
-                                openWorkspace();
-                              },
-                              spotify: () => showSheet(true),
-                              monitor: systemMonitor,
-                              toggleSource: toggleSource,
-                              clips: clips,
-                              journal: journal,
-                              pocket: pocket,
-                              shortcut: shortcut,
-                              choose: chooseShortcut,
-                            )
-                          : settings
-                          ? Appearance(
-                              preferences: prefs,
-                              change: configure,
-                              preview: () {
-                                showSheet(
-                                  false,
-                                  appearance: true,
-                                  preview: true,
-                                );
-                              },
-                              onClose: () => showSheet(false, appearance: true),
-                            )
-                          : SpotifyPanel(
-                              preferences: prefs,
-                              accent: accent,
-                              codexStatus: busy
-                                  ? 'Codex · $elapsed'
-                                  : unread
-                                  ? 'Codex · готово'
-                                  : null,
-                              onClose: () => showSheet(false),
-                            ),
-                    ),
-                  ),
-                ),
-              )
-            : null,
-        builder: (context, child) {
-          final t = sheetT;
-          return Stack(
-            alignment: Alignment.topCenter,
-            children: [
-              if (t < 1)
-                IgnorePointer(
-                  ignoring: editor,
-                  child: ExcludeSemantics(
-                    excluding: editor,
-                    child: Opacity(
-                      opacity: 1 - Curves.easeOut.transform(t),
-                      child: SizedBox(
-                        width: 500,
-                        height: 254 + pinnedHeight,
-                        child: LayoutBuilder(
-                          builder: (_, constraints) =>
-                              regular(constraints.maxWidth),
-                        ),
+  Widget build(BuildContext context) => Localizations.override(
+    context: context,
+    locale: Locale(english ? "en" : "ru"),
+    child: ColoredBox(
+      color: prefs.colors.background,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: AnimatedBuilder(
+          animation: Listenable.merge([sheet, hud]),
+          child: editor
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: SizedBox(
+                    width: sheetWidth,
+                    height: 490,
+                    child: CallbackShortcuts(
+                      bindings: {
+                        const SingleActivator(LogicalKeyboardKey.escape): () =>
+                            showSheet(false, appearance: settings),
+                      },
+                      child: Focus(
+                        autofocus: true,
+                        child: deskOpen
+                            ? WorkspacePanel(
+                                colors: prefs.colors,
+                                journal: journal,
+                                preferences: prefs,
+                                configure: configure,
+                                shortcut: shortcut,
+                                chooseShortcut: chooseShortcut,
+                                onSettings: openSettings,
+                                tilesData: tileData,
+                                pocket: pocket,
+                                section: section,
+                                clips: clips,
+                                clipRequest: clipRequest,
+                                onClose: () => showSheet(false),
+                              )
+                            : hub
+                            ? SettingsPanel(
+                                prefs: prefs,
+                                change: configure,
+                                close: () => showSheet(false),
+                                look: () => showSheet(true, appearance: true),
+                                workspace: (i) {
+                                  section.value = i;
+                                  openWorkspace();
+                                },
+                                spotify: () => showSheet(true),
+                                monitor: systemMonitor,
+                                lastSignal: lastSignal,
+                                toggleSource: toggleSource,
+                                clips: clips,
+                                journal: journal,
+                                pocket: pocket,
+                                shortcut: shortcut,
+                                choose: chooseShortcut,
+                              )
+                            : settings
+                            ? Appearance(
+                                preferences: prefs,
+                                change: configure,
+                                preview: () {
+                                  showSheet(
+                                    false,
+                                    appearance: true,
+                                    preview: true,
+                                  );
+                                },
+                                onClose: () =>
+                                    showSheet(false, appearance: true),
+                              )
+                            : SpotifyPanel(
+                                preferences: prefs,
+                                accent: accent,
+                                codexStatus: busy
+                                    ? '$agentName · $elapsed'
+                                    : unread
+                                    ? tr(
+                                        '$agentName · готово',
+                                        '$agentName · done',
+                                      )
+                                    : null,
+                                onClose: () => showSheet(false),
+                              ),
                       ),
                     ),
                   ),
-                ),
-              if (child != null)
-                IgnorePointer(
-                  ignoring: t < .92,
-                  child: ExcludeSemantics(
-                    excluding: t < .92,
-                    child: Opacity(
-                      opacity: const Interval(
-                        .18,
-                        1,
-                        curve: Curves.easeOut,
-                      ).transform(t),
-                      child: Transform.scale(
-                        alignment: Alignment.topCenter,
-                        scale: .83 + .17 * t,
-                        child: child,
-                      ),
-                    ),
-                  ),
-                ),
-              if (signal != null && hud.value > 0 && !editor)
-                Positioned(
-                  top: 10,
-                  width: 336,
-                  height: 48,
-                  child: GestureDetector(
-                    onTap: hideHud,
-                    child: Opacity(
-                      opacity: hudT,
-                      child: Transform.scale(
-                        scale: .94 + .06 * hudT,
-                        child: AnimatedSwitcher(
-                          duration: reduced
-                              ? Duration.zero
-                              : const Duration(milliseconds: 150),
-                          child: EventBanner(
-                            key: ValueKey(signal!.kind),
-                            event: signal!,
-                            prefs: prefs.events,
-                            accent: accent,
+                )
+              : null,
+          builder: (context, child) {
+            final t = sheetT;
+            return Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                if (t < 1)
+                  IgnorePointer(
+                    ignoring: editor,
+                    child: ExcludeSemantics(
+                      excluding: editor,
+                      child: Opacity(
+                        opacity: 1 - Curves.easeOut.transform(t),
+                        child: SizedBox(
+                          width: panelWidth,
+                          height: 254 + pinnedHeight,
+                          child: LayoutBuilder(
+                            builder: (_, constraints) =>
+                                regular(constraints.maxWidth),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          );
-        },
+                if (child != null)
+                  IgnorePointer(
+                    ignoring: t < .92,
+                    child: ExcludeSemantics(
+                      excluding: t < .92,
+                      child: Opacity(
+                        opacity: const Interval(
+                          .18,
+                          1,
+                          curve: Curves.easeOut,
+                        ).transform(t),
+                        child: Transform.scale(
+                          alignment: Alignment.topCenter,
+                          scale: .83 + .17 * t,
+                          child: child,
+                        ),
+                      ),
+                    ),
+                  ),
+                if (signal != null && hud.value > 0 && !editor)
+                  Positioned(
+                    top: 10,
+                    width: 336,
+                    height: 48,
+                    child: GestureDetector(
+                      onTap: hideHud,
+                      child: Opacity(
+                        opacity: hudT,
+                        child: Transform.scale(
+                          scale: .94 + .06 * hudT,
+                          child: AnimatedSwitcher(
+                            duration: reduced
+                                ? Duration.zero
+                                : const Duration(milliseconds: 150),
+                            child: EventBanner(
+                              english: english,
+                              key: ValueKey(signal!.kind),
+                              event: signal!,
+                              prefs: prefs.events,
+                              accent: accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
       ),
     ),
   );
@@ -1918,7 +2099,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         if (sleep.value > 0) wakeFromPointer();
         gaze.value = Offset(
           (e.localPosition.dx -
-                  (width / 2 - 40 - 114 * progress.value - extraWidth / 2)) /
+                  (width / 2 -
+                      40 -
+                      (114 + sideWidth / 2) * progress.value -
+                      extraWidth / 2)) /
               65,
           (e.localPosition.dy - 34) / 35,
         );
@@ -1979,7 +2163,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     if (large > 0)
                       Positioned(
                         top: y,
-                        width: 380,
+                        width: 380 + sideWidth,
                         height: 200 + shelfHeight + pinnedHeight,
                         child: IgnorePointer(
                           ignoring: t < 0.85,
@@ -1991,11 +2175,38 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                                   0.08 * Curves.easeOutBack.transform(large),
                               alignment: Alignment.topCenter,
                               child: RepaintBoundary(
-                                child: Column(
+                                child: Row(
                                   children: [
-                                    SizedBox(height: 200, child: details()),
-                                    if (shelfHeight > 0) activityShelf(),
-                                    if (prefs.pins.isNotEmpty) pinnedRow(),
+                                    SizedBox(
+                                      width: 380,
+                                      child: Column(
+                                        children: [
+                                          SizedBox(
+                                            height: 200,
+                                            child: details(),
+                                          ),
+                                          if (shelfHeight > 0) activityShelf(),
+                                          if (pinnedHeight > 0) pinnedRow(),
+                                        ],
+                                      ),
+                                    ),
+                                    if (sideWidth > 0)
+                                      Expanded(
+                                        child: ListenableBuilder(
+                                          listenable: Listenable.merge([
+                                            journal,
+                                            pocket,
+                                            clips,
+                                          ]),
+                                          builder: (_, _) => SidePins(
+                                            pins: prefs.pins,
+                                            tiles: prefs.tiles,
+                                            data: tileData(),
+                                            note: pinnedNote,
+                                            open: openPin,
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -2007,7 +2218,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                       Positioned(
                         key: const ValueKey('moving-face'),
                         left:
-                            width / 2 - 64 - 114 * t + 40 * d - extraWidth / 2,
+                            width / 2 -
+                            64 -
+                            (114 + sideWidth / 2) * t +
+                            40 * d -
+                            extraWidth / 2,
                         top: y + (4 + 3 * t) * (1 - d) - 10 * d,
                         width: 48,
                         height: 40,
@@ -2017,7 +2232,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                             scale: 1 - d * 0.78,
                             child: Semantics(
                               button: true,
-                              label: 'Поиграть с кругляшом',
+                              label: tr(
+                                'Поиграть с кругляшом',
+                                'Play with your companion',
+                              ),
                               child: child,
                             ),
                           ),

@@ -205,7 +205,7 @@ void main() {
       expect(find.text('Этап 13'), findsNothing);
       journal.clear();
       await tester.pumpAndSettle();
-      expect(find.text('Здесь появятся задачи Codex'), findsOneWidget);
+      expect(find.text('Здесь появятся задачи агентов'), findsOneWidget);
     },
   );
 }

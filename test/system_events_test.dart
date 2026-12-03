@@ -149,10 +149,10 @@ void main() {
       expect(watched.last, isTrue);
       for (final name in [
         'Буфер',
-        'Codex',
+        'ИИ-агент',
         'Хранилище',
         'Островок',
-        'Таблетка',
+        'Виджеты таблетки',
       ]) {
         await t.tap(find.byTooltip(name));
         await settle(t);
@@ -163,7 +163,8 @@ void main() {
       }
       await t.tap(find.byTooltip('К островку'));
       await settle(t);
-      expect(find.byType(LiveTile), findsNWidgets(3));
+      expect(find.byType(SidePins), findsOneWidget);
+      expect(shapes.last[1], 200.0);
       await t.tap(find.byIcon(Icons.settings_outlined));
       await settle(t);
       await send(t, Desktop.channel, 'outsideClick');
@@ -175,6 +176,71 @@ void main() {
       await finish(t);
     });
   }
+  testWidgets(
+    'switch language and agent, check updates UI and vertical layout',
+    (t) async {
+      await launch(t);
+      await send(t, Desktop.channel, 'openSettings');
+      await settle(t);
+      Future<void> press(Finder f) async {
+        await t.tap(f.first);
+        await settle(t);
+      }
+
+      await press(find.text('EN'));
+      expect(find.text('Settings'), findsOneWidget);
+      for (final name in [
+        'Updates',
+        'Clipboard',
+        'Storage',
+        'Island',
+        'AI agent',
+      ]) {
+        await press(find.byTooltip(name));
+      }
+      await press(find.text('Claude'));
+      expect(find.text('Copy JSON'), findsOneWidget);
+      await press(find.byTooltip('Pill widgets'));
+      await press(find.text('Below'));
+      await press(find.text('Clock'));
+      await press(find.byTooltip('Back to island'));
+      expect(find.text('Claude'), findsOneWidget);
+      expect(find.byType(SidePins), findsNothing);
+      expect(shapes.last.first, 380);
+      expect(shapes.last[1], 358);
+      await press(find.text('Claude'));
+      events.add(
+        const CodexEvent(
+          'claude:123',
+          CodexPhase.started,
+          '',
+          null,
+          false,
+          'Example',
+        ),
+      );
+      events.add(
+        const CodexEvent(
+          'claude:123',
+          CodexPhase.progress,
+          '',
+          null,
+          false,
+          'Example',
+          'Needs your input',
+          'attention',
+          true,
+        ),
+      );
+      await settle(t);
+      await settle(t);
+      expect(find.text('Needs input'), findsOneWidget);
+      await press(find.byIcon(Icons.settings_outlined));
+      await press(find.text('RU'));
+      expect(find.text('Настройки'), findsOneWidget);
+      await finish(t);
+    },
+  );
   testWidgets('open a finished reply from the medium panel', (t) async {
     await launch(t);
     const id = '11223344-1111-2222-3333-444455556666';

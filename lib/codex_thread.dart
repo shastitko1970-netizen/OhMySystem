@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:ffi' as ffi;
 import 'dart:io';
 
@@ -57,12 +59,13 @@ void _launch(Uri uri) {
       >('ShellExecuteW');
   final units = [...uri.toString().codeUnits, 0];
   final memory = allocate(units.length * 2);
-  if (memory == ffi.nullptr) throw StateError('Недостаточно памяти');
+  if (memory == ffi.nullptr)
+    throw StateError(tr('Недостаточно памяти', 'Out of memory'));
   try {
     final address = memory.cast<ffi.Uint16>();
     address.asTypedList(units.length).setAll(0, units);
     if (launch(0, ffi.nullptr, address, ffi.nullptr, ffi.nullptr, 1) <= 32) {
-      throw StateError('Не удалось открыть ссылку');
+      throw StateError(tr('Не удалось открыть ссылку', 'Could not open link'));
     }
   } finally {
     free(memory);
@@ -115,8 +118,11 @@ class _CodexThreadButtonState extends State<CodexThreadButton> {
     if (uri == null) return const SizedBox.shrink();
     return Tooltip(
       message: failed == uri
-          ? 'Не удалось открыть чат. Скопировать ссылку'
-          : 'Открыть чат в Codex',
+          ? tr(
+              'Не удалось открыть чат. Скопировать ссылку',
+              'Could not open chat. Copy link',
+            )
+          : tr('Открыть чат в Codex', 'Open chat in Codex'),
       child: InkWell(
         onTap: () => tap(uri),
         borderRadius: BorderRadius.circular(8),

@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -72,7 +74,7 @@ class _BoardState extends State<WidgetBoard> {
       if (mounted && revision == id)
         setState(() => note = latest?.heading ?? '');
     } catch (_) {
-      if (mounted) setState(() => note = 'Открыть заметки');
+      if (mounted) setState(() => note = tr('Открыть заметки', 'Open notes'));
     }
   }
 
@@ -148,29 +150,34 @@ class _BoardState extends State<WidgetBoard> {
     );
   }
 
+  String name(TileKind k) =>
+      k == TileKind.codex ? widget.data.agentName : tileLabels[k]!.$1;
   Widget bar(bool roomy) {
     final detail = selection != null || gallery;
     return Row(
       children: [
-        if (detail) tool('Назад', Icons.arrow_back_rounded, leave),
+        if (detail) tool(tr('Назад', 'Back'), Icons.arrow_back_rounded, leave),
         Expanded(
           child: text(
             selection != null
-                ? tileLabels[selection]!.$1
+                ? name(selection!)
                 : gallery
-                ? 'Все виджеты'
+                ? tr('Все виджеты', 'All widgets')
                 : editing
                 ? (roomy
-                      ? 'Перетащите плитку или нажмите для настройки'
-                      : 'Порядок и стиль')
-                : 'Мой остров',
+                      ? tr(
+                          'Перетащите плитку или нажмите для настройки',
+                          'Drag to reorder or click to customize',
+                        )
+                      : tr('Порядок и стиль', 'Layout and style'))
+                : tr('Мой остров', 'My island'),
             size: roomy ? 15 : 13,
           ),
         ),
         if (!detail) ...[
           if (editing) ...[
             tool(
-              'Отменить изменение',
+              tr('Отменить изменение', 'Undo change'),
               Icons.undo_rounded,
               undo == null
                   ? null
@@ -181,17 +188,17 @@ class _BoardState extends State<WidgetBoard> {
                     },
             ),
             tool(
-              'Вернуть исходный набор',
+              tr('Вернуть исходный набор', 'Restore defaults'),
               Icons.restart_alt_rounded,
               () => change(defaultTiles),
             ),
           ],
-          tool('Добавить', Icons.add_rounded, () {
+          tool(tr('Добавить', 'Add'), Icons.add_rounded, () {
             setState(() => gallery = true);
           }, label: roomy),
           const SizedBox(width: 5),
           tool(
-            editing ? 'Готово' : 'Настроить',
+            editing ? tr('Готово', 'Done') : tr('Настроить', 'Customize'),
             editing ? Icons.check_rounded : Icons.tune_rounded,
             () => setState(() => editing = !editing),
             active: true,
@@ -201,10 +208,13 @@ class _BoardState extends State<WidgetBoard> {
           if (widget.pin != null)
             tool(
               widget.pins.contains(selection)
-                  ? 'Открепить'
+                  ? tr('Открепить', 'Unpin')
                   : widget.pins.length >= 3
-                  ? 'Уже закреплено три виджета'
-                  : 'В таблетку',
+                  ? tr(
+                      'Уже закреплено три виджета',
+                      'Three widgets already pinned',
+                    )
+                  : tr('В таблетку', 'Pin to pill'),
               widget.pins.contains(selection)
                   ? Icons.push_pin_rounded
                   : Icons.push_pin_outlined,
@@ -215,12 +225,18 @@ class _BoardState extends State<WidgetBoard> {
               label: roomy && widget.pins.length < 3,
             ),
           tool(
-            'Убрать',
+            tr('Убрать', 'Remove'),
             Icons.remove_circle_outline_rounded,
             () => remove(selection!),
             label: true,
           ),
-          tool('Готово', Icons.check_rounded, leave, label: true, active: true),
+          tool(
+            tr('Готово', 'Done'),
+            Icons.check_rounded,
+            leave,
+            label: true,
+            active: true,
+          ),
         ],
       ],
     );
@@ -229,6 +245,7 @@ class _BoardState extends State<WidgetBoard> {
   Widget card(TileSpec t, bool edit) {
     final tile = LiveTile(
       spec: t,
+      active: widget.active,
       data: widget.data,
       note: note,
       onTap: () {
@@ -258,7 +275,7 @@ class _BoardState extends State<WidgetBoard> {
                 children: [
                   Icon(title.$2, color: t.tint),
                   const SizedBox(width: 8),
-                  text(title.$1),
+                  text(name(t.kind)),
                 ],
               ),
             ),
@@ -321,7 +338,7 @@ class _BoardState extends State<WidgetBoard> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         tool(
-                          'Сдвинуть назад',
+                          tr('Сдвинуть назад', 'Move back'),
                           Icons.chevron_left_rounded,
                           tiles.first == t
                               ? null
@@ -334,12 +351,12 @@ class _BoardState extends State<WidgetBoard> {
                                 ),
                         ),
                         tool(
-                          'Настроить ' + title.$1,
+                          tr('Настроить ', 'Customize ') + name(t.kind),
                           Icons.drag_indicator_rounded,
                           () => setState(() => selection = t.kind),
                         ),
                         tool(
-                          'Сдвинуть вперёд',
+                          tr('Сдвинуть вперёд', 'Move forward'),
                           Icons.chevron_right_rounded,
                           tiles.last == t
                               ? null
@@ -367,7 +384,7 @@ class _BoardState extends State<WidgetBoard> {
     if (tiles.isEmpty)
       return Center(
         child: tool(
-          'Выбрать виджеты',
+          tr('Выбрать виджеты', 'Choose widgets'),
           Icons.add_rounded,
           () => setState(() => gallery = true),
           active: true,
@@ -451,10 +468,12 @@ class _BoardState extends State<WidgetBoard> {
                         ],
                       ),
                       const Spacer(),
-                      text(entry.$1, size: 16),
+                      text(name(k), size: 16),
                       const SizedBox(height: 5),
                       text(
-                        added ? 'Настроить' : 'Добавить',
+                        added
+                            ? tr('Настроить', 'Customize')
+                            : tr('Добавить', 'Add'),
                         size: 12,
                         color: c.muted,
                       ),
@@ -479,7 +498,12 @@ class _BoardState extends State<WidgetBoard> {
         patch(t.copyWith(photo: path, fill: TileFill.photo));
     } catch (_) {
       if (mounted)
-        setState(() => error = 'Выберите локальную картинку до 24 МБ');
+        setState(
+          () => error = tr(
+            'Выберите локальную картинку до 24 МБ',
+            'Choose a local image up to 24 MB',
+          ),
+        );
     }
   }
 
@@ -582,16 +606,17 @@ class _BoardState extends State<WidgetBoard> {
     final settings = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        heading('Размер'),
+        heading(tr('Размер', 'Size')),
         Wrap(
           children: [
             for (final s in TileSize.values)
               tool(
-                ['1 × 1', '2 × 1', '2 × 2'][s.index],
+                ['1 × 1', '2 × 1', '2 × 2', '1 × 2'][s.index],
                 [
                   Icons.crop_square_rounded,
                   Icons.crop_16_9_rounded,
                   Icons.grid_view_rounded,
+                  Icons.crop_portrait_rounded,
                 ][s.index],
                 () => patch(t.copyWith(size: s)),
                 active: t.size == s,
@@ -599,33 +624,61 @@ class _BoardState extends State<WidgetBoard> {
               ),
           ],
         ),
-        heading('Фон'),
+        heading(tr('Фон', 'Background')),
         Wrap(
           children: [
             for (final f in TileFill.values)
-              tool(
-                ['Цвет', 'Сияние', 'Пейзаж', 'Фото'][f.index],
-                [
-                  Icons.circle_outlined,
-                  Icons.gradient_rounded,
-                  Icons.landscape_outlined,
-                  Icons.image_outlined,
-                ][f.index],
-                () =>
-                    f == TileFill.photo ? pick(t) : patch(t.copyWith(fill: f)),
-                active: t.fill == f,
-                label: true,
-              ),
+              if (f != TileFill.artwork || t.kind == TileKind.music)
+                tool(
+                  [
+                    tr('Цвет', 'Solid'),
+                    tr('Сияние', 'Glow'),
+                    tr('Пейзаж', 'Landscape'),
+                    tr('Фото', 'Photo'),
+                    tr('Обложка', 'Album art'),
+                  ][f.index],
+                  [
+                    Icons.circle_outlined,
+                    Icons.gradient_rounded,
+                    Icons.landscape_outlined,
+                    Icons.image_outlined,
+                    Icons.album_outlined,
+                  ][f.index],
+                  () => f == TileFill.photo
+                      ? pick(t)
+                      : patch(t.copyWith(fill: f)),
+                  active: t.fill == f,
+                  label: true,
+                ),
           ],
         ),
+        if (t.kind == TileKind.music) ...[
+          const SizedBox(height: 6),
+          tool(
+            tr('Подзаголовок из плеера', 'Show media subtitle'),
+            t.showSubtitle
+                ? Icons.check_box_rounded
+                : Icons.check_box_outline_blank_rounded,
+            () => patch(t.copyWith(showSubtitle: !t.showSubtitle)),
+            active: t.showSubtitle,
+            label: true,
+          ),
+          Text(
+            tr(
+              'Если плеер передаёт подзаголовок, он появится под исполнителем.',
+              'When the player provides a subtitle, it appears below the artist.',
+            ),
+            style: TextStyle(color: c.muted, fontSize: 11),
+          ),
+        ],
         if (error.isNotEmpty) text(error, size: 11, color: c.accent),
-        heading('Цвет фона'),
+        heading(tr('Цвет фона', 'Background color')),
         palette(t, false),
-        heading('Акцент'),
+        heading(tr('Акцент', 'Accent')),
         palette(t, true),
         if (t.photo.isNotEmpty)
           tool(
-            'Убрать фото',
+            tr('Убрать фото', 'Remove photo'),
             Icons.close_rounded,
             () => patch(t.copyWith(photo: '', fill: TileFill.glow)),
             label: true,

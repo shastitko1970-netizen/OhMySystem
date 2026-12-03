@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'codex_events.dart';
@@ -8,6 +10,7 @@ class ActivityCard extends StatefulWidget {
   const ActivityCard({
     super.key,
     required this.active,
+    this.agentName = 'Codex',
     this.colors = const IslandColors(),
     required this.details,
     required this.history,
@@ -18,6 +21,7 @@ class ActivityCard extends StatefulWidget {
   });
 
   final Map<String, DateTime> active;
+  final String agentName;
   final Map<String, CodexEvent> details;
   final Map<String, List<CodexEvent>> history;
   final DateTime now;
@@ -106,12 +110,14 @@ class _ActivityCardState extends State<ActivityCard> {
         mainAxisSize: MainAxisSize.min,
         children: [
           _arrow(
-            'Предыдущий шаг',
+            tr('Предыдущий шаг', 'Previous step'),
             Icons.arrow_back_rounded,
             index > 0 ? () => _showStep(id, index - 1) : null,
           ),
           Semantics(
-            label: live ? 'Последний шаг' : 'К последнему шагу',
+            label: live
+                ? tr('Последний шаг', 'Last step')
+                : tr('К последнему шагу', 'Jump to latest'),
             button: !live,
             child: InkWell(
               onTap: live ? null : () => _showStep(id, count - 1),
@@ -134,7 +140,7 @@ class _ActivityCardState extends State<ActivityCard> {
             ),
           ),
           _arrow(
-            'Следующий шаг',
+            tr('Следующий шаг', 'Next step'),
             Icons.arrow_forward_rounded,
             live ? null : () => _showStep(id, index + 1),
           ),
@@ -154,7 +160,12 @@ class _ActivityCardState extends State<ActivityCard> {
       primary: false,
       padding: const EdgeInsets.only(right: 8),
       child: Text(
-        progress.isEmpty ? 'Жду обновления от Codex…' : progress,
+        progress.isEmpty
+            ? tr(
+                'Жду обновления от ${widget.agentName}…',
+                'Waiting for ${widget.agentName}…',
+              )
+            : progress,
         style: TextStyle(
           fontSize: 13,
           height: 1.25,
@@ -206,17 +217,23 @@ class _ActivityCardState extends State<ActivityCard> {
 
   String _age(DateTime at) {
     final seconds = _seconds(at);
-    if (seconds < 5) return 'только что';
-    if (seconds < 60) return '$seconds с назад';
-    if (seconds < 3600) return '${seconds ~/ 60} мин назад';
-    return '${seconds ~/ 3600} ч назад';
+    if (seconds < 5) return tr('только что', 'just now');
+    if (seconds < 60) return tr('$seconds с назад', '$seconds s ago');
+    if (seconds < 3600)
+      return tr('${seconds ~/ 60} мин назад', '${seconds ~/ 60} min ago');
+    return tr('${seconds ~/ 3600} ч назад', '${seconds ~/ 3600} h ago');
   }
 
   @override
   Widget build(BuildContext context) {
     final ids = widget.active.keys.toList(growable: false);
     if (ids.isEmpty) return const SizedBox.shrink();
-    final id = widget.active.containsKey(selected) ? selected! : ids.first;
+    final id = widget.active.containsKey(selected)
+        ? selected!
+        : ids
+                  .where((id) => widget.details[id]?.action == 'attention')
+                  .firstOrNull ??
+              ids.first;
     final index = ids.indexOf(id);
     final steps = widget.history[id] ?? const <CodexEvent>[];
     final step = _position(id, steps);
@@ -246,7 +263,12 @@ class _ActivityCardState extends State<ActivityCard> {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Codex работает',
+                      event?.action == 'attention'
+                          ? tr('Нужен ответ', 'Needs input')
+                          : tr(
+                              '${widget.agentName} работает',
+                              '${widget.agentName} is working',
+                            ),
                       style: TextStyle(
                         color: widget.colors.text,
                         fontSize: 15,
@@ -260,7 +282,7 @@ class _ActivityCardState extends State<ActivityCard> {
                 if (ids.length > 1) ...[
                   const SizedBox(width: 6),
                   Semantics(
-                    label: 'Следующая задача',
+                    label: tr('Следующая задача', 'Next task'),
                     button: true,
                     child: Material(
                       color: accent.withValues(alpha: 0.12),
@@ -319,7 +341,11 @@ class _ActivityCardState extends State<ActivityCard> {
               children: [
                 Expanded(
                   child: Text(
-                    project.isEmpty ? 'Codex Desktop' : project,
+                    project.isEmpty
+                        ? (widget.agentName == 'Codex'
+                              ? 'Codex Desktop'
+                              : widget.agentName)
+                        : project,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -349,16 +375,23 @@ class _ActivityCardState extends State<ActivityCard> {
                 Expanded(
                   child: Text(
                     ids.length > 1 && steps.length <= 1
-                        ? 'Активных запросов: ${ids.length}'
+                        ? tr(
+                            'Активных запросов: ${ids.length}',
+                            'Active requests: ${ids.length}',
+                          )
                         : (step == steps.length - 1 &&
+                                      !const {
+                                        'attention',
+                                        'step',
+                                      }.contains(widget.details[id]?.action) &&
                                       widget.details[id]?.action != progress
                                   ? widget.details[id]?.action
                                   : null) ??
                               (steps.length > 1
                                   ? (step == steps.length - 1
-                                        ? 'Сейчас'
-                                        : 'История')
-                                  : 'Задача в работе'),
+                                        ? tr('Сейчас', 'Now')
+                                        : tr('История', 'History'))
+                                  : tr('Задача в работе', 'Task in progress')),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: muted, fontSize: 12),

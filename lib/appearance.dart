@@ -1,13 +1,15 @@
+import 'l10n.dart';
+
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import 'preferences.dart';
 
-const _themes = {
-  'mint': (name: 'Мята', colors: IslandColors()),
+Map<String, ({String name, IslandColors colors})> get _themes => {
+  'mint': (name: tr('Мята', 'Mint'), colors: IslandColors()),
   'sky': (
-    name: 'Океан',
+    name: tr('Океан', 'Ocean'),
     colors: IslandColors(
       background: Color(0xff091625),
       panel: Color(0xff142c43),
@@ -17,7 +19,7 @@ const _themes = {
     ),
   ),
   'lilac': (
-    name: 'Сирень',
+    name: tr('Сирень', 'Lilac'),
     colors: IslandColors(
       background: Color(0xff171324),
       panel: Color(0xff2a223e),
@@ -27,7 +29,7 @@ const _themes = {
     ),
   ),
   'rose': (
-    name: 'Роза',
+    name: tr('Роза', 'Rose'),
     colors: IslandColors(
       background: Color(0xff20111b),
       panel: Color(0xff3a2031),
@@ -37,7 +39,7 @@ const _themes = {
     ),
   ),
   'peach': (
-    name: 'Закат',
+    name: tr('Закат', 'Sunset'),
     colors: IslandColors(
       background: Color(0xff24160f),
       panel: Color(0xff3a281e),
@@ -47,7 +49,7 @@ const _themes = {
     ),
   ),
   'paper': (
-    name: 'Бумага',
+    name: tr('Бумага', 'Paper'),
     colors: IslandColors(
       background: Color(0xfff7f5ef),
       panel: Color(0xffe7e5df),
@@ -59,14 +61,15 @@ const _themes = {
 };
 
 enum _Role {
-  background('Фон'),
-  panel('Карточка'),
-  accent('Акцент'),
-  text('Текст'),
-  muted('Вторичный');
+  background('Фон', 'Background'),
+  panel('Карточка', 'Card'),
+  accent('Акцент', 'Accent'),
+  text('Текст', 'Text'),
+  muted('Вторичный', 'Secondary');
 
-  const _Role(this.label);
-  final String label;
+  const _Role(this.ru, this.en);
+  final String ru, en;
+  String get label => tr(ru, en);
 
   Color read(IslandColors c) => switch (this) {
     background => c.background,
@@ -273,7 +276,10 @@ class _AppearanceState extends State<Appearance> {
                       children: [
                         Flexible(
                           child: _label(
-                            'Codex работает',
+                            tr(
+                              '${widget.preferences.agent.label} работает',
+                              '${widget.preferences.agent.label} is working',
+                            ),
                             color: c.text,
                             bold: true,
                             size: 14,
@@ -282,7 +288,7 @@ class _AppearanceState extends State<Appearance> {
                         const SizedBox(height: 3),
                         Flexible(
                           child: _label(
-                            'Проверяю изменения',
+                            tr('Проверяю изменения', 'Reviewing changes'),
                             color: c.muted,
                             size: 12,
                           ),
@@ -463,7 +469,9 @@ class _AppearanceState extends State<Appearance> {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: _label(
-                      invalid ? 'Нужно 6 цифр HEX' : 'HEX',
+                      invalid
+                          ? tr('Нужно 6 цифр HEX', 'Enter 6 HEX digits')
+                          : 'HEX',
                       color: invalid ? const Color(0xffffb38f) : _hint,
                       size: 12,
                     ),
@@ -548,7 +556,7 @@ class _AppearanceState extends State<Appearance> {
         const SizedBox(width: 6),
         Flexible(
           child: _label(
-            '${low ? 'Низкий контраст' : 'Минимальный контраст'} · ${worst.role.label}  ${worst.ratio.toStringAsFixed(1)}:1',
+            '${low ? 'Низкий контраст' : tr('Минимальный контраст', 'Minimum contrast')} · ${worst.role.label}  ${worst.ratio.toStringAsFixed(1)}:1',
             size: 12,
             color: color,
           ),
@@ -559,7 +567,7 @@ class _AppearanceState extends State<Appearance> {
             onTap: () => _select(worst.role),
             child: Padding(
               padding: const EdgeInsets.all(4),
-              child: _label('Изменить', size: 12, color: _mint),
+              child: _label(tr('Изменить', 'Edit'), size: 12, color: _mint),
             ),
           ),
         ],
@@ -586,16 +594,24 @@ class _AppearanceState extends State<Appearance> {
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: _label('Оформление', size: 18, bold: true),
+                      child: _label(
+                        tr('Оформление', 'Appearance'),
+                        size: 18,
+                        bold: true,
+                      ),
                     ),
                   ),
                   TextButton(
                     onPressed: () =>
                         _apply(widget.preferences.copyWith(resetColors: true)),
-                    child: _label('Сбросить цвета', color: _hint, size: 12),
+                    child: _label(
+                      tr('Сбросить цвета', 'Reset colors'),
+                      color: _hint,
+                      size: 12,
+                    ),
                   ),
                   IconButton(
-                    tooltip: 'Закрыть оформление',
+                    tooltip: tr('Закрыть оформление', 'Close appearance'),
                     onPressed: widget.onClose,
                     padding: EdgeInsets.zero,
                     icon: const Icon(
@@ -621,7 +637,7 @@ class _AppearanceState extends State<Appearance> {
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: _label(
-                        'Свернуть в каплю через',
+                        tr('Свернуть в каплю через', 'Shrink to a drop after'),
                         size: 14,
                         bold: true,
                       ),
@@ -634,7 +650,7 @@ class _AppearanceState extends State<Appearance> {
                       size: 16,
                       color: _mint,
                     ),
-                    label: _label('Показать', color: _mint),
+                    label: _label(tr('Показать', 'Preview'), color: _mint),
                   ),
                 ],
               ),
@@ -643,11 +659,11 @@ class _AppearanceState extends State<Appearance> {
               height: 34,
               child: Row(
                 children: [
-                  for (final e in const {
-                    15: '15 с',
-                    60: '1 мин',
-                    180: '3 мин',
-                    0: 'Никогда',
+                  for (final e in {
+                    15: tr('15 с', '15 s'),
+                    60: tr('1 мин', '1 min'),
+                    180: tr('3 мин', '3 min'),
+                    0: tr('Никогда', 'Never'),
                   }.entries)
                     _choice(
                       chosen: widget.preferences.idleSeconds == e.key,

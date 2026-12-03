@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -132,7 +134,10 @@ class IslandStorage extends ChangeNotifier {
       _custom = Directory(raw['path']);
     } catch (_) {
       // Never fall back to an older notebook when the chosen folder is offline.
-      error = 'Не удалось прочитать настройки папки IslandBot.';
+      error = tr(
+        'Не удалось прочитать настройки папки IslandBot.',
+        'Could not read IslandBot folder settings.',
+      );
     }
   }
 

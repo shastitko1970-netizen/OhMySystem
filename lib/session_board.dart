@@ -1,3 +1,6 @@
+import 'agents.dart';
+import 'l10n.dart';
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -9,7 +12,7 @@ import 'codex_markdown.dart';
 import 'history_store.dart';
 import 'preferences.dart';
 
-enum _Filter { all, active, history, pinned }
+enum _Filter { all, active, attention, history, pinned }
 
 String _clip(String text, int limit) => text.length <= limit
     ? text
@@ -54,22 +57,37 @@ class _Task {
   final steps = <_Step>[];
 
   bool get active => ended == null && !detached;
-  String get title => project ?? 'IslandBot';
-  String get status => active
-      ? 'В работе'
+  Assistant get agent => Assistant.forTask(id);
+  String get title => agent == Assistant.codex
+      ? (project ?? 'IslandBot')
+      : project == null || project == agent.label
+      ? agent.label
+      : '${agent.label} · $project';
+  bool attention = false;
+  String get status => active && attention
+      ? tr("Нужен ответ", "Needs input")
+      : active
+      ? tr('В работе', 'Working')
       : expired || detached
-      ? 'Нет обновлений'
+      ? tr('Нет обновлений', 'No updates')
       : interrupted
-      ? 'Прервана'
-      : 'Завершена';
+      ? tr('Прервана', 'Interrupted')
+      : tr('Завершена', 'Completed');
   String get preview {
     if (answer.isNotEmpty)
       return _clip(answer, 160).replaceAll(RegExp(r'\s+'), ' ');
-    if (detached) return 'Нет новых событий после перезапуска';
-    if (expired) return '30 минут без обновлений';
-    if (interrupted) return 'Работа остановлена';
+    if (detached)
+      return tr(
+        'Нет новых событий после перезапуска',
+        'No new events since restart',
+      );
+    if (expired)
+      return tr('30 минут без обновлений', 'No updates for 30 minutes');
+    if (interrupted) return tr('Работа остановлена', 'Stopped');
     if (steps.isNotEmpty) return steps.last.text;
-    return active ? 'Ожидаю обновления' : 'Доступен только статус';
+    return active
+        ? tr('Ожидаю обновления', 'Waiting for updates')
+        : tr('Доступен только статус', 'Status only');
   }
 
   Map<String, Object?> snapshot() => {
@@ -162,6 +180,37 @@ class SessionJournal extends ChangeNotifier {
   int _number = 0;
   int get activeCount => _tasks.values.where((t) => t.active).length;
   int get length => _tasks.length;
+  String? requested;
+  int get waiting => _tasks.values.where((t) => t.active && t.attention).length;
+  ({int completed, int projects, int steps}) today(DateTime now) {
+    final done = _tasks.values
+        .where(
+          (t) =>
+              !t.interrupted &&
+              !t.expired &&
+              t.ended != null &&
+              DateUtils.isSameDay(t.ended!.toLocal(), now.toLocal()),
+        )
+        .toList();
+    final steps = _tasks.values
+        .expand((t) => t.steps)
+        .where((s) => DateUtils.isSameDay(s.at.toLocal(), now.toLocal()))
+        .length;
+    return (
+      completed: done.length,
+      projects: done.map((t) => t.project).whereType<String>().toSet().length,
+      steps: steps,
+    );
+  }
+
+  ({String title, String status, String id})? latestFor(Assistant agent) {
+    final matches = _tasks.values.where((t) => t.agent == agent).toList()
+      ..sort((a, b) => b.updated.compareTo(a.updated));
+    final item = matches.firstOrNull;
+    return item == null
+        ? null
+        : (title: item.title, status: item.status, id: item.id);
+  }
 
   _Task? get _latest {
     _Task? latest;
@@ -254,7 +303,10 @@ class SessionJournal extends ChangeNotifier {
       if (live.isNotEmpty) _changed();
     } catch (_) {
       if (!_disposed && revision == _revision) {
-        storageError = 'Не удалось прочитать историю. Сохранение выключено.';
+        storageError = tr(
+          'Не удалось прочитать историю. Сохранение выключено.',
+          'Could not read history. Saving disabled.',
+        );
       }
     } finally {
       _restoring = false;
@@ -280,7 +332,10 @@ class SessionJournal extends ChangeNotifier {
     try {
       await _store!.write(snapshot);
     } catch (_) {
-      error = 'Не удалось сохранить историю на этом компьютере.';
+      error = tr(
+        'Не удалось сохранить историю на этом компьютере.',
+        'Could not save history on this computer.',
+      );
     }
     if (!_disposed && version == _revision && storageError != error) {
       storageError = error;
@@ -302,8 +357,10 @@ class SessionJournal extends ChangeNotifier {
       await store.clear();
     } catch (_) {
       if (!_disposed && version == _revision) {
-        storageError =
-            'Не удалось удалить историю с диска. Повторите удаление.';
+        storageError = tr(
+          'Не удалось удалить историю с диска. Повторите удаление.',
+          'Could not delete history from disk. Retry.',
+        );
         notifyListeners();
       }
     }
@@ -343,6 +400,7 @@ class SessionJournal extends ChangeNotifier {
       case CodexPhase.progress:
         // The status feed may deliver the last activity after the Stop hook.
         if (task.active || (event.at != null && !at.isAfter(task.ended!))) {
+          task.attention = event.action == 'attention';
           task.progress(event, at);
           if (at.isAfter(task.updated)) task.updated = at;
         }
@@ -382,6 +440,13 @@ class SessionJournal extends ChangeNotifier {
   }
 
   /// The main activity clock calls this after 30 minutes without updates.
+  void detachActive() {
+    for (final t in _tasks.values) {
+      if (t.active) t.detached = true;
+    }
+    _changed();
+  }
+
   void expire(String id) {
     final task = _tasks[id];
     if (task == null || !task.active) return;
@@ -444,6 +509,13 @@ class _SessionBoardState extends State<SessionBoard> {
   final _search = TextEditingController();
   _Filter filter = _Filter.all;
   String? selected;
+  @override
+  void initState() {
+    super.initState();
+    selected = journal.requested;
+    journal.requested = null;
+  }
+
   bool? showAnswer;
   bool confirm = false, confirmStorage = false;
   Uri? failedLink;
@@ -492,9 +564,9 @@ class _SessionBoardState extends State<SessionBoard> {
     String message;
     try {
       await Clipboard.setData(ClipboardData(text: link ?? task.answer));
-      message = 'Скопировано';
+      message = tr('Скопировано', 'Copied');
     } on Exception {
-      message = 'Не удалось скопировать';
+      message = tr('Не удалось скопировать', 'Could not copy');
     }
     if (!mounted || selected != task.id) return;
     setState(() => copyStatus = message);
@@ -542,10 +614,10 @@ class _SessionBoardState extends State<SessionBoard> {
     return icon(
       t.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
       full
-          ? 'Можно закрепить до 16 задач'
+          ? tr('Можно закрепить до 16 задач', 'Pin up to 16 tasks')
           : t.pinned
-          ? 'Открепить задачу'
-          : 'Закрепить задачу',
+          ? tr('Открепить задачу', 'Unpin task')
+          : tr('Закрепить задачу', 'Pin task'),
       full ? null : () => journal._pin(t),
       color: t.pinned ? c.accent : c.muted,
     );
@@ -586,17 +658,21 @@ class _SessionBoardState extends State<SessionBoard> {
       final included = switch (filter) {
         _Filter.all => true,
         _Filter.active => t.active,
+        _Filter.attention => t.active && t.attention,
         _Filter.history => !t.active,
         _Filter.pinned => t.pinned,
       };
       return included &&
           (q.isEmpty ||
+              match(t.agent.label) ||
               match(t.title) ||
               match('#' + t.number.toString()) ||
               match(t.answer) ||
               t.steps.any((s) => match(s.text)));
     }).toList();
     return tasks..sort((a, b) {
+      if ((a.active && a.attention) != (b.active && b.attention))
+        return a.active && a.attention ? -1 : 1;
       if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
       if (a.active != b.active) return a.active ? -1 : 1;
       final byDate = b.updated.compareTo(a.updated);
@@ -654,7 +730,7 @@ class _SessionBoardState extends State<SessionBoard> {
               if (codexThreadUri(t.threadId) != null)
                 icon(
                   Icons.open_in_new_rounded,
-                  'Открыть чат в Codex',
+                  tr('Открыть чат в Codex', 'Open chat in Codex'),
                   () => _open(t),
                 ),
               pin(t),
@@ -674,7 +750,11 @@ class _SessionBoardState extends State<SessionBoard> {
           Expanded(child: label(error, color: c.muted, size: 12)),
           TextButton(
             onPressed: () => setState(() => confirmStorage = true),
-            child: label('Удалить с диска', color: c.accent, size: 12),
+            child: label(
+              tr('Удалить с диска', 'Delete from disk'),
+              color: c.accent,
+              size: 12,
+            ),
           ),
         ],
       );
@@ -685,14 +765,20 @@ class _SessionBoardState extends State<SessionBoard> {
           Expanded(
             child: Text(
               saving
-                  ? 'Удалить с диска все задачи, включая закреплённые? В памяти они останутся.'
-                  : 'Сохранять проекты, шаги, ответы и ссылки на чаты с шифрованием Windows?',
+                  ? tr(
+                      'Удалить с диска все задачи, включая закреплённые? В памяти они останутся.',
+                      'Delete all tasks including pins from disk? They will stay in memory.',
+                    )
+                  : tr(
+                      'Сохранять проекты, шаги, ответы и ссылки на чаты с шифрованием Windows?',
+                      'Encrypt projects, steps, replies and chat links with Windows?',
+                    ),
               style: TextStyle(color: c.text, fontSize: 12),
             ),
           ),
           TextButton(
             onPressed: () => setState(() => confirmStorage = false),
-            child: label('Нет', color: c.muted),
+            child: label(tr('Нет', 'No'), color: c.muted),
           ),
           TextButton(
             onPressed: () {
@@ -700,7 +786,9 @@ class _SessionBoardState extends State<SessionBoard> {
               unawaited(journal.setPersistence(!saving));
             },
             child: label(
-              saving ? 'Удалить с диска' : 'Сохранять',
+              saving
+                  ? tr('Удалить с диска', 'Delete from disk')
+                  : tr('Сохранять', 'Save'),
               color: c.accent,
               bold: true,
             ),
@@ -713,6 +801,7 @@ class _SessionBoardState extends State<SessionBoard> {
 
   Widget _list() {
     final tasks = _results();
+    final totals = journal.today(DateTime.now());
     final hasPast = journal._tasks.values.any((t) => !t.active && !t.pinned);
     return Column(
       children: [
@@ -725,7 +814,10 @@ class _SessionBoardState extends State<SessionBoard> {
                 style: TextStyle(fontSize: 14, color: c.text),
                 cursorColor: c.accent,
                 decoration: InputDecoration(
-                  hintText: 'Поиск по проектам и ответам',
+                  hintText: tr(
+                    'Поиск по проектам и ответам',
+                    'Search projects and replies',
+                  ),
                   hintStyle: TextStyle(fontSize: 13, color: c.muted),
                   isDense: true,
                   filled: true,
@@ -749,7 +841,7 @@ class _SessionBoardState extends State<SessionBoard> {
                       ? null
                       : icon(
                           Icons.close_rounded,
-                          'Очистить поиск',
+                          tr('Очистить поиск', 'Clear search'),
                           () => setState(_search.clear),
                         ),
                 ),
@@ -772,14 +864,16 @@ class _SessionBoardState extends State<SessionBoard> {
                   color: journal.persistent ? c.accent : c.muted,
                 ),
                 label: label(
-                  journal.persistent ? 'На диске' : 'В памяти',
+                  journal.persistent
+                      ? tr('На диске', 'On disk')
+                      : tr('В памяти', 'In memory'),
                   color: journal.persistent ? c.accent : c.muted,
                   size: 12,
                 ),
               ),
             icon(
               Icons.delete_sweep_outlined,
-              'Очистить историю',
+              tr('Очистить историю', 'Clear history'),
               hasPast
                   ? () => setState(() {
                       confirm = !confirm;
@@ -795,18 +889,28 @@ class _SessionBoardState extends State<SessionBoard> {
           Row(
             children: [
               Expanded(
-                child: label('Удалить завершённые без закрепления?', size: 12),
+                child: label(
+                  tr(
+                    'Удалить завершённые без закрепления?',
+                    'Delete completed unpinned tasks?',
+                  ),
+                  size: 12,
+                ),
               ),
               TextButton(
                 onPressed: () => setState(() => confirm = false),
-                child: label('Нет', color: c.muted),
+                child: label(tr('Нет', 'No'), color: c.muted),
               ),
               TextButton(
                 onPressed: () {
                   setState(() => confirm = false);
                   journal._clearPast();
                 },
-                child: label('Удалить', color: c.accent, bold: true),
+                child: label(
+                  tr('Удалить', 'Delete'),
+                  color: c.accent,
+                  bold: true,
+                ),
               ),
             ],
           )
@@ -814,18 +918,42 @@ class _SessionBoardState extends State<SessionBoard> {
           Row(
             children: [
               for (final f in _Filter.values)
-                pill(
-                  switch (f) {
-                    _Filter.all => 'Все · ' + journal.length.toString(),
-                    _Filter.active =>
-                      'В работе · ' + journal.activeCount.toString(),
-                    _Filter.history => 'История',
-                    _Filter.pinned => 'Закреплено',
-                  },
-                  filter == f,
-                  () => setState(() => filter = f),
-                ),
+                if (f != _Filter.attention ||
+                    journal.waiting > 0 ||
+                    filter == f)
+                  pill(
+                    switch (f) {
+                      _Filter.all =>
+                        tr('Все · ', 'All · ') + journal.length.toString(),
+                      _Filter.active =>
+                        tr('В работе · ', 'Working · ') +
+                            journal.activeCount.toString(),
+                      _Filter.attention =>
+                        tr('Нужен ответ', 'Needs input') +
+                            ' · ' +
+                            journal.waiting.toString(),
+                      _Filter.history => tr('История', 'History'),
+                      _Filter.pinned => tr('Закреплено', 'Pinned'),
+                    },
+                    filter == f,
+                    () => setState(() => filter = f),
+                  ),
             ],
+          ),
+        if (journal.length > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: label(
+                tr(
+                  'Сегодня в журнале · завершено ${totals.completed}   ·   проектов ${totals.projects}   ·   шагов ${totals.steps}',
+                  'Today in history · ${totals.completed} completed   ·   ${totals.projects} projects   ·   ${totals.steps} steps',
+                ),
+                color: c.muted,
+                size: 12,
+              ),
+            ),
           ),
         const SizedBox(height: 8),
         Expanded(
@@ -838,8 +966,11 @@ class _SessionBoardState extends State<SessionBoard> {
                       const SizedBox(height: 10),
                       label(
                         journal.length == 0
-                            ? 'Здесь появятся задачи Codex'
-                            : 'Нет подходящих задач',
+                            ? tr(
+                                'Здесь появятся задачи агентов',
+                                'Agent tasks will appear here',
+                              )
+                            : tr('Нет подходящих задач', 'No matching tasks'),
                         bold: true,
                         size: 15,
                       ),
@@ -847,11 +978,23 @@ class _SessionBoardState extends State<SessionBoard> {
                       Text(
                         journal.length == 0
                             ? journal.persistent
-                                  ? 'До 64 задач в зашифрованной истории на этом компьютере.'
-                                  : 'История хранится только до закрытия IslandBot.'
+                                  ? tr(
+                                      'До 64 задач в зашифрованной истории на этом компьютере.',
+                                      'Up to 64 tasks in encrypted history on this computer.',
+                                    )
+                                  : tr(
+                                      'История хранится только до закрытия IslandBot.',
+                                      'History stays until you exit IslandBot.',
+                                    )
                             : filter == _Filter.pinned && _search.text.isEmpty
-                            ? 'Закрепите задачу кнопкой справа от неё.'
-                            : 'Измените запрос или выберите другой фильтр.',
+                            ? tr(
+                                'Закрепите задачу кнопкой справа от неё.',
+                                'Pin a task using the button on its right.',
+                              )
+                            : tr(
+                                'Измените запрос или выберите другой фильтр.',
+                                'Try another query or filter.',
+                              ),
                         style: TextStyle(color: c.muted, fontSize: 13),
                         textAlign: TextAlign.center,
                       ),
@@ -913,7 +1056,7 @@ class _SessionBoardState extends State<SessionBoard> {
           children: [
             icon(
               Icons.arrow_back_rounded,
-              'К списку задач',
+              tr('К списку задач', 'Back to tasks'),
               () => _select(null),
               color: c.accent,
             ),
@@ -935,7 +1078,7 @@ class _SessionBoardState extends State<SessionBoard> {
             if (codexThreadUri(t.threadId) != null)
               icon(
                 Icons.open_in_new_rounded,
-                'Открыть чат в Codex',
+                tr('Открыть чат в Codex', 'Open chat in Codex'),
                 () => _open(t),
                 color: c.accent,
               ),
@@ -943,7 +1086,7 @@ class _SessionBoardState extends State<SessionBoard> {
             if (t.answer.isNotEmpty)
               icon(
                 Icons.copy_rounded,
-                'Скопировать ответ',
+                tr('Скопировать ответ', 'Copy reply'),
                 () => _copy(t),
                 color: c.accent,
               ),
@@ -953,9 +1096,13 @@ class _SessionBoardState extends State<SessionBoard> {
         Row(
           children: [
             if (t.answer.isNotEmpty)
-              pill('Ответ', answer, () => setState(() => showAnswer = true)),
+              pill(
+                tr('Ответ', 'Reply'),
+                answer,
+                () => setState(() => showAnswer = true),
+              ),
             pill(
-              'Ход работы · ' + t.steps.length.toString(),
+              tr('Ход работы · ', 'Progress · ') + t.steps.length.toString(),
               !answer,
               () => setState(() => showAnswer = false),
             ),
@@ -966,11 +1113,17 @@ class _SessionBoardState extends State<SessionBoard> {
           Row(
             children: [
               Expanded(
-                child: label('Не удалось открыть Codex', color: c.muted),
+                child: label(
+                  tr('Не удалось открыть Codex', 'Could not open Codex'),
+                  color: c.muted,
+                ),
               ),
               TextButton(
                 onPressed: () => _copy(t, failedLink.toString()),
-                child: label('Скопировать ссылку', color: c.accent),
+                child: label(
+                  tr('Скопировать ссылку', 'Copy link'),
+                  color: c.accent,
+                ),
               ),
             ],
           ),
@@ -997,10 +1150,13 @@ class _SessionBoardState extends State<SessionBoard> {
                     padding: EdgeInsets.zero,
                     children: [
                       if (t.started != null)
-                        _line(t.started!, 'Начало работы', true),
+                        _line(t.started!, tr('Начало работы', 'Started'), true),
                       if (t.trimmed)
                         label(
-                          'Показаны последние 96 шагов',
+                          tr(
+                            'Показаны последние 96 шагов',
+                            'Showing the last 96 steps',
+                          ),
                           color: c.muted,
                           size: 12,
                         ),
@@ -1009,19 +1165,28 @@ class _SessionBoardState extends State<SessionBoard> {
                       if (t.detached)
                         _line(
                           t.updated,
-                          'Нет новых событий после перезапуска',
+                          tr(
+                            'Нет новых событий после перезапуска',
+                            'No new events since restart',
+                          ),
                           false,
                         ),
                       if (t.ended != null)
                         _line(
                           t.ended!,
                           t.expired
-                              ? '30 минут без обновлений'
+                              ? tr(
+                                  '30 минут без обновлений',
+                                  'No updates for 30 minutes',
+                                )
                               : t.interrupted
-                              ? 'Задача прервана'
+                              ? tr('Задача прервана', 'Task interrupted')
                               : t.answer.isEmpty
-                              ? 'Завершена. Текст ответа недоступен.'
-                              : 'Ответ готов',
+                              ? tr(
+                                  'Завершена. Текст ответа недоступен.',
+                                  'Completed. Reply unavailable.',
+                                )
+                              : tr('Ответ готов', 'Reply ready'),
                           true,
                         ),
                     ],

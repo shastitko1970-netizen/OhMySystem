@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -47,7 +49,10 @@ class SpotifyClient {
   static const dashboardUrl = 'https://developer.spotify.com/dashboard';
   static const _define = String.fromEnvironment('SPOTIFY_CLIENT_ID');
   static final _validId = RegExp(r'^[a-zA-Z0-9]{32}$');
-  static const _signIn = SpotifyException('Войдите в Spotify ещё раз.', 401);
+  static SpotifyException get _signIn => SpotifyException(
+    tr('Войдите в Spotify ещё раз.', 'Sign in to Spotify again.'),
+    401,
+  );
   final http.Client _transport;
   final SpotifyStorage _storage;
   final Future<void> Function(Uri) _launchUri;
@@ -78,7 +83,12 @@ class SpotifyClient {
       } on FormatException {
         // An invalid local override can be replaced from the settings UI.
       } on FileSystemException {
-        throw const SpotifyException('Не удалось прочитать настройки Spotify.');
+        throw SpotifyException(
+          tr(
+            'Не удалось прочитать настройки Spotify.',
+            'Could not read Spotify settings.',
+          ),
+        );
       }
     }
     return _validId.hasMatch(_define) ? _define : '';
@@ -88,10 +98,17 @@ class SpotifyClient {
   Future<void> configure(String clientId) async {
     final value = clientId.trim();
     if (!_validId.hasMatch(value))
-      throw const SpotifyException('Проверьте Client ID из Spotify Dashboard.');
+      throw SpotifyException(
+        tr(
+          'Проверьте Client ID из Spotify Dashboard.',
+          'Check the Client ID from Spotify Dashboard.',
+        ),
+      );
     final file = _settings;
     if (file == null)
-      throw const SpotifyException('Недоступна папка настроек.');
+      throw SpotifyException(
+        tr('Недоступна папка настроек.', 'Settings folder unavailable.'),
+      );
     final old = await _clientId();
     if (old == value) return;
     if (old.isNotEmpty) await logout();
@@ -99,7 +116,9 @@ class SpotifyClient {
       await file.parent.create(recursive: true);
       await file.writeAsString(jsonEncode({'clientId': value}), flush: true);
     } on FileSystemException {
-      throw const SpotifyException('Не удалось сохранить Client ID.');
+      throw SpotifyException(
+        tr('Не удалось сохранить Client ID.', 'Could not save Client ID.'),
+      );
     }
   }
 
@@ -114,7 +133,9 @@ class SpotifyClient {
     try {
       return await action();
     } on Exception {
-      throw const SpotifyException('Хранилище Windows недоступно.');
+      throw SpotifyException(
+        tr('Хранилище Windows недоступно.', 'Windows storage unavailable.'),
+      );
     }
   }
 
@@ -135,13 +156,18 @@ class SpotifyClient {
   }
 
   Future<void> login() async {
-    if (_loggingIn) throw const SpotifyException('Завершите вход в браузере.');
+    if (_loggingIn)
+      throw SpotifyException(
+        tr('Завершите вход в браузере.', 'Complete sign-in in the browser.'),
+      );
     _loggingIn = true;
     try {
       final epoch = _generation;
       final id = await _clientId();
       if (id.isEmpty)
-        throw const SpotifyException('Сначала укажите Client ID.');
+        throw SpotifyException(
+          tr('Сначала укажите Client ID.', 'Enter a Client ID first.'),
+        );
       final verifier = _nonce();
       final code = await _authorize(id, verifier, _launchUri);
       await _exchange(id, epoch, {
@@ -173,7 +199,10 @@ class SpotifyClient {
         throw _signIn;
       }
       throw SpotifyException(
-        'Spotify отклонил вход. Проверьте Client ID и Redirect URI.',
+        tr(
+          'Spotify отклонил вход. Проверьте Client ID и Redirect URI.',
+          'Spotify rejected sign-in. Check Client ID and Redirect URI.',
+        ),
         response.statusCode,
       );
     }
@@ -224,11 +253,20 @@ class SpotifyClient {
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 15));
     } on TimeoutException {
-      throw const SpotifyException('Spotify не ответил вовремя.');
+      throw SpotifyException(
+        tr('Spotify не ответил вовремя.', 'Spotify timed out.'),
+      );
     } on http.ClientException {
-      throw const SpotifyException('Нет соединения со Spotify.');
+      throw SpotifyException(
+        tr('Нет соединения со Spotify.', 'No connection to Spotify.'),
+      );
     } on IOException {
-      throw const SpotifyException('Проверьте подключение к интернету.');
+      throw SpotifyException(
+        tr(
+          'Проверьте подключение к интернету.',
+          'Check your internet connection.',
+        ),
+      );
     }
   }
 
@@ -237,7 +275,9 @@ class SpotifyClient {
     try {
       return jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException {
-      throw const SpotifyException('Некорректный ответ Spotify.');
+      throw SpotifyException(
+        tr('Некорректный ответ Spotify.', 'Invalid Spotify response.'),
+      );
     }
   }
 
@@ -250,7 +290,13 @@ class SpotifyClient {
     final epoch = _generation;
     for (var attempt = 0; attempt < 2; attempt++) {
       if (DateTime.now().isBefore(_retryAt))
-        throw const SpotifyException('Лимит Spotify. Повторите позже.', 429);
+        throw SpotifyException(
+          tr(
+            'Лимит Spotify. Повторите позже.',
+            'Spotify rate limit. Try later.',
+          ),
+          429,
+        );
       final token = await _bearer();
       if (epoch != _generation) throw _signIn;
       final request = http.Request(
@@ -274,27 +320,45 @@ class SpotifyClient {
             int.tryParse(response.headers['retry-after'] ?? '') ?? 30;
         _retryAt = DateTime.now().add(Duration(seconds: seconds));
         throw SpotifyException(
-          'Лимит Spotify. Повторите через $seconds с.',
+          tr(
+            'Лимит Spotify. Повторите через $seconds с.',
+            'Spotify rate limit. Retry in $seconds s.',
+          ),
           status,
         );
       }
       if (status == 403 && path.startsWith('playlists/')) {
-        throw const SpotifyException(
-          'Доступны треки только своих и совместных плейлистов.',
+        throw SpotifyException(
+          tr(
+            'Доступны треки только своих и совместных плейлистов.',
+            'Only owned and collaborative playlist tracks are available.',
+          ),
           403,
         );
       }
       if (status == 403)
-        throw const SpotifyException(
-          'Нет доступа. Проверьте Premium и разрешения приложения.',
+        throw SpotifyException(
+          tr(
+            'Нет доступа. Проверьте Premium и разрешения приложения.',
+            'Access denied. Check Premium and app permissions.',
+          ),
           403,
         );
       if (status == 404 && path.startsWith('me/player'))
-        throw const SpotifyException(
-          'Выберите устройство или откройте Spotify кнопкой ↗ вверху.',
+        throw SpotifyException(
+          tr(
+            'Выберите устройство или откройте Spotify кнопкой ↗ вверху.',
+            'Select a device or open Spotify using ↗ above.',
+          ),
           404,
         );
-      throw SpotifyException('Spotify не выполнил запрос ($status).', status);
+      throw SpotifyException(
+        tr(
+          'Spotify не выполнил запрос ($status).',
+          'Spotify request failed ($status).',
+        ),
+        status,
+      );
     }
     throw _signIn;
   }
@@ -303,7 +367,9 @@ class SpotifyClient {
     final value = await _api(path, query: query);
     if (value is _Json) return value;
     if (value == null && path == 'me/player') return {};
-    throw const SpotifyException('Нет данных от Spotify.');
+    throw SpotifyException(
+      tr('Нет данных от Spotify.', 'No data from Spotify.'),
+    );
   }
 
   List<_Json> _list(dynamic value) =>
@@ -343,7 +409,9 @@ class SpotifyClient {
   void _validateUri(String uri) {
     if (!RegExp(r'^spotify:(track|album|playlist|episode|artist):[A-Za-z0-9]+$')
         .hasMatch(uri)) {
-      throw const SpotifyException('Некорректная ссылка Spotify.');
+      throw SpotifyException(
+        tr('Некорректная ссылка Spotify.', 'Invalid Spotify link.'),
+      );
     }
   }
 
@@ -375,7 +443,9 @@ class SpotifyClient {
       _command('/shuffle', query: {'state': on.toString()});
   Future<void> repeat(String mode) async {
     if (!{'off', 'context', 'track'}.contains(mode))
-      throw const SpotifyException('Неизвестный режим повтора.');
+      throw SpotifyException(
+        tr('Неизвестный режим повтора.', 'Unknown repeat mode.'),
+      );
     await _command('/repeat', query: {'state': mode});
   }
 

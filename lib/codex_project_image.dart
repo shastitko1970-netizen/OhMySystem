@@ -1,3 +1,5 @@
+import 'l10n.dart';
+
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -148,7 +150,10 @@ class _CodexProjectImageState extends State<CodexProjectImage> {
                 fit: BoxFit.contain,
                 errorBuilder: (_, _, _) => Center(
                   child: Text(
-                    'Не удалось открыть изображение',
+                    tr(
+                      'Не удалось открыть изображение',
+                      'Could not open image',
+                    ),
                     style: TextStyle(color: c.text),
                   ),
                 ),
@@ -159,7 +164,7 @@ class _CodexProjectImageState extends State<CodexProjectImage> {
               top: 4,
               child: IconButton.filled(
                 icon: const Icon(Icons.close_rounded),
-                tooltip: 'Закрыть изображение',
+                tooltip: tr('Закрыть изображение', 'Close image'),
                 onPressed: () => Navigator.of(context).pop(),
               ),
             ),
@@ -176,12 +181,12 @@ class _CodexProjectImageState extends State<CodexProjectImage> {
       final bytes = snapshot.connectionState == ConnectionState.done
           ? snapshot.data
           : null;
-      final alt = widget.alt.isEmpty ? 'Изображение' : widget.alt;
+      final alt = widget.alt.isEmpty ? tr('Изображение', 'Image') : widget.alt;
       Widget fallback() =>
           Text(alt, style: TextStyle(color: widget.colors.muted, fontSize: 12));
       if (bytes == null) return fallback();
       return Tooltip(
-        message: 'Увеличить изображение',
+        message: tr('Увеличить изображение', 'Zoom image'),
         child: InkWell(
           onTap: () => _show(bytes),
           child: ClipRRect(

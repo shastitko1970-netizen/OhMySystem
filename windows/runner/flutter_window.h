@@ -53,6 +53,7 @@ class FlutterWindow : public Win32Window {
   bool watching_outside_ = false;
   bool button_down_ = false;
   bool own_dialog_ = false;
+  bool english_ = false;
   void CheckOutsideClick();
   void ShowMenu();
 

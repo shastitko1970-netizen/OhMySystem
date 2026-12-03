@@ -8,7 +8,8 @@ String _nonce() {
 }
 
 Future<void> _launch(Uri uri) async {
-  if (!Platform.isWindows) throw const SpotifyException('Нужна Windows.');
+  if (!Platform.isWindows)
+    throw SpotifyException(tr('Нужна Windows.', 'Windows required.'));
   final system = Platform.environment['SystemRoot'] ?? r'C:\Windows';
   try {
     final result = await Process.run('$system\\System32\\rundll32.exe', [
@@ -21,8 +22,11 @@ Future<void> _launch(Uri uri) async {
   } on TimeoutException {
     // Do not launch a second browser or Spotify window.
   }
-  throw const SpotifyException(
-    'Не удалось открыть приложение. Проверьте настройки Windows.',
+  throw SpotifyException(
+    tr(
+      'Не удалось открыть приложение. Проверьте настройки Windows.',
+      'Could not open the app. Check Windows settings.',
+    ),
   );
 }
 
@@ -44,8 +48,11 @@ Future<String> _authorize(
       shared: false,
     );
   } on SocketException {
-    throw const SpotifyException(
-      'Порт 43821 занят. Закройте второй вход в Spotify.',
+    throw SpotifyException(
+      tr(
+        'Порт 43821 занят. Закройте второй вход в Spotify.',
+        'Port 43821 in use. Close the other Spotify sign-in.',
+      ),
     );
   }
   final result = Completer<String>();
@@ -69,9 +76,14 @@ Future<String> _authorize(
               (codes?.length == 1 && codes!.single.isNotEmpty));
       if (!valid) {
         response.statusCode = HttpStatus.badRequest;
-        response.write('Неверный запрос.');
+        response.write(tr('Неверный запрос.', 'Invalid request.'));
       } else {
-        response.write('Вернитесь в IslandBot. Это окно можно закрыть.');
+        response.write(
+          tr(
+            'Вернитесь в IslandBot. Это окно можно закрыть.',
+            'Return to IslandBot. You can close this window.',
+          ),
+        );
       }
       try {
         await response.close();
@@ -103,11 +115,15 @@ Future<String> _authorize(
     );
     final code = await result.future.timeout(
       const Duration(minutes: 3),
-      onTimeout: () => throw const SpotifyException(
-        'Время входа истекло. Попробуйте снова.',
+      onTimeout: () => throw SpotifyException(
+        tr(
+          'Время входа истекло. Попробуйте снова.',
+          'Sign-in timed out. Try again.',
+        ),
       ),
     );
-    if (code.isEmpty) throw const SpotifyException('Вход отменён.');
+    if (code.isEmpty)
+      throw SpotifyException(tr('Вход отменён.', 'Sign-in canceled.'));
     return code;
   } finally {
     await server.close(force: true);

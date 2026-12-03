@@ -1,3 +1,12 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+import 'agents.dart';
+import 'system_controls.dart';
+import 'updates.dart';
+import 'l10n.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -22,6 +31,7 @@ class SettingsPanel extends StatefulWidget {
     required this.workspace,
     required this.spotify,
     required this.monitor,
+    required this.lastSignal,
     required this.toggleSource,
     required this.clips,
     required this.journal,
@@ -34,6 +44,7 @@ class SettingsPanel extends StatefulWidget {
   final VoidCallback close, look, spotify, toggleSource;
   final ValueChanged<int> workspace;
   final SystemMonitor monitor;
+  final ValueNotifier<DateTime?> lastSignal;
   final ClipboardHistory clips;
   final SessionJournal journal;
   final Pocket pocket;
@@ -57,13 +68,14 @@ class _SettingsState extends State<SettingsPanel> {
     question = text;
     confirm = action;
   });
-  static const sections = [
-    ('События', Icons.notifications_none_rounded),
-    ('Таблетка', Icons.widgets_outlined),
-    ('Буфер', Icons.content_paste_rounded),
-    ('Codex', Icons.terminal_rounded),
-    ('Хранилище', Icons.folder_outlined),
-    ('Островок', Icons.tune_rounded),
+  static List<(String, IconData)> get sections => [
+    (tr('События', 'Events'), Icons.notifications_none_rounded),
+    (tr('Виджеты таблетки', 'Pill widgets'), Icons.widgets_outlined),
+    (tr('Буфер', 'Clipboard'), Icons.content_paste_rounded),
+    (tr('ИИ-агент', 'AI agent'), Icons.terminal_rounded),
+    (tr('Хранилище', 'Storage'), Icons.folder_outlined),
+    (tr('Островок', 'Island'), Icons.tune_rounded),
+    (tr('Обновления', 'Updates'), Icons.system_update_alt_rounded),
   ];
   Widget txt(
     String value, {
@@ -203,23 +215,21 @@ class _SettingsState extends State<SettingsPanel> {
   List<Widget> signals() {
     final available = widget.monitor.available.value;
     return [
-      Center(
-        child: SizedBox(
-          height: 48,
-          width: 344,
-          child: EventBanner(
-            event: SystemSignal.sample(sample),
-            prefs: e,
-            accent: c.accent,
-          ),
-        ),
+      SystemControls(
+        kind: sample,
+        prefs: e,
+        accent: c.accent,
+        english: english,
       ),
       caption(
-        'Нажмите название для примера. Переключатель справа управляет уведомлениями.',
+        tr(
+          'Нажмите на название, чтобы открыть управление или пример. Справа включаются уведомления.',
+          'Select a source for controls or a preview. Switches control notifications.',
+        ),
       ),
       for (final k in SystemKind.values)
         toggle(
-          k.title,
+          k.label(english),
           !e.disabled.contains(k),
           () {
             final next = {...e.disabled};
@@ -231,17 +241,20 @@ class _SettingsState extends State<SettingsPanel> {
           tint: e.colored ? k.tint : c.accent,
           preview: () => setState(() => sample = k),
           sub: !e.disabled.contains(k) && available[k.name] == false
-              ? 'Источник недоступен на этом устройстве'
+              ? tr(
+                  'Источник недоступен на этом устройстве',
+                  'Unavailable on this device',
+                )
               : null,
         ),
-      caption('Показывать в течение'),
+      caption(tr('Показывать в течение', 'Show for')),
       variants(
         [2, 3, 5, 8],
         e.duration,
         (v) => events(e.copyWith(duration: v)),
-        (v) => v.toString() + ' сек',
+        (v) => v.toString() + tr(' сек', ' sec'),
       ),
-      caption('Предупредить о низком заряде'),
+      caption(tr('Предупредить о низком заряде', 'Low battery warning')),
       variants(
         [10, 15, 20, 30],
         e.batteryThreshold,
@@ -250,43 +263,61 @@ class _SettingsState extends State<SettingsPanel> {
       ),
       const SizedBox(height: 8),
       toggle(
-        'Показывать имена устройств',
+        tr('Показывать имена устройств', 'Show device names'),
         e.names,
         () => events(e.copyWith(names: !e.names)),
       ),
       toggle(
-        'Цвет по типу события',
+        tr('Цвет по типу события', 'Color by event type'),
         e.colored,
         () => events(e.copyWith(colored: !e.colored)),
       ),
-      toggle('Будить каплю', e.wake, () => events(e.copyWith(wake: !e.wake))),
+      toggle(
+        tr('Будить каплю', 'Wake the drop'),
+        e.wake,
+        () => events(e.copyWith(wake: !e.wake)),
+      ),
       caption(
-        'Яркость доступна для поддерживаемых встроенных дисплеев. Островок не отключает стандартные уведомления Windows.',
+        tr(
+          'Яркость доступна для поддерживаемых встроенных дисплеев. Островок не отключает стандартные уведомления Windows.',
+          'Brightness requires a supported built-in display. Windows notifications remain enabled.',
+        ),
       ),
     ];
   }
 
   List<Widget> pins() => [
+    variants(
+      [true, false],
+      widget.prefs.horizontal,
+      (v) => widget.change(widget.prefs.copyWith(horizontal: v)),
+      (v) => v ? tr('Справа', 'On the right') : tr('Снизу', 'Below'),
+    ),
     caption(
-      'Закрепите до трёх виджетов. При раскрытии они останутся под вкладками, а в свёрнутой таблетке появятся быстрые кнопки. Порядок задаётся последовательностью выбора.',
+      tr(
+        'Закрепите до трёх виджетов в нужном порядке. В свёрнутой таблетке появятся быстрые кнопки.',
+        'Pin up to three widgets in order. The collapsed pill shows shortcuts.',
+      ),
     ),
     for (final k in TileKind.values)
       Builder(
         builder: (_) {
           final index = widget.prefs.pins.indexOf(k);
           return toggle(
-            tileLabels[k]!.$1,
+            k == TileKind.codex ? widget.prefs.agent.label : tileLabels[k]!.$1,
             index >= 0,
             index < 0 && widget.prefs.pins.length >= 3
                 ? null
                 : () => widget.change(widget.prefs.pin(k)),
             icon: tileLabels[k]!.$2,
-            sub: index < 0 ? null : 'Позиция ' + (index + 1).toString(),
+            sub: index < 0
+                ? null
+                : tr('Позиция ', 'Position ') + (index + 1).toString(),
           );
         },
       ),
     link(
-      'Конструктор виджетов',
+      tr('Конструктор виджетов', 'Widget editor'),
       Icons.dashboard_customize_rounded,
       () => widget.workspace(4),
     ),
@@ -295,14 +326,17 @@ class _SettingsState extends State<SettingsPanel> {
     final h = widget.clips;
     return [
       toggle(
-        'История буфера',
+        tr('История буфера', 'Clipboard history'),
         h.enabled,
         h.busy
             ? null
             : () {
                 if (h.enabled) {
                   ask(
-                    'Отключить запись и удалить все копии IslandBot, включая закреплённые и сохранённые?',
+                    tr(
+                      'Отключить запись и удалить все копии IslandBot, включая закреплённые и сохранённые?',
+                      'Stop recording and delete all IslandBot copies, including saved and pinned items?',
+                    ),
                     () => h.setEnabled(false),
                   );
                 } else {
@@ -313,28 +347,37 @@ class _SettingsState extends State<SettingsPanel> {
       ),
       if (h.enabled) ...[
         toggle(
-          'Приостановить запись',
+          tr('Приостановить запись', 'Pause recording'),
           h.paused,
           h.busy ? null : () => h.setPaused(!h.paused),
         ),
         toggle(
-          'Сохранять на диске',
+          tr('Сохранять на диске', 'Save to disk'),
           h.persistent,
           h.busy
               ? null
               : () => ask(
                   h.persistent
-                      ? 'Удалить зашифрованную историю с диска? Копии останутся в памяти.'
-                      : 'Сохранить все текущие и будущие копии с шифрованием Windows для вашей учётной записи?',
+                      ? tr(
+                          'Удалить зашифрованную историю с диска? Копии останутся в памяти.',
+                          'Delete encrypted history from disk? Copies will stay in memory.',
+                        )
+                      : tr(
+                          'Сохранить все текущие и будущие копии с шифрованием Windows для вашей учётной записи?',
+                          'Encrypt existing and future copies for this Windows account?',
+                        ),
                   () => h.setPersistent(!h.persistent),
                 ),
-          sub: 'До 150 записей, включая 20 закреплений',
+          sub: tr(
+            'До 150 записей, включая 20 закреплений',
+            'Up to 150 entries, including 20 pins',
+          ),
         ),
       ],
       caption(
-        'Горячая клавиша · ' +
+        tr('Горячая клавиша · ', 'Shortcut · ') +
             (widget.shortcut.value.isEmpty
-                ? 'не назначена'
+                ? tr('не назначена', 'unassigned')
                 : widget.shortcut.value),
       ),
       variants(
@@ -350,62 +393,190 @@ class _SettingsState extends State<SettingsPanel> {
           final ok = await widget.choose(v);
           if (mounted)
             setState(
-              () => hint = ok ? '' : 'Сочетание занято. Оставлено предыдущее.',
+              () => hint = ok
+                  ? ''
+                  : tr(
+                      'Сочетание занято. Оставлено предыдущее.',
+                      'Shortcut in use. Previous shortcut kept.',
+                    ),
             );
         },
-        (v) => v == 'auto' ? 'Авто · Ctrl+Alt+V' : v,
+        (v) => v == 'auto' ? tr('Авто · Ctrl+Alt+V', 'Auto · Ctrl+Alt+V') : v,
       ),
       caption(
-        'Ctrl+Shift+V может перехватить вставку без форматирования. При копировании секретов поставьте запись на паузу.',
+        tr(
+          'Ctrl+Shift+V может перехватить вставку без форматирования. При копировании секретов поставьте запись на паузу.',
+          'Ctrl+Shift+V can override paste as plain text. Pause recording before copying secrets.',
+        ),
       ),
       link(
-        'Открыть историю',
+        tr('Открыть историю', 'Open history'),
         Icons.content_paste_rounded,
         () => widget.workspace(3),
       ),
     ];
   }
 
+  Assistant get agent => widget.prefs.agent;
+  Future<void> copyConfig() async {
+    try {
+      await Clipboard.setData(ClipboardData(text: agent.config()));
+      if (mounted)
+        setState(
+          () => hint = tr(
+            'JSON скопирован. Объедините с существующими настройками.',
+            'JSON copied. Merge with your existing settings.',
+          ),
+        );
+    } catch (_) {
+      if (mounted)
+        setState(() => hint = tr('Не удалось скопировать', 'Could not copy'));
+    }
+  }
+
+  Future<void> openAdapters() async {
+    try {
+      if (!await Directory(agent.directory).exists())
+        throw const FileSystemException();
+      await Process.start('explorer.exe', [
+        agent.directory,
+      ], mode: ProcessStartMode.detached);
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => hint = tr(
+            'Папка адаптеров недоступна',
+            'Adapter folder unavailable',
+          ),
+        );
+    }
+  }
+
   List<Widget> codex() => [
-    toggle(
-      'Все проекты Codex',
-      widget.prefs.desktopStatus,
-      () {
-        if (widget.prefs.desktopStatus) {
-          ask(
-            'Перейти на события хука и очистить журнал IslandBot, включая закрепления и данные на диске?',
-            widget.toggleSource,
-          );
-        } else {
-          widget.toggleSource();
-        }
-      },
-      icon: Icons.terminal_rounded,
-      sub: 'Отслеживать локальные сессии Codex Desktop',
+    variants(Assistant.values, agent, (v) {
+      setState(() => hint = '');
+      widget.change(widget.prefs.copyWith(agent: v));
+    }, (v) => v.label),
+    caption(
+      tr(
+        'Отслеживается выбранный агент. Прошлые задачи остаются в сессиях.',
+        'Monitor one agent at a time. Past tasks remain in Sessions.',
+      ),
     ),
+    row(
+      agent.label,
+      Icon(
+        Icons.circle,
+        size: 10,
+        color: widget.lastSignal.value == null ? c.muted : c.accent,
+      ),
+      sub: widget.lastSignal.value == null
+          ? tr('Жду первое событие', 'Waiting for first event')
+          : tr('Последний сигнал · ', 'Last signal · ') +
+                widget.lastSignal.value!.toLocal().toString().substring(11, 19),
+    ),
+    if (agent != Assistant.codex) ...[
+      caption(
+        tr(
+          'Экспериментально · не проверено с реальным клиентом. Только статусы и шаги. Разрешения подтверждаются в самом агенте.',
+          'Experimental · untested with the real client. Status and steps only. Review permissions in the agent.',
+        ),
+      ),
+      caption(
+        agent.plugin
+            ? tr(
+                'Скопируйте из папки адаптеров ${agent.source} в указанное место и перезапустите агент.',
+                'Copy ${agent.source} from the adapters folder to the location below and restart the agent.',
+              )
+            : tr(
+                'Объедините JSON с настройками агента и перезапустите его. Существующие хуки оставьте на месте.',
+                'Merge the JSON with the agent settings, keep existing hooks and restart the agent.',
+              ),
+      ),
+      SelectableText(
+        agent.target,
+        style: TextStyle(color: c.accent, fontSize: 13),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          if (!agent.plugin)
+            button(
+              tr('Копировать JSON', 'Copy JSON'),
+              copyConfig,
+              selected: true,
+            ),
+          button(tr('Папка адаптеров', 'Adapters folder'), openAdapters),
+        ],
+      ),
+    ],
+    if (agent == Assistant.codex)
+      toggle(
+        tr('Все проекты Codex', 'All Codex projects'),
+        widget.prefs.desktopStatus,
+        () {
+          if (widget.prefs.desktopStatus) {
+            ask(
+              tr(
+                'Перейти на события хука и очистить журнал IslandBot, включая закрепления и данные на диске?',
+                'Switch to hook events and clear IslandBot history including pins and disk data?',
+              ),
+              widget.toggleSource,
+            );
+          } else {
+            widget.toggleSource();
+          }
+        },
+        icon: Icons.terminal_rounded,
+        sub: tr(
+          'Отслеживать локальные сессии Codex Desktop',
+          'Monitor local Codex Desktop sessions',
+        ),
+      ),
     toggle(
-      'Показывать завершение',
+      tr('Показывать завершение', 'Show completion'),
       e.notifyDone,
       () => events(e.copyWith(notifyDone: !e.notifyDone)),
-      sub: 'Нажатие на уведомление открывает нужный чат',
+      sub: agent != Assistant.codex
+          ? tr('Нажмите, чтобы открыть сессии', 'Click to open Sessions')
+          : tr(
+              'Нажатие на уведомление открывает нужный чат',
+              'Click a notification to open the chat',
+            ),
     ),
     toggle(
-      'Сохранять сессии',
+      tr('Сохранять сессии', 'Save sessions'),
       widget.journal.persistent,
       () => ask(
         widget.journal.persistent
-            ? 'Удалить с диска журнал Codex с закреплениями? В памяти задачи останутся.'
-            : 'Сохранять проекты, шаги, ответы и ссылки на чаты с шифрованием Windows?',
+            ? tr(
+                'Удалить с диска журнал агентов с закреплениями? В памяти задачи останутся.',
+                'Remove encrypted history and pins from disk? Tasks stay in memory.',
+              )
+            : tr(
+                'Сохранять проекты, шаги, ответы и ссылки на чаты с шифрованием Windows?',
+                'Encrypt projects, steps, replies and chat links with Windows?',
+              ),
         () => widget.journal.setPersistence(!widget.journal.persistent),
       ),
-      sub: 'До 64 задач и 16 закреплений',
+      sub: tr('До 64 задач и 16 закреплений', 'Up to 64 tasks and 16 pins'),
     ),
     if (widget.journal.storageError != null)
       caption(widget.journal.storageError!),
-    link('Открыть сессии', Icons.history_rounded, () => widget.workspace(0)),
-    caption(
-      'Переход доступен у задач с идентификатором чата. Нажмите на ответ или на стрелку рядом с ним.',
+    link(
+      tr('Открыть сессии', 'Open sessions'),
+      Icons.history_rounded,
+      () => widget.workspace(0),
     ),
+    if (agent == Assistant.codex)
+      caption(
+        tr(
+          'Переход доступен у задач с идентификатором чата. Нажмите на ответ или на стрелку рядом с ним.',
+          'Click the reply or arrow to open a task with a known chat ID.',
+        ),
+      ),
   ];
   Future<void> folder() async {
     setState(() {
@@ -421,19 +592,33 @@ class _SettingsState extends State<SettingsPanel> {
       if (mounted)
         setState(
           () => hint = ok
-              ? 'Данные скопированы. Старая папка сохранена.'
-              : widget.pocket.message ?? 'Не удалось перенести данные',
+              ? tr(
+                  'Данные скопированы. Старая папка сохранена.',
+                  'Data copied. Previous folder kept.',
+                )
+              : widget.pocket.message ??
+                    tr('Не удалось перенести данные', 'Could not move data'),
         );
     } catch (_) {
       if (mounted)
-        setState(() => hint = 'Не удалось открыть или изменить папку.');
+        setState(
+          () => hint = tr(
+            'Не удалось открыть или изменить папку.',
+            'Could not open or change folder.',
+          ),
+        );
     } finally {
       if (mounted) setState(() => picking = false);
     }
   }
 
   List<Widget> storage() => [
-    caption('Папка для заметок и сохранённых файлов'),
+    caption(
+      tr(
+        'Папка для заметок и сохранённых файлов',
+        'Folder for notes and saved files',
+      ),
+    ),
     SelectableText(
       IslandStorage.instance.path,
       style: TextStyle(fontSize: 13, color: c.accent),
@@ -442,68 +627,95 @@ class _SettingsState extends State<SettingsPanel> {
     Align(
       alignment: Alignment.centerLeft,
       child: button(
-        picking ? 'Перенос…' : 'Выбрать папку',
+        picking
+            ? tr('Перенос…', 'Moving…')
+            : tr('Выбрать папку', 'Choose folder'),
         picking || widget.pocket.busy ? null : folder,
         selected: true,
       ),
     ),
     caption(
-      'В выбранном месте появится папка IslandBot с копиями данных. Старые файлы останутся на месте. Заметки и сохранённые файлы доступны в обычном виде.',
+      tr(
+        'В выбранном месте появится папка IslandBot с копиями данных. Старые файлы останутся на месте. Заметки и сохранённые файлы доступны в обычном виде.',
+        'IslandBot will copy your data into an IslandBot subfolder. Old files stay in place. Notes and saved files are unencrypted.',
+      ),
     ),
     link(
-      'Файлы',
+      tr('Файлы', 'Files'),
       Icons.folder_rounded,
       () => widget.workspace(1),
-      sub: 'Сохраните копию в кармане, чтобы оставить её после выхода',
+      sub: tr(
+        'Сохраните копию в кармане, чтобы оставить её после выхода',
+        'Save a copy in the pocket to keep it after quitting',
+      ),
     ),
     link(
-      'Заметки',
+      tr('Заметки', 'Notes'),
       Icons.edit_note_rounded,
       () => widget.workspace(2),
-      sub: 'Сохранённые заметки остаются после обновления',
+      sub: tr(
+        'Сохранённые заметки остаются после обновления',
+        'Saved notes survive updates',
+      ),
     ),
     caption(
-      r'Настройки и зашифрованные истории буфера и Codex хранятся отдельно в %LOCALAPPDATA%\IslandBot. Шифрование привязано к учётной записи Windows.',
+      tr(
+        r'Настройки и зашифрованные истории буфера и агентов хранятся отдельно в %LOCALAPPDATA%\IslandBot. Шифрование привязано к учётной записи Windows.',
+        r'Settings and encrypted histories are stored separately in %LOCALAPPDATA%\IslandBot. Encryption is tied to your Windows account.',
+      ),
     ),
   ];
   List<Widget> general() => [
     toggle(
-      'Свернуть по клику снаружи',
+      tr('Свернуть по клику снаружи', 'Collapse on outside click'),
       e.outside,
       () => events(e.copyWith(outside: !e.outside)),
       icon: Icons.touch_app_outlined,
     ),
     link(
-      'Оформление',
+      tr('Оформление', 'Appearance'),
       Icons.palette_outlined,
       widget.look,
-      sub: 'Цвета, контраст и предпросмотр капли',
+      sub: tr(
+        'Цвета, контраст и предпросмотр капли',
+        'Colors, contrast and drop preview',
+      ),
     ),
-    caption('Переход в каплю после бездействия'),
+    caption(tr('Переход в каплю после бездействия', 'Shrink to a drop after')),
     variants(
       [0, 15, 60, 180],
       widget.prefs.idleSeconds,
       (v) => widget.change(widget.prefs.copyWith(idleSeconds: v)),
-      (v) => v == 0 ? 'Никогда' : v.toString() + ' сек',
+      (v) =>
+          v == 0 ? tr('Никогда', 'Never') : v.toString() + tr(' сек', ' sec'),
     ),
     const SizedBox(height: 8),
     link(
       'Spotify',
       Icons.music_note_rounded,
       widget.spotify,
-      sub: 'Аккаунт, библиотека и устройства',
+      sub: tr(
+        'Аккаунт, библиотека и устройства',
+        'Account, library and devices',
+      ),
     ),
     link(
-      'Конструктор виджетов',
+      tr('Конструктор виджетов', 'Widget editor'),
       Icons.dashboard_rounded,
       () => widget.workspace(4),
     ),
-    caption('Ctrl+Alt+I · Рабочая панель      Esc · Назад'),
+    caption(
+      tr(
+        'Ctrl+Alt+I · Рабочая панель      Esc · Назад',
+        'Ctrl+Alt+I · Workspace      Esc · Back',
+      ),
+    ),
   ];
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([
       widget.monitor.available,
+      widget.lastSignal,
       widget.shortcut,
       widget.pocket,
       widget.clips,
@@ -519,7 +731,7 @@ class _SettingsState extends State<SettingsPanel> {
             Row(
               children: [
                 IconButton(
-                  tooltip: 'К островку',
+                  tooltip: tr('К островку', 'Back to island'),
                   onPressed: widget.close,
                   icon: Icon(
                     Icons.arrow_back_rounded,
@@ -527,9 +739,27 @@ class _SettingsState extends State<SettingsPanel> {
                     size: 20,
                   ),
                 ),
-                txt('Настройки', size: 18, bold: true),
-                const Spacer(),
-                txt('IslandBot  0.5.6', color: c.muted, size: 12),
+                Expanded(
+                  child: txt(
+                    tr('Настройки', 'Settings'),
+                    size: 18,
+                    bold: true,
+                    lines: 1,
+                  ),
+                ),
+                button(
+                  'RU',
+                  () => widget.change(widget.prefs.copyWith(english: false)),
+                  selected: !english,
+                ),
+                const SizedBox(width: 4),
+                button(
+                  'EN',
+                  () => widget.change(widget.prefs.copyWith(english: true)),
+                  selected: english,
+                ),
+                const SizedBox(width: 12),
+                txt('IslandBot  $islandVersion', color: c.muted, size: 12),
               ],
             ),
             const SizedBox(height: 10),
@@ -541,7 +771,7 @@ class _SettingsState extends State<SettingsPanel> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
-                        width: roomy ? 178 : 46,
+                        width: roomy ? 202 : 46,
                         child: Column(
                           children: [
                             for (final (i, s) in sections.indexed)
@@ -574,12 +804,14 @@ class _SettingsState extends State<SettingsPanel> {
                                             ),
                                             if (roomy) ...[
                                               const SizedBox(width: 10),
-                                              txt(
-                                                s.$1,
-                                                color: i == page
-                                                    ? c.accent
-                                                    : c.muted,
-                                                bold: true,
+                                              Expanded(
+                                                child: txt(
+                                                  s.$1,
+                                                  color: i == page
+                                                      ? c.accent
+                                                      : c.muted,
+                                                  bold: true,
+                                                ),
                                               ),
                                             ],
                                           ],
@@ -605,11 +837,11 @@ class _SettingsState extends State<SettingsPanel> {
                               Row(
                                 children: [
                                   button(
-                                    'Отмена',
+                                    tr('Отмена', 'Cancel'),
                                     () => setState(() => confirm = null),
                                   ),
                                   const SizedBox(width: 10),
-                                  button('Подтвердить', () {
+                                  button(tr('Подтвердить', 'Confirm'), () {
                                     final action = confirm;
                                     setState(() => confirm = null);
                                     action?.call();
@@ -627,7 +859,8 @@ class _SettingsState extends State<SettingsPanel> {
                                     2 => clipboard(),
                                     3 => codex(),
                                     4 => storage(),
-                                    _ => general(),
+                                    5 => general(),
+                                    _ => [UpdatesPanel(english: english)],
                                   },
                                 ),
                               ),

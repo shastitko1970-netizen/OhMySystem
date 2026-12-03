@@ -1,0 +1,6 @@
+name: islandbot
+description: Local task status for IslandBot on Windows
+events:
+  - agent:start
+  - agent:step
+  - agent:end

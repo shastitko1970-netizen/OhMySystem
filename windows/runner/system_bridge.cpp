@@ -7,6 +7,7 @@
 #include <mmdeviceapi.h>
 #include <propkeydef.h>
 #include <setupapi.h>
+#include <shellapi.h>
 #include <wbemidl.h>
 #include <winrt/Windows.Devices.Bluetooth.h>
 #include <winrt/Windows.Devices.Enumeration.h>
@@ -57,7 +58,13 @@ Sample Power() {
   return result;
 }
 
-Sample Sound(bool volume) {
+enum class Action { Read, Level, Mute };
+struct Command {
+  Action action = Action::Read;
+  int target = 0;
+};
+
+Sample Sound(bool volume, Command command = {}) {
   ComPtr<IMMDeviceEnumerator> enumerator;
   if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
                               IID_PPV_ARGS(&enumerator)))) return {};
@@ -70,6 +77,10 @@ Sample Sound(bool volume) {
     if (FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &device)) ||
         FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr,
                                 reinterpret_cast<void**>(endpoint.GetAddressOf()))) ||
+        (command.action == Action::Level &&
+         FAILED(endpoint->SetMasterVolumeLevelScalar(command.target / 100.0f, nullptr))) ||
+        (command.action == Action::Mute &&
+         FAILED(endpoint->SetMute(command.target != 0, nullptr))) ||
         FAILED(endpoint->GetMasterVolumeLevelScalar(&level)) ||
         FAILED(endpoint->GetMute(&mute)) || !std::isfinite(level)) return {};
     result.value = std::clamp<int>(std::lround(level * 100), 0, 100);
@@ -91,7 +102,7 @@ Sample Sound(bool volume) {
     if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &properties)) &&
         SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &name)) &&
         name.vt == VT_LPWSTR && name.pwszVal) result.devices[key] = name.pwszVal;
-    else result.devices[key] = L"Аудиоустройство";
+    else result.devices[key] = L"";
     PropVariantClear(&name);
   }
   return result;
@@ -99,7 +110,45 @@ Sample Sound(bool volume) {
 
 // Probe WMI only for an active internal display. Desktop displays without
 // this provider do not expose a reliable current brightness through Windows.
-Sample Backlight() {
+bool SetBacklight(IWbemServices* service, int target) {
+  // Target the active WMI display only, never adjust system power plans.
+  ComPtr<IEnumWbemClassObject> rows;
+  ComPtr<IWbemClassObject> row, provider, schema, args, output;
+  BSTR language = SysAllocString(L"WQL");
+  BSTR query = SysAllocString(L"SELECT * FROM WmiMonitorBrightnessMethods WHERE Active=TRUE");
+  HRESULT hr = service->ExecQuery(language, query,
+      WBEM_FLAG_RETURN_IMMEDIATELY | WBEM_FLAG_FORWARD_ONLY, nullptr, &rows);
+  SysFreeString(query);
+  SysFreeString(language);
+  ULONG count = 0;
+  if (FAILED(hr) || FAILED(rows->Next(450, 1, &row, &count)) || !count) return false;
+  BSTR name = SysAllocString(L"WmiMonitorBrightnessMethods");
+  hr = service->GetObject(name, 0, nullptr, &provider, nullptr);
+  SysFreeString(name);
+  if (FAILED(hr) || FAILED(provider->GetMethod(L"WmiSetBrightness", 0, &schema, nullptr)) ||
+      FAILED(schema->SpawnInstance(0, &args))) return false;
+  VARIANT timeout{}, level{}, path{}, result{};
+  timeout.vt = VT_I4;
+  timeout.lVal = 0;
+  level.vt = VT_UI1;
+  level.bVal = static_cast<BYTE>(target);
+  if (FAILED(args->Put(L"Timeout", 0, &timeout, 0)) ||
+      FAILED(args->Put(L"Brightness", 0, &level, 0)) ||
+      FAILED(row->Get(L"__PATH", 0, &path, nullptr, nullptr))) return false;
+  BSTR method = SysAllocString(L"WmiSetBrightness");
+  hr = path.vt == VT_BSTR
+       ? service->ExecMethod(path.bstrVal, method, 0, nullptr, args.Get(), &output, nullptr)
+       : E_FAIL;
+  VariantClear(&path);
+  SysFreeString(method);
+  if (FAILED(hr) || !output || FAILED(output->Get(L"ReturnValue", 0, &result, nullptr, nullptr)))
+    return false;
+  const bool ok = result.vt == VT_I4 && result.lVal == 0;
+  VariantClear(&result);
+  return ok;
+}
+
+Sample Backlight(Command command = {}) {
   ComPtr<IWbemLocator> locator;
   ComPtr<IWbemServices> service;
   ComPtr<IEnumWbemClassObject> rows;
@@ -113,6 +162,8 @@ Sample Backlight() {
   if (FAILED(hr) || FAILED(CoSetProxyBlanket(service.Get(), RPC_C_AUTHN_WINNT,
       RPC_C_AUTHZ_NONE, nullptr, RPC_C_AUTHN_LEVEL_CALL,
       RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE))) return {};
+  if (command.action == Action::Level && !SetBacklight(service.Get(), command.target))
+    return {};
   BSTR language = SysAllocString(L"WQL");
   BSTR query = SysAllocString(L"SELECT CurrentBrightness FROM WmiMonitorBrightness WHERE Active=TRUE");
   hr = service->ExecQuery(language, query,
@@ -189,10 +240,10 @@ Sample RadioDevices() {
   return result;
 }
 
-Sample Inspect(Kind kind) {
+Sample Inspect(Kind kind, Command command = {}) {
   switch (kind) {
-    case Volume: return Sound(true);
-    case Brightness: return Backlight();
+    case Volume: return Sound(true, command);
+    case Brightness: return Backlight(command);
     case Battery: return Power();
     case Audio: return Sound(false);
     case Usb: return UsbDevices();
@@ -239,10 +290,31 @@ std::vector<Map> Changes(Kind kind, const Reading& before, const Reading& now, i
   return events;
 }
 
+// Restrict externally launched tools to fixed Windows destinations.
+bool OpenTool(const std::string& name) {
+  std::wstring target;
+  if (name == "volume") target = L"ms-settings:sound";
+  else if (name == "brightness") target = L"ms-settings:display";
+  else if (name == "battery") target = L"ms-settings:powersleep";
+  else if (name == "system" || name == "calculator") {
+    wchar_t folder[MAX_PATH]{};
+    const auto length = GetSystemDirectoryW(folder, ARRAYSIZE(folder));
+    if (length == 0 || length >= ARRAYSIZE(folder)) return false;
+    target = std::wstring(folder) + (name == "system" ? L"\\Taskmgr.exe" : L"\\calc.exe");
+  } else return false;
+  return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", target.c_str(), nullptr,
+                                                 nullptr, SW_SHOWNORMAL)) > 32;
+}
+
+ULONGLONG Ticks(FILETIME time) {
+  return (static_cast<ULONGLONG>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+}
+
 struct Result {
   Kind kind;
   unsigned revision;
   Sample sample;
+  bool writing;
 };
 
 struct Mailbox {
@@ -253,15 +325,16 @@ struct Mailbox {
 
 // Only one outstanding operation per category. Slow WMI or Bluetooth calls
 // cannot accumulate, block the window, or hold back Core Audio changes.
-winrt::fire_and_forget Fetch(std::shared_ptr<Mailbox> box, Kind kind, unsigned revision) {
-  Result result{kind, revision, {}};
+winrt::fire_and_forget Fetch(std::shared_ptr<Mailbox> box, Kind kind, unsigned revision,
+                             Command command = {}) {
+  Result result{kind, revision, {}, command.action != Action::Read};
   try {
     co_await winrt::resume_background();
     struct Apartment {
       HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
       ~Apartment() { if (SUCCEEDED(hr)) RoUninitialize(); }
     } apartment;
-    if (SUCCEEDED(apartment.hr)) result.sample = Inspect(kind);
+    if (SUCCEEDED(apartment.hr)) result.sample = Inspect(kind, command);
   } catch (...) {
     // Unsupported hardware and temporary provider failures are normal.
   }
@@ -274,6 +347,8 @@ winrt::fire_and_forget Fetch(std::shared_ptr<Mailbox> box, Kind kind, unsigned r
 
 struct Slot {
   bool enabled = false;
+  bool alerts = false;
+  std::unique_ptr<flutter::MethodResult<Value>> write;
   bool pending = false;
   unsigned revision = 0;
   ULONGLONG next = 0;
@@ -288,6 +363,9 @@ struct SystemBridge::State {
   std::shared_ptr<Mailbox> box = std::make_shared<Mailbox>();
   std::array<Slot, Count> slots;
   int threshold = 20;
+  bool observing = false;
+  ULONGLONG previous_idle = 0, previous_total = 0;
+  std::optional<int> cpu;
   HPOWERNOTIFY brightness = nullptr;
 
   State(flutter::BinaryMessenger* messenger, HWND hwnd)
@@ -295,7 +373,36 @@ struct SystemBridge::State {
                              &flutter::StandardMethodCodec::GetInstance()) {
     box->owner = owner;
     channel.SetMethodCallHandler([this](const auto& call, auto reply) {
-      if (call.method_name() == "available") {
+      const auto& method = call.method_name();
+      if (method == "observe") {
+        if (const auto* enabled = std::get_if<bool>(call.arguments())) {
+          observing = *enabled;
+          if (!observing) {
+            previous_idle = previous_total = 0;
+            cpu.reset();
+          }
+          Apply();
+        }
+        reply->Success();
+      } else if (method == "stats") {
+        reply->Success(Value(Stats()));
+      } else if (method == "openTool") {
+        const auto* name = std::get_if<std::string>(call.arguments());
+        reply->Success(Value(name && OpenTool(*name)));
+      } else if (method == "setVolume" || method == "setMuted" || method == "setBrightness") {
+        const auto kind = method == "setBrightness" ? Brightness : Volume;
+        auto& slot = slots[kind];
+        const auto* level = std::get_if<int>(call.arguments());
+        const auto* mute = std::get_if<bool>(call.arguments());
+        if (slot.write || (method == "setMuted" ? !mute : !level || *level < 0 || *level > 100)) {
+          reply->Success(Value(false));
+          return;
+        }
+        slot.write = std::move(reply);
+        Command command = mute ? Command{Action::Mute, *mute ? 1 : 0}
+                               : Command{Action::Level, *level};
+        Fetch(box, kind, ++slot.revision, command);
+      } else if (method == "available") {
         reply->Success(Value(Status()));
       } else if (call.method_name() == "configure") {
         const auto* options = std::get_if<Map>(call.arguments());
@@ -316,6 +423,40 @@ struct SystemBridge::State {
     box->ready.clear();
   }
 
+  Map Stats() {
+    Map map;
+    // Kernel time includes idle time. The first interval is intentionally blank.
+    FILETIME idle{}, kernel{}, user{};
+    if (GetSystemTimes(&idle, &kernel, &user)) {
+      const auto total = Ticks(kernel) + Ticks(user);
+      const auto inactive = Ticks(idle);
+      if (previous_total && total > previous_total && inactive >= previous_idle) {
+        const auto delta = total - previous_total;
+        const auto busy = delta - std::min(delta, inactive - previous_idle);
+        cpu = static_cast<int>(std::lround(100.0 * busy / delta));
+      }
+      previous_total = total;
+      previous_idle = inactive;
+      if (cpu) map[Value("cpu")] = Value(*cpu);
+    }
+    MEMORYSTATUSEX memory{};
+    memory.dwLength = sizeof(memory);
+    if (GlobalMemoryStatusEx(&memory)) map[Value("ram")] = Value(static_cast<int>(memory.dwMemoryLoad));
+    for (const auto kind : {Volume, Brightness, Battery}) {
+      const auto& slot = slots[kind];
+      if (slot.supported) map[Value(std::string(kNames[kind]) + "Available")] = Value(*slot.supported);
+      if (!slot.previous) continue;
+      const auto& data = *slot.previous;
+      map[Value(kNames[kind])] = Value(data.value);
+      if (kind == Volume) map[Value("muted")] = Value(data.muted);
+      if (kind == Battery) {
+        map[Value("ac")] = Value(data.ac);
+        map[Value("charging")] = Value(data.charging);
+      }
+    }
+    return map;
+  }
+
   Map Status() const {
     Map map;
     for (size_t i = 0; i < slots.size(); ++i) {
@@ -330,10 +471,17 @@ struct SystemBridge::State {
       if (auto* level = std::get_if<int>(&it->second); level && *level >= 5 && *level <= 100)
         threshold = *level;
     }
-    bool any = false;
     for (size_t i = 0; i < slots.size(); ++i) {
       const auto it = options.find(Value(kNames[i]));
-      const bool on = it != options.end() && it->second == Value(true);
+      slots[i].alerts = it != options.end() && it->second == Value(true);
+    }
+    Apply();
+  }
+
+  void Apply() {
+    bool any = false;
+    for (size_t i = 0; i < slots.size(); ++i) {
+      const bool on = slots[i].alerts || (observing && i < Audio);
       any |= on;
       auto& slot = slots[i];
       if (slot.enabled == on) continue;
@@ -359,7 +507,7 @@ struct SystemBridge::State {
     const auto now = GetTickCount64();
     for (size_t i = 0; i < slots.size(); ++i) {
       auto& slot = slots[i];
-      if (!slot.enabled || slot.pending || now < slot.next) continue;
+      if (!slot.enabled || slot.pending || slot.write || now < slot.next) continue;
       slot.pending = true;
       slot.next = now + kPeriod[i];
       Fetch(box, static_cast<Kind>(i), slot.revision);
@@ -378,7 +526,7 @@ struct SystemBridge::State {
       slot.next = GetTickCount64() + (kind == Brightness ? 60000 : 5000);
       return;
     }
-    if (slot.previous) {
+    if (slot.alerts && slot.previous) {
       for (auto& event : Changes(kind, *slot.previous, *sample, threshold))
         channel.InvokeMethod("event", std::make_unique<Value>(std::move(event)));
     }
@@ -393,7 +541,14 @@ struct SystemBridge::State {
     }
     for (auto& result : batch) {
       auto& slot = slots[result.kind];
-      slot.pending = false;
+      if (result.writing) {
+        auto reply = std::move(slot.write);
+        if (reply) reply->Success(Value(result.sample.has_value()));
+        slot.next = 0;
+        if (!result.sample) continue;
+      } else {
+        slot.pending = false;
+      }
       if (result.revision == slot.revision) Receive(result.kind, std::move(result.sample));
     }
   }
