@@ -51,10 +51,17 @@ class PaletteWindow {
     MONITORINFO mi{sizeof(MONITORINFO)};
     GetMonitorInfo(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi);
     auto r = mi.rcWork;
-    SetWindowPos(window_,nullptr,r.left+8,r.top+8,0,0,SWP_NOACTIVATE|SWP_NOSIZE|SWP_NOZORDER);
+    if (MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST) !=
+        MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST)) {
+      SetWindowPos(window_,nullptr,r.left+8,r.top+8,0,0,SWP_NOACTIVATE|SWP_NOSIZE|SWP_NOZORDER);
+    }
     int dpi = static_cast<int>(GetDpiForWindow(window_));
     const int w = (std::min)(MulDiv(696,dpi,96),static_cast<int>(r.right-r.left)-24);
     const int h = (std::min)(MulDiv(456,dpi,96),static_cast<int>(r.bottom-r.top)-24);
+    RECT old{};
+    GetWindowRect(window_, &old);
+    if (child_ && old.left == (r.left+r.right-w)/2 && old.top == (r.top+r.bottom-h)/2 &&
+        old.right-old.left == w && old.bottom-old.top == h) return;
     SetWindowPos(window_,HWND_TOPMOST,(r.left+r.right-w)/2,(r.top+r.bottom-h)/2,
                  w,h,SWP_NOACTIVATE);
     const int corner=MulDiv(36,dpi,96);
@@ -121,8 +128,10 @@ class PaletteWindow {
           pending_=false;
           shown_=true;
           ShowWindow(window_,SW_SHOW);
-          SetForegroundWindow(window_);
-          SetFocus(child_);
+          if (GetForegroundWindow() != window_) SetForegroundWindow(window_);
+          if (GetForegroundWindow() == window_) SetFocus(child_);
+          else if (shown_ && GetForegroundWindow() == previous_)
+            bridge_->InvokeMethod("activate", nullptr);
           view_->ForceRedraw();
         } else if(call.method_name()=="hide") Hide(true);
         result->Success();

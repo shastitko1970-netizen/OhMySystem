@@ -473,8 +473,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             prefs.colors.toJson(),
           ]);
         if (shown == true) return;
-      } on MissingPluginException {
-        /* widget tests and non-Windows hosts */
+      } on Exception {
+        // Keep the embedded launcher available if the detached host cannot start.
       }
     }
     if (!mounted) return;
@@ -722,6 +722,9 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   late final voice = VoiceController(clips);
 
   void configure(IslandPreferences value) {
+    if (value.launcherReady != prefs.launcherReady) {
+      detached.keepReady(value.launcherReady);
+    }
     if (value.launcherWin != prefs.launcherWin ||
         value.copilotApp != prefs.copilotApp)
       unawaited(launcher.configure(value));
@@ -1053,6 +1056,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     super.initState();
     uiLanguage = prefs.language;
     launcher.start(prefs, openLauncher);
+    if (prefs.launcherReady) detached.keepReady(true);
 
     voice.start(prefs.voice, prefs.voiceBar);
     unawaited(SystemMonitor.setLanguage(uiLanguage));
@@ -2741,40 +2745,42 @@ class _AgentSpin extends StatefulWidget {
 
 class _AgentSpinState extends State<_AgentSpin> {
   final watch = Stopwatch();
-  Timer? frame;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final enabled =
         TickerMode.valuesOf(context).enabled &&
         !MediaQuery.disableAnimationsOf(context);
-    if (!enabled) {
-      frame?.cancel();
-      frame = null;
+    if (enabled) {
+      watch.start();
+    } else {
       watch.stop();
-      return;
     }
-    watch.start();
-    frame ??= Timer.periodic(const Duration(milliseconds: 32), (_) {
-      if (mounted) setState(() {});
-    });
   }
 
   @override
   void dispose() {
-    frame?.cancel();
     watch.stop();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Transform.rotate(
-    angle: (watch.elapsedMicroseconds % 1080000) * 6.283185307179586 / 1080000,
-    child: CircularProgressIndicator(
+  Widget build(BuildContext context) {
+    final ring = CircularProgressIndicator(
       value: .68,
       strokeWidth: 2,
       color: widget.color,
       strokeCap: StrokeCap.round,
-    ),
-  );
+    );
+    if (!watch.isRunning) return ring;
+    return ListenableBuilder(
+      listenable: islandAmbientFrames,
+      child: ring,
+      builder: (_, child) => Transform.rotate(
+        angle:
+            (watch.elapsedMicroseconds % 1080000) * 6.283185307179586 / 1080000,
+        child: child,
+      ),
+    );
+  }
 }

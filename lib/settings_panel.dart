@@ -1014,6 +1014,18 @@ class _SettingsState extends State<SettingsPanel> {
               ),
       ),
       toggle(
+        tr('Быстрый запуск', 'Keep Launcher ready', 'Швидкий запуск'),
+        prefs.launcherReady,
+        () =>
+            widget.change(prefs.copyWith(launcherReady: !prefs.launcherReady)),
+        icon: Icons.bolt_rounded,
+        sub: tr(
+          'Заранее загружает поиск. Требует больше памяти, пока окно закрыто.',
+          'Preload search for faster access. Uses more memory while closed.',
+          'Заздалегідь завантажує пошук. Потребує більше пам’яті, коли вікно закрите.',
+        ),
+      ),
+      toggle(
         tr('Открывать по Win', 'Open with Win', 'Відкривати клавішею Win'),
         prefs.launcherWin,
         () => widget.change(prefs.copyWith(launcherWin: !prefs.launcherWin)),

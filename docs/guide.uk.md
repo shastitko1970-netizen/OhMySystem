@@ -1,8 +1,8 @@
 # Oh My System для Windows
 
-**OMS 0.5.12+20** · Windows x64 · Попередня версія
+**OMS 0.5.13+21** · Windows x64 · Попередня версія
 
-[Інсталятор EXE](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OhMySystem-0.5.12-windows-x64-setup.exe) · [SHA-256 інсталятора](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OhMySystem-0.5.12-windows-x64-setup.exe.sha256) · [Портативний ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OhMySystem-0.5.12-windows-x64.zip) · [SHA-256 архіву](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OhMySystem-0.5.12-windows-x64.zip.sha256) · [Сторінка випуску](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.12)
+[Інсталятор EXE](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64-setup.exe) · [SHA-256 інсталятора](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64-setup.exe.sha256) · [Портативний ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64.zip) · [SHA-256 архіву](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64.zip.sha256) · [Сторінка випуску](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.13)
 
 ## Перший запуск
 
@@ -28,6 +28,8 @@
 ## OMS Launcher
 
 Натисніть **Ctrl+Alt+L**, виберіть лупу на острівці або пункт **OMS Launcher** в області сповіщень. Пошук відкриється в окремому напівпрозорому вікні в центрі екрана під вказівником. Острівець залишиться вгорі. Можна відразу вводити запит. Переміщуйтеся між результатами клавішами ↑ і ↓. **Enter** виконує дію, **Ctrl+K** показує інші дії, **Esc** повертає на крок назад.
+
+**Page Up** і **Page Down** переміщують виділення на сторінку. Збіги підсвічуються під час введення. Якщо часто відкриваєте пошук, увімкніть **Налаштування → OMS Launcher → Швидкий запуск**. Вікно заздалегідь завантажується у фоні та потребує додаткової пам’яті. За замовчуванням функцію вимкнено, процес пошуку вивантажується через 15 секунд після закриття вікна.
 
 [Переглянути демонстрацію (MP4)](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OMS-Launcher.mp4)
 
@@ -272,7 +274,7 @@ flutter build windows --release
 
 Щоб оновити піктограму з віджета персонажа, перед складанням виконайте `flutter test tools/render_icon.dart`. Код вікна, меню та системних діалогів міститься у `windows/runner`.
 
-Зберіть і перевірте програму локально. Додайте до портативного ZIP файли програми, документацію, ліцензії та папку `agents`. [Створіть і перевірте інсталятор](updates.md) через Inno Setup. Опублікуйте ZIP, EXE й обидві контрольні суми SHA-256 вручну в GitHub Releases без GitHub Actions. Наступний номер після `0.5.12` — `0.5.13`.
+Зберіть і перевірте програму локально. Додайте до портативного ZIP файли програми, документацію, ліцензії та папку `agents`. [Створіть і перевірте інсталятор](updates.md) через Inno Setup. Опублікуйте ZIP, EXE й обидві контрольні суми SHA-256 вручну в GitHub Releases без GitHub Actions. Наступний номер після `0.5.13` — `0.5.14`.
 
 ## Джерела натхнення
 

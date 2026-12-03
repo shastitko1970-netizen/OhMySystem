@@ -9,6 +9,40 @@ import 'package:flutter/widgets.dart';
 part 'mascot_pose.dart';
 part 'mascot_painter.dart';
 
+/// Background gestures and the agent spinner share one wake-up so their
+/// repaints land in the same frame, even on high refresh rate displays.
+final islandAmbientFrames = IslandAmbientFrames._();
+
+class IslandAmbientFrames extends ChangeNotifier {
+  IslandAmbientFrames._();
+  static const _cadence = Duration(milliseconds: 32);
+  Timer? _timer;
+  int get milliseconds => (_timer?.tick ?? 0) * _cadence.inMilliseconds;
+
+  @override
+  void addListener(VoidCallback listener) {
+    super.addListener(listener);
+    _timer ??= Timer.periodic(_cadence, (_) {
+      notifyListeners();
+      // ChangeNotifier defers removals made inside a notification.
+      _stopIfUnused();
+    });
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    _stopIfUnused();
+  }
+
+  void _stopIfUnused() {
+    if (!hasListeners) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+}
+
 enum MascotEvent {
   wake,
   started,
@@ -109,7 +143,7 @@ class _IslandMascotState extends State<IslandMascot>
       Offset(widget.gazeX.clamp(-1.0, 1.0), widget.gazeY.clamp(-1.0, 1.0));
   late Tween<Offset> _look = Tween(begin: _target, end: _target);
   Timer? _idle, _blinking, _hold, _combo, _cooldown, _hoverReset;
-  Timer? _ambient;
+  int? _ambientStart;
   bool _enabled = false, _personal = false, _held = false, _hover = false;
   int? _pointer;
   int _taps = 0, _rests = 0;
@@ -163,9 +197,25 @@ class _IslandMascotState extends State<IslandMascot>
       _combo,
       _cooldown,
       _hoverReset,
-      _ambient,
     ]) {
       timer?.cancel();
+    }
+    _stopAmbient();
+  }
+
+  void _stopAmbient() {
+    if (_ambientStart == null) return;
+    islandAmbientFrames.removeListener(_advanceAmbient);
+    _ambientStart = null;
+  }
+
+  void _advanceAmbient() {
+    final elapsed = islandAmbientFrames.milliseconds - _ambientStart!;
+    if (elapsed >= _beat.ms) {
+      _stopAmbient();
+      _motion.value = 1; // Completion schedules the next gesture.
+    } else {
+      _motion.value = elapsed / _beat.ms;
     }
   }
 
@@ -252,8 +302,7 @@ class _IslandMascotState extends State<IslandMascot>
   }) {
     if (!_enabled) return;
     _idle?.cancel();
-    _ambient?.cancel();
-    _ambient = null;
+    _stopAmbient();
     _from = _sample();
     _personal = personal;
     _beat = beat;
@@ -264,18 +313,9 @@ class _IslandMascotState extends State<IslandMascot>
       // at the refresh rate of a 120/240 Hz monitor. Keep interactions,
       // eye tracking and event reactions on native vsync. Timer.tick skips
       // elapsed intervals when the UI is busy instead of replaying frames.
-      const cadence = Duration(milliseconds: 33);
       _motion.value = 0;
-      _ambient = Timer.periodic(cadence, (timer) {
-        final elapsed = timer.tick * cadence.inMilliseconds;
-        if (elapsed >= beat.ms) {
-          timer.cancel();
-          _ambient = null;
-          _motion.value = 1; // Completion schedules the next gesture.
-        } else {
-          _motion.value = elapsed / beat.ms;
-        }
-      });
+      islandAmbientFrames.addListener(_advanceAmbient);
+      _ambientStart = islandAmbientFrames.milliseconds;
       return;
     }
     _motion.forward(from: 0);
@@ -294,7 +334,7 @@ class _IslandMascotState extends State<IslandMascot>
     }
     if (event == MascotEvent.progress) {
       if (_cooldown?.isActive == true ||
-          ((_motion.isAnimating || _ambient?.isActive == true) &&
+          ((_motion.isAnimating || _ambientStart != null) &&
               [_Beat.celebrate, _Beat.sigh, _Beat.clap].contains(_beat)))
         return;
       _cooldown = Timer(const Duration(seconds: 4), () {});
@@ -448,7 +488,7 @@ class _IslandMascotState extends State<IslandMascot>
       onEnter: (_) {
         _hover = true;
         _rests = 0;
-        if (!_personal && !_motion.isAnimating && _ambient?.isActive != true) {
+        if (!_personal && !_motion.isAnimating && _ambientStart == null) {
           _play(_Beat.curious);
         }
       },

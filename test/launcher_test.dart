@@ -23,10 +23,12 @@ void main() {
     final clean = await IslandPreferences.load(directory: dir);
     expect(clean.language, 'en');
     expect(clean.launcherWin, false);
+    expect(clean.launcherReady, false);
     expect(clean.copilotApp, '');
     final p = clean.copyWith(
       language: 'uk',
       launcherWin: true,
+      launcherReady: true,
       copilotApp: 'app:example',
       voice: const VoiceOptions(language: 'uk-en'),
     );
@@ -34,6 +36,7 @@ void main() {
     final q = await IslandPreferences.load(directory: dir);
     expect(q.language, 'uk');
     expect(q.launcherWin, true);
+    expect(q.launcherReady, true);
     expect(q.copilotApp, 'app:example');
     expect(q.voice.language, 'uk-en');
     expect(
@@ -56,6 +59,28 @@ void main() {
     expect(rankCommands(all, 'pder', []).first.id, 'sound');
     expect(rankCommands(all, 'проектxyz', []), isEmpty);
     expect(rankCommands(all, 'focus 25', []).first.id, 'timer25');
+  });
+  test('rank preserves catalog ties and recent order within each match type', () {
+    LauncherEntry app(String id, String title, [String alias = '']) =>
+        LauncherEntry(id, title, Icons.apps, CommandGroup.app, alias);
+    final catalog = [
+      app('alias', 'Editor', 'studio'),
+      app('a', 'Studio Beta'),
+      app('b', 'Studio Pro'),
+      app('c', 'Studio Canary'),
+      app('middle', 'OMS Studio'),
+      app('exact', 'Studio'),
+    ];
+    const recents = ['alias', 'middle', 'c', 'alias'];
+    Iterable<String> ids(String q) =>
+        rankCommands(catalog, q, recents).map((e) => e.id);
+    expect(ids('  STUDIO '), ['exact', 'c', 'a', 'b', 'middle', 'alias']);
+    expect(ids(''), ['alias', 'middle', 'c', 'a', 'b', 'exact']);
+    expect(ids('beta  studio'), ['a']);
+    expect(ids('studio\teditor'), ['alias']);
+    expect(ids('ыегвшщ'), ids('studio'));
+    expect(rankCommands(catalog, '', [])..clear(), isEmpty);
+    expect(catalog, hasLength(6));
   });
   for (final language in ['en', 'uk', 'ru']) {
     testWidgets(

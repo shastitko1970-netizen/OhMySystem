@@ -53,6 +53,7 @@ class FlutterWindow : public Win32Window {
   void UseDefaultClipboardHotkey();
   int clipboard_hotkey_ = -1;
   bool automatic_hotkey_ = true;
+  HWND palette_origin_ = nullptr;
   bool closing_ = false;
   bool watching_outside_ = false;
   bool button_down_ = false;

@@ -10,6 +10,7 @@
 #include <wrl/client.h>
 
 #include <deque>
+#include <list>
 #include <map>
 #include <mutex>
 #include <string>
@@ -111,7 +112,8 @@ struct Mailbox {
   std::deque<std::pair<std::string, App>> icons;
   std::map<std::string, Bytes> ready;
   bool searching = false;
-  unsigned generation = 0, completed = 0;
+  std::atomic<unsigned> generation{0};
+  unsigned completed = 0;
   std::wstring query;
   std::vector<launcher::shell::Match> results;
 };
@@ -135,9 +137,10 @@ void SearchFiles(std::shared_ptr<Mailbox> box) {
     std::vector<launcher::shell::Match> matches;
     try {
       const auto folders = launcher::shell::Folders();
-      launcher::shell::Results results{folders, query, {}};
+      launcher::shell::Results results{folders, query, {}, &box->generation, generation};
       if (com) results.Indexed();
-      if (results.matches.size() < launcher::shell::kMaxMatches) results.Shallow();
+      if (!results.Cancelled() && results.matches.size() < launcher::shell::kMaxMatches)
+        results.Shallow();
       matches = std::move(results.matches);
     } catch (...) {
       matches.clear();
@@ -258,6 +261,9 @@ struct Launcher::State {
   std::vector<Reply> waiting;
   std::vector<Reply> configuring;
   std::map<std::string, std::vector<Reply>> icons;
+  // The separate palette process unloads when idle. Keep a small, bounded
+  // LRU of its PNGs here to avoid a Shell/WIC round trip on the next launch.
+  std::list<std::pair<std::string, Value>> icon_cache;
   launcher::shell::Target target;
   std::map<std::string, launcher::shell::Match> files;
   Reply file_reply;
@@ -286,7 +292,13 @@ struct Launcher::State {
         Refresh();
       } else if (name == "icon") {
         const auto* id = arg ? std::get_if<std::string>(arg) : nullptr;
-        if (!id || !apps.contains(*id) || icons.size() >= 24) return result->Success();
+        if (!id || !apps.contains(*id)) return result->Success();
+        for (auto it = icon_cache.begin(); it != icon_cache.end(); ++it) {
+          if (it->first != *id) continue;
+          icon_cache.splice(icon_cache.begin(), icon_cache, it);
+          return result->Success(it->second);
+        }
+        if (icons.size() >= 24 && !icons.contains(*id)) return result->Success();
         auto& replies = icons[*id];
         replies.push_back(std::move(result));
         if (replies.size() > 1) return;
@@ -427,12 +439,19 @@ struct Launcher::State {
 
   void Loaded() {
     scanning = false;
+    Catalog fresh;
     {
       std::lock_guard lock(mailbox->mutex);
-      apps.swap(mailbox->apps);
-      mailbox->apps.clear();
+      fresh.swap(mailbox->apps);
     }
-    loaded = apps.empty() ? 0 : GetTickCount64();
+    // AppsFolder can be unavailable while Explorer is restarting. Keep the
+    // last working catalog and let the next request retry the failed scan.
+    loaded = 0;
+    if (!fresh.empty()) {
+      apps.swap(fresh);
+      icon_cache.clear();
+      loaded = GetTickCount64();
+    }
     UpdateHook();
     FinishConfiguration();
     if (!waiting.empty()) {
@@ -451,8 +470,13 @@ struct Launcher::State {
     for (auto& [id, data] : ready) {
       const auto replies = icons.extract(id);
       if (replies.empty()) continue;
-      const auto png = data.empty() ? Value() : Value(std::move(data));
-      for (auto& reply : replies.mapped()) reply->Success(png);
+      if (data.empty() || !apps.contains(id)) {
+        for (auto& reply : replies.mapped()) reply->Success();
+        continue;
+      }
+      icon_cache.emplace_front(id, Value(std::move(data)));
+      if (icon_cache.size() > 64) icon_cache.pop_back();
+      for (auto& reply : replies.mapped()) reply->Success(icon_cache.front().second);
     }
   }
 
@@ -524,6 +548,7 @@ void Launcher::Shutdown() {
   {
     std::lock_guard lock(s.mailbox->mutex);
     s.mailbox->owner = nullptr;
+    ++s.mailbox->generation;
   }
   for (auto& reply : s.waiting) reply->Error("closing");
   if (s.file_reply) s.file_reply->Success(Value(List{}));

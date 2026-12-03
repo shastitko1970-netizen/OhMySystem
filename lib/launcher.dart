@@ -10,9 +10,11 @@ enum CommandGroup { island, windows, app }
 
 class LauncherEntry {
   LauncherEntry(this.id, this.title, this.icon, this.group, [String alias = ''])
-    : terms = '$title $alias'.toLowerCase(),
+    : _terms = alias.isEmpty ? null : '$title $alias'.toLowerCase(),
       name = title.toLowerCase();
-  final String id, title, terms, name;
+  final String id, title, name;
+  final String? _terms;
+  String get terms => _terms ?? name;
   final IconData icon;
   final CommandGroup group;
   String get label => switch (group) {
@@ -336,35 +338,49 @@ List<LauncherEntry> rankCommands(
   String input,
   List<String> recent,
 ) {
-  return _rank(entries, input.trim().toLowerCase(), recent, true);
+  final query = input.trim().toLowerCase();
+  if (query.isEmpty && recent.isEmpty) return List.of(entries);
+  final weights = <String, int>{
+    for (int i = recent.length - 1; i >= 0; i--) recent[i]: 20 - i,
+  };
+  return _rank(entries, query, weights, true);
 }
+
+final _wordBreak = RegExp(r'\s+');
 
 List<LauncherEntry> _rank(
   List<LauncherEntry> entries,
   String query,
-  List<String> recent,
+  Map<String, int> weights,
   bool retry,
 ) {
-  final words = query.split(RegExp(r'\s+'));
-  final matches = <(int, int, LauncherEntry)>[];
-  for (final (index, e) in entries.indexed) {
-    final recentIndex = recent.indexOf(e.id);
-    final weight = recentIndex < 0 ? 0 : 20 - recentIndex;
+  final words = query.split(_wordBreak);
+  // Keep catalog order within each score. Sort only the distinct scores,
+  // even when a single letter matches thousands of installed applications.
+  final matches = <int, List<LauncherEntry>>{};
+  for (final e in entries) {
     int score = 0;
     if (query.isNotEmpty) {
-      if (e.name == query) {
-        score = 120;
-      } else if (e.name.startsWith(query)) {
-        score = 95;
-      } else if (e.name.contains(query)) {
+      final offset = e.name.indexOf(query);
+      if (offset == 0) {
+        score = e.name.length == query.length ? 120 : 95;
+      } else if (offset > 0) {
         score = 70;
-      } else if (words.every(e.terms.contains)) {
-        score = 45;
       } else {
-        continue;
+        if (words.length == 1 && e._terms == null) continue;
+        var found = true;
+        for (final word in words) {
+          if (!e.terms.contains(word)) {
+            found = false;
+            break;
+          }
+        }
+        if (!found) continue;
+        score = 45;
       }
     }
-    matches.add((score + weight, index, e));
+    if (weights.isNotEmpty) score += weights[e.id] ?? 0;
+    (matches[score] ??= []).add(e);
   }
   // Retry a missed search on the same physical keys without changing the
   // keyboard layout, typed text or priority of genuine matches.
@@ -383,14 +399,13 @@ List<LauncherEntry> _rank(
       convert(en, uk),
     }..remove(query);
     for (final candidate in candidates) {
-      final found = _rank(entries, candidate, recent, false);
+      final found = _rank(entries, candidate, weights, false);
       if (found.isNotEmpty) return found;
     }
   }
-  matches.sort(
-    (a, b) => a.$1 == b.$1 ? a.$2.compareTo(b.$2) : b.$1.compareTo(a.$1),
-  );
-  return [for (final match in matches) match.$3];
+  if (matches.length == 1) return matches.values.first;
+  final scores = matches.keys.toList()..sort((a, b) => b.compareTo(a));
+  return [for (final score in scores) ...matches[score]!];
 }
 
 class LauncherController extends ChangeNotifier {

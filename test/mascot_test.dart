@@ -191,6 +191,24 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('ambient clock is shared and stops after its last listener', (
+    tester,
+  ) async {
+    var frames = 0;
+    void count() => frames++;
+    islandAmbientFrames.addListener(count);
+    await show(tester);
+    await tester.pump(const Duration(milliseconds: 1600));
+    expect(frames, 50);
+    islandAmbientFrames.removeListener(count);
+    await tester.pump(const Duration(milliseconds: 64));
+    expect(islandAmbientFrames.milliseconds, 1664);
+    await show(tester, reduced: true);
+    await tester.pump(const Duration(milliseconds: 64));
+    expect(islandAmbientFrames.milliseconds, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('autonomous routine changes even with no input', (tester) async {
     await show(tester);
     final poses = <Offset>{};

@@ -85,6 +85,7 @@ class IslandPreferences {
     String? language,
     bool english = true,
     this.launcherWin = false,
+    this.launcherReady = false,
     this.copilotApp = '',
     this.horizontal = true,
     this.dropInfo = true,
@@ -104,7 +105,7 @@ class IslandPreferences {
 
   final String accent, language, copilotApp;
   bool get english => language == 'en';
-  final bool launcherWin, horizontal, dropInfo, voiceBar;
+  final bool launcherReady, launcherWin, horizontal, dropInfo, voiceBar;
   final VoiceOptions voice;
   final Assistant agent;
   final int idleSeconds;
@@ -135,6 +136,7 @@ class IslandPreferences {
     bool? english,
     String? language,
     String? copilotApp,
+    bool? launcherReady,
     bool? launcherWin,
     bool? horizontal,
     bool? dropInfo,
@@ -159,6 +161,7 @@ class IslandPreferences {
             : english
             ? 'en'
             : 'ru'),
+    launcherReady: launcherReady ?? this.launcherReady,
     launcherWin: launcherWin ?? this.launcherWin,
     copilotApp: copilotApp ?? this.copilotApp,
     horizontal: horizontal ?? this.horizontal,
@@ -216,6 +219,7 @@ class IslandPreferences {
           'ru' => 'ru',
           _ => 'en',
         },
+        launcherReady: data['launcherReady'] == true,
         launcherWin: data['launcherWin'] == true,
         copilotApp:
             data['copilotApp'] is String &&
@@ -279,6 +283,7 @@ class IslandPreferences {
           'accent': accent,
           'idleSeconds': idleSeconds,
           'language': language,
+          'launcherReady': launcherReady,
           'launcherWin': launcherWin,
           'copilotApp': copilotApp,
           'horizontal': horizontal,

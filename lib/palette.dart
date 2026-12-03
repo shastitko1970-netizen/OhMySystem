@@ -35,6 +35,10 @@ class _HostState extends State<_Host> {
   void initState() {
     super.initState();
     _window.setMethodCallHandler((call) async {
+      if (call.method == 'activate') {
+        await _api.invokeMethod<bool>('activate');
+        return;
+      }
       final token = ++version;
       if (call.method == 'dismiss') {
         unawaited(_api.invokeMethod<Object?>('dismissed', controller.recent));
@@ -69,6 +73,8 @@ class _HostState extends State<_Host> {
       });
     });
     connectPalette(_window);
+    // Populate the catalogue while the optional warm host is still hidden.
+    unawaited(controller.refresh());
   }
 
   @override
@@ -128,7 +134,14 @@ class _PaletteState extends State<PaletteScreen> {
   late final custom = widget.custom;
   late final math = widget.calculator;
   late final builtins = commands(widget.agent, widget.hasTask);
-  Timer? delay;
+  Timer? delay, progressDelay;
+  bool showProgress = false;
+  int? activeFiles;
+  bool navigating = false;
+  static final prefix = RegExp(
+    r'^(file|files|файл|файлы|файли)\s+',
+    caseSensitive: false,
+  );
   int selected = 0, action = 0, generation = 0;
   bool menu = false,
       managing = false,
@@ -136,10 +149,7 @@ class _PaletteState extends State<PaletteScreen> {
       busy = false,
       failed = false;
   String get q => text.text.trim();
-  String get fileQuery => q.replaceFirst(
-    RegExp(r'^(file|files|файл|файлы|файли)\s+', caseSensitive: false),
-    '',
-  );
+  String get fileQuery => q.replaceFirst(prefix, '');
   bool get fileMode => fileQuery != q;
   IslandColors get c => widget.colors;
   LauncherEntry? get current => items.elementAtOrNull(selected);
@@ -160,6 +170,7 @@ class _PaletteState extends State<PaletteScreen> {
   @override
   void dispose() {
     delay?.cancel();
+    progressDelay?.cancel();
     host.removeListener(updated);
     custom.removeListener(updated);
     text.dispose();
@@ -181,7 +192,7 @@ class _PaletteState extends State<PaletteScreen> {
   bool file(LauncherEntry e) => e.id.startsWith('file:');
   bool copyable(LauncherEntry e) => private(e) || e.id == 'calc';
   void updateItems() {
-    final old = current?.id;
+    final old = (navigating || menu) ? current?.id : null;
     final result = math.evaluate(q);
     if (result != null)
       detail['calc'] = math.ratesDate == null
@@ -215,6 +226,15 @@ class _PaletteState extends State<PaletteScreen> {
   void query(String _) {
     final token = ++generation;
     delay?.cancel();
+    progressDelay?.cancel();
+    showProgress = false;
+    navigating = false;
+    if (activeFiles != null) {
+      activeFiles = null;
+      unawaited(
+        _api.invokeMethod<Object?>('files', '').catchError((Object _) => null),
+      );
+    }
     menu = false;
     failed = false;
     selected = 0;
@@ -223,34 +243,49 @@ class _PaletteState extends State<PaletteScreen> {
     detail.clear();
     revealOnly.clear();
     items = [];
+    setState(updateItems);
     final rates = math.needsRates(q);
     final lookup =
         fileQuery.length >= 2 &&
         fileQuery.length <= 120 &&
-        (fileMode || (!rates && math.evaluate(q) == null));
+        (fileMode || (!rates && current?.id != 'calc'));
     busy = lookup || rates;
-    setState(updateItems);
     if (scroll.hasClients) scroll.jumpTo(0);
     if (!busy) return;
-    delay = Timer(const Duration(milliseconds: 230), () async {
-      try {
-        if (rates) {
-          await math.ensureRates();
-        } else {
-          await Future.wait([
-            request('files', fileQuery, token),
-            if (!fileMode && (custom.notes || custom.clipboard))
-              request('private', q, token),
-          ]);
-        }
-      } finally {
-        if (mounted && token == generation)
-          setState(() {
-            busy = false;
-            updateItems();
-          });
-      }
+    progressDelay = Timer(const Duration(milliseconds: 270), () {
+      if (mounted && token == generation && busy)
+        setState(() => showProgress = true);
     });
+    delay = Timer(
+      Duration(
+        milliseconds: rates
+            ? 230
+            : fileMode
+            ? 75
+            : 140,
+      ),
+      () async {
+        try {
+          if (rates) {
+            await math.ensureRates();
+          } else {
+            activeFiles = token;
+            await Future.wait([
+              request('files', fileQuery, token),
+              if (!fileMode && (custom.notes || custom.clipboard))
+                request('private', q, token),
+            ]);
+          }
+        } finally {
+          if (mounted && token == generation)
+            setState(() {
+              progressDelay?.cancel();
+              busy = false;
+              if (rates) updateItems();
+            });
+        }
+      },
+    );
   }
 
   Future<void> request(String method, String value, int token) async {
@@ -291,8 +326,10 @@ class _PaletteState extends State<PaletteScreen> {
         }
       }
       setState(updateItems);
-    } on PlatformException {
+    } on Exception {
       if (mounted && token == generation) setState(() => failed = true);
+    } finally {
+      if (method == 'files' && activeFiles == token) activeFiles = null;
     }
   }
 
@@ -420,6 +457,7 @@ class _PaletteState extends State<PaletteScreen> {
       setState(() => action = (action + d) % actions(e).length);
       return;
     }
+    navigating = true;
     setState(() => selected = (selected + d) % items.length);
     if (!scroll.hasClients) return;
     final p = scroll.position;
@@ -444,6 +482,17 @@ class _PaletteState extends State<PaletteScreen> {
   KeyEventResult key(FocusNode _, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;
     final k = e.logicalKey;
+    if (text.value.composing.isValid && !text.value.composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    if (e is KeyRepeatEvent &&
+        (k == LogicalKeyboardKey.enter ||
+            k == LogicalKeyboardKey.numpadEnter ||
+            k == LogicalKeyboardKey.escape ||
+            (HardwareKeyboard.instance.isControlPressed &&
+                k == LogicalKeyboardKey.keyK))) {
+      return KeyEventResult.handled;
+    }
     if (k == LogicalKeyboardKey.escape) {
       if (menu) {
         toggleMenu();
@@ -456,6 +505,19 @@ class _PaletteState extends State<PaletteScreen> {
     } else if (HardwareKeyboard.instance.isControlPressed &&
         k == LogicalKeyboardKey.comma) {
       manage(true);
+    } else if (!menu &&
+        (k == LogicalKeyboardKey.pageDown || k == LogicalKeyboardKey.pageUp)) {
+      final step = scroll.hasClients
+          ? (scroll.position.viewportDimension / 48).floor().clamp(1, 20)
+          : 6;
+      if (items.isNotEmpty)
+        move(
+          (selected + (k == LogicalKeyboardKey.pageDown ? step : -step)).clamp(
+                0,
+                items.length - 1,
+              ) -
+              selected,
+        );
     } else if (k == LogicalKeyboardKey.arrowDown) {
       move(1);
     } else if (k == LogicalKeyboardKey.arrowUp) {
@@ -495,6 +557,94 @@ class _PaletteState extends State<PaletteScreen> {
     return icon;
   }
 
+  Widget resultTitle(LauncherEntry entry) {
+    final title = entry.title;
+    final base = TextStyle(
+      color: c.text,
+      fontSize: 14.5,
+      fontWeight: FontWeight.w500,
+    );
+    final needle = file(entry) ? fileQuery : q;
+    final index = needle.isEmpty || copyable(entry)
+        ? -1
+        : title.toLowerCase().indexOf(needle.toLowerCase());
+    // Avoid slicing through a surrogate pair or an expanded case mapping.
+    if (index < 0 ||
+        index + needle.length > title.length ||
+        title.substring(index, index + needle.length).toLowerCase() !=
+            needle.toLowerCase()) {
+      return Text(
+        title,
+        style: base,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: title.substring(0, index)),
+          TextSpan(
+            text: title.substring(index, index + needle.length),
+            style: TextStyle(color: c.accent, fontWeight: FontWeight.w600),
+          ),
+          TextSpan(text: title.substring(index + needle.length)),
+        ],
+      ),
+      style: base,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+
+  Widget emptyResults() {
+    final loading = busy || host.loading;
+    final rates = math.needsRates(q);
+    final label = loading
+        ? tr('Поиск…', 'Searching…', 'Пошук…')
+        : rates
+        ? tr('Курсы недоступны', 'Rates unavailable', 'Курси недоступні')
+        : tr('Совпадений нет', 'No matches', 'Збігів немає');
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!loading) ...[
+            Icon(
+              rates
+                  ? Icons.currency_exchange_rounded
+                  : Icons.search_off_rounded,
+              color: c.muted,
+              size: 28,
+            ),
+            const SizedBox(height: 10),
+          ],
+          Text(
+            label,
+            style: TextStyle(color: c.text, fontWeight: FontWeight.w500),
+          ),
+          if (!loading && !rates) ...[
+            const SizedBox(height: 5),
+            Text(
+              fileMode
+                  ? tr(
+                      'Ищите по части имени файла или папки',
+                      'Try part of a file or folder name',
+                      'Введіть частину назви файлу або папки',
+                    )
+                  : tr(
+                      'Попробуйте другое название или команду',
+                      'Try a different name or command',
+                      'Спробуйте іншу назву або команду',
+                    ),
+              style: TextStyle(color: c.muted, fontSize: 12),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget cap(String label) => Container(
     margin: const EdgeInsets.only(left: 5),
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -522,6 +672,9 @@ class _PaletteState extends State<PaletteScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Material(
+        animationDuration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 90),
         color: active
             ? Color.alphaBlend(
                 c.accent.withValues(alpha: .09),
@@ -532,8 +685,11 @@ class _PaletteState extends State<PaletteScreen> {
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: () => execute(e),
+          hoverColor: c.text.withValues(alpha: .055),
+          mouseCursor: SystemMouseCursors.click,
           onSecondaryTap: () {
             setState(() {
+              navigating = true;
               selected = i;
               menu = true;
               action = 0;
@@ -551,16 +707,7 @@ class _PaletteState extends State<PaletteScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        e.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: c.text,
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                      resultTitle(e),
                       if (meta != null)
                         Text(
                           meta,
@@ -669,7 +816,7 @@ class _PaletteState extends State<PaletteScreen> {
                           ),
                         ),
                       ),
-                      if (q.isNotEmpty)
+                      if (text.text.isNotEmpty)
                         IconButton(
                           onPressed: () {
                             text.clear();
@@ -713,7 +860,8 @@ class _PaletteState extends State<PaletteScreen> {
                         ),
                       ),
                       const Spacer(),
-                      if (busy || host.loading)
+                      if ((busy && showProgress) ||
+                          (host.loading && items.isEmpty))
                         SizedBox.square(
                           dimension: 13,
                           child: CircularProgressIndicator(
@@ -721,7 +869,7 @@ class _PaletteState extends State<PaletteScreen> {
                             strokeWidth: 1.6,
                           ),
                         )
-                      else if (q.isNotEmpty)
+                      else if (q.isNotEmpty && items.isNotEmpty)
                         Text(
                           '${items.length}',
                           style: TextStyle(color: c.muted, fontSize: 12),
@@ -731,27 +879,11 @@ class _PaletteState extends State<PaletteScreen> {
                 ),
                 Expanded(
                   child: items.isEmpty
-                      ? Center(
-                          child: Text(
-                            busy
-                                ? tr('Поиск…', 'Searching…', 'Пошук…')
-                                : math.needsRates(q)
-                                ? tr(
-                                    'Курсы недоступны',
-                                    'Rates unavailable',
-                                    'Курси недоступні',
-                                  )
-                                : tr(
-                                    'Совпадений нет',
-                                    'No matches',
-                                    'Збігів немає',
-                                  ),
-                            style: TextStyle(color: c.muted),
-                          ),
-                        )
+                      ? emptyResults()
                       : ListView.builder(
                           controller: scroll,
                           itemExtent: 48,
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(96),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
                             vertical: 3,
@@ -849,67 +981,78 @@ class _PaletteState extends State<PaletteScreen> {
                 right: 12,
                 bottom: 49,
                 width: 260,
-                child: Material(
-                  elevation: 4,
-                  shadowColor: const Color(0x66000000),
-                  color: Color.alphaBlend(
-                    c.text.withValues(alpha: .045),
-                    c.panel,
+                child: TweenAnimationBuilder<double>(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 110),
+                  tween: Tween(begin: 0.0, end: 1.0),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, value, child) => Transform.translate(
+                    offset: Offset(0, (1 - value) * 6),
+                    child: Opacity(opacity: .65 + .35 * value, child: child),
                   ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: line),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              e.title,
-                              overflow: TextOverflow.ellipsis,
-                              maxLines: 1,
-                              style: TextStyle(fontSize: 12, color: c.muted),
+                  child: Material(
+                    elevation: 4,
+                    shadowColor: const Color(0x66000000),
+                    color: Color.alphaBlend(
+                      c.text.withValues(alpha: .045),
+                      c.panel,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(color: line),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
                             ),
-                          ),
-                        ),
-                        for (final (i, a) in actions(e).indexed)
-                          Material(
-                            color: action == i
-                                ? c.accent.withValues(alpha: .13)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(8),
-                            child: InkWell(
-                              onTap: () => execute(e, a.$1),
-                              child: Padding(
-                                padding: const EdgeInsets.all(10),
-                                child: Row(
-                                  children: [
-                                    Icon(a.$3, size: 17, color: c.accent),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        a.$2,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: c.text,
-                                        ),
-                                      ),
-                                    ),
-                                    if (action == i) cap('Enter'),
-                                  ],
-                                ),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                e.title,
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: TextStyle(fontSize: 12, color: c.muted),
                               ),
                             ),
                           ),
-                      ],
+                          for (final (i, a) in actions(e).indexed)
+                            Material(
+                              color: action == i
+                                  ? c.accent.withValues(alpha: .13)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(8),
+                              child: InkWell(
+                                onTap: () => execute(e, a.$1),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(10),
+                                  child: Row(
+                                    children: [
+                                      Icon(a.$3, size: 17, color: c.accent),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          a.$2,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: c.text,
+                                          ),
+                                        ),
+                                      ),
+                                      if (action == i) cap('Enter'),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

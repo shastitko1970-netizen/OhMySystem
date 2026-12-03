@@ -430,11 +430,30 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), "island/desktop",
       &flutter::StandardMethodCodec::GetInstance());
   channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "activatePalette" && call.arguments() && !closing_) {
+      // A cold start can outlast the foreground grant. Only help our child
+      // while the window that invoked search is still in front.
+      bool ok = false;
+      if (auto pid = std::get_if<int32_t>(call.arguments()); pid && *pid > 0) {
+        HWND popup = nullptr;
+        while ((popup = FindWindowExW(nullptr, popup, L"OMS_LAUNCHER_WINDOW", nullptr))) {
+          DWORD owner = 0;
+          GetWindowThreadProcessId(popup, &owner);
+          if (owner != static_cast<DWORD>(*pid) || !IsWindowVisible(popup)) continue;
+          const auto current = GetForegroundWindow();
+          ok = current == popup || (current == palette_origin_ && SetForegroundWindow(popup));
+          break;
+        }
+      }
+      result->Success(flutter::EncodableValue(ok));
+      return;
+    }
     if (call.method_name() == "palette" && call.arguments() && !closing_) {
       if(auto pid=std::get_if<int32_t>(call.arguments()); pid && *pid>0) {
         AllowSetForegroundWindow(static_cast<DWORD>(*pid));
       } else {
         HWND previous = GetForegroundWindow();
+        palette_origin_ = previous;
         launcher_->RememberTarget(previous);
         if (clipboard_ && previous != GetHandle()) clipboard_->RememberTarget(previous);
       }

@@ -33,7 +33,40 @@ class PaletteProcess {
   final Future<dynamic> Function(MethodCall) handle;
   Process? _host;
   bool _closed = false;
-  Timer? _unload;
+  Timer? _unload, _preload;
+  bool _keepReady = false, _visible = false;
+  void keepReady(bool enabled) {
+    if (_closed || enabled == _keepReady) return;
+    _keepReady = enabled;
+    _preload?.cancel();
+    if (!enabled) {
+      if (!_visible && _host != null) _scheduleUnload(_host!);
+      return;
+    }
+    _unload?.cancel();
+    // Give the island's first frame priority over the optional second engine.
+    _preload = Timer(const Duration(milliseconds: 900), () {
+      _queue = _queue.catchError((Object _) {}).then((_) async {
+        if (_closed || !_keepReady || _host != null) return;
+        try {
+          await _start();
+        } on Exception {
+          // The next explicit invocation can retry or use the embedded view.
+        }
+      });
+    });
+  }
+
+  void _scheduleUnload(Process child) {
+    _unload?.cancel();
+    if (_keepReady || _closed) return;
+    _unload = Timer(const Duration(seconds: 15), () {
+      if (_host != child || _visible || _keepReady) return;
+      _host = null;
+      child.stdin.close();
+    });
+  }
+
   List<String> _recent = const [];
   Future<void> _queue = Future.value();
   Future<void> toggle(List<Object?> context) {
@@ -41,9 +74,7 @@ class PaletteProcess {
     return _queue;
   }
 
-  Future<void> _open(List<Object?> context) async {
-    if (_closed) return;
-    _unload?.cancel();
+  Future<void> _start() async {
     if (_host == null) {
       final child = await Process.start(Platform.resolvedExecutable, [
         '--oms-palette',
@@ -53,6 +84,8 @@ class PaletteProcess {
         return;
       }
       _host = child;
+      _visible = false;
+      if (!_keepReady) _scheduleUnload(child);
       child.stderr.drain<void>();
       child.stdin.done.catchError((Object _) {});
       child.exitCode.then((_) {
@@ -68,20 +101,20 @@ class PaletteProcess {
             return;
           if (msg[1] == 'dismissed') {
             _recent = (msg[2] as List).whereType<String>().take(12).toList();
-            _unload?.cancel();
-            // Close the input pipe before unloading. An outstanding stdin
-            // read can otherwise outlive the window and strand the engine.
-            _unload = Timer(const Duration(seconds: 15), () {
-              if (_host != child) return;
-              _host = null;
-              child.stdin.close();
-            });
+            _visible = false;
+            _scheduleUnload(child);
           } else if (msg[1] == 'presented') {
+            _visible = true;
             _unload?.cancel();
           }
           Object? result;
           try {
-            result = await handle(MethodCall(msg[1], msg[2]));
+            result = msg[1] == 'activate'
+                ? await Desktop.channel.invokeMethod<bool>(
+                    'activatePalette',
+                    child.pid,
+                  )
+                : await handle(MethodCall(msg[1], msg[2]));
           } on Exception {
             result = null;
           }
@@ -98,6 +131,12 @@ class PaletteProcess {
         },
       );
     }
+  }
+
+  Future<void> _open(List<Object?> context) async {
+    if (_closed) return;
+    _unload?.cancel();
+    if (_host == null) await _start();
     final child = _host;
     if (child == null || _closed) return;
     await Desktop.channel.invokeMethod<bool>('palette', child.pid);
@@ -112,6 +151,7 @@ class PaletteProcess {
 
   void dispose() {
     _closed = true;
+    _preload?.cancel();
     _unload?.cancel();
     _host?.stdin.close();
     _host = null;

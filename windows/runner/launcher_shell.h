@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <deque>
 #include <memory>
@@ -110,13 +111,28 @@ struct Results {
   const std::vector<std::wstring>& roots;
   const std::wstring& query;
   std::vector<Match> matches;
+  const std::atomic<unsigned>* latest = nullptr;
+  unsigned generation = 0;
+
+  // Superseded work must release the single search worker promptly. Never
+  // lock the UI mailbox for each directory entry or call COM from the UI.
+  bool Cancelled() const {
+    return latest && latest->load(std::memory_order_relaxed) != generation;
+  }
+
+  bool NameMatches(const wchar_t* name) const {
+    return FindNLSStringEx(LOCALE_NAME_INVARIANT, FIND_FROMSTART | NORM_IGNORECASE,
+                           name, -1, query.c_str(), -1, nullptr, nullptr,
+                           nullptr, 0) >= 0;
+  }
 
   void Add(const std::wstring& path) {
-    if (matches.size() >= kMaxMatches) return;
-    const auto name = path.substr(path.find_last_of(L'\\') + 1);
-    if (FindNLSStringEx(LOCALE_NAME_INVARIANT, FIND_FROMSTART | NORM_IGNORECASE,
-                         name.c_str(), -1, query.c_str(), -1, nullptr, nullptr,
-                         nullptr, 0) < 0) return;
+    if (Cancelled() || matches.size() >= kMaxMatches) return;
+    if (NameMatches(path.c_str() + (path.find_last_of(L'\\') + 1))) AddMatched(path);
+  }
+
+ private:
+  void AddMatched(const std::wstring& path) {
     bool scoped = false;
     for (auto& root : roots) {
       if (path.size() > root.size() && path[root.size()] == L'\\' &&
@@ -130,6 +146,7 @@ struct Results {
     matches.push_back({path, folder, folder || Document(path)});
   }
 
+ public:
   // The Windows index can be disabled or stale. Search the same folders
   // breadth-first with a hard limit on directory entries and elapsed time.
   void Shallow() {
@@ -137,7 +154,7 @@ struct Results {
     for (auto& path : roots) work.emplace_back(path, 0);
     unsigned budget = 5000;
     const auto end = GetTickCount64() + 160;
-    while (!work.empty() && matches.size() < kMaxMatches && budget && GetTickCount64() < end) {
+    while (!Cancelled() && !work.empty() && matches.size() < kMaxMatches && budget && GetTickCount64() < end) {
       auto [path, depth] = std::move(work.front());
       work.pop_front();
       if (LocalAttributes(path) == INVALID_FILE_ATTRIBUTES) continue;
@@ -147,14 +164,16 @@ struct Results {
       if (search == INVALID_HANDLE_VALUE) continue;
       std::unique_ptr<void, decltype(&FindClose)> close(search, FindClose);
       do {
-        if (!budget || matches.size() == kMaxMatches || GetTickCount64() >= end) return;
+        if (Cancelled() || !budget || matches.size() == kMaxMatches || GetTickCount64() >= end) return;
         --budget;
         if ((result.dwFileAttributes & kExcluded) || !wcscmp(result.cFileName, L".") ||
             !wcscmp(result.cFileName, L"..")) continue;
+        const bool descend = depth < 2 && (result.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+        const bool match = NameMatches(result.cFileName);
+        if (!descend && !match) continue;
         auto full = path + L"\\" + result.cFileName;
-        Add(full);
-        if (depth < 2 && (result.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-          work.emplace_back(std::move(full), depth + 1);
+        if (match) AddMatched(full);
+        if (descend) work.emplace_back(std::move(full), depth + 1);
       } while (FindNextFileW(search, &result));
     }
   }
@@ -162,7 +181,7 @@ struct Results {
   // Windows Search SQL is restricted to the file name column. Escape both
   // quoted literals and LIKE wildcards, including Windows folder names.
   bool Indexed() {
-    if (roots.empty()) return false;
+    if (Cancelled() || roots.empty()) return false;
     std::wstring sql = L"SELECT TOP 64 System.ItemPathDisplay FROM SYSTEMINDEX WHERE (";
     bool first = true;
     for (auto& path : roots) {
@@ -183,13 +202,13 @@ struct Results {
         FAILED(factory->GetDataSource(nullptr, CLSCTX_INPROC_SERVER,
             L"Provider=Search.CollatorDSO.1;Extended Properties='Application=Windows';",
             __uuidof(IDBInitialize), reinterpret_cast<IUnknown**>(source.GetAddressOf()))) ||
-        FAILED(source->Initialize()) || FAILED(source.As(&manager)) ||
+        Cancelled() || FAILED(source->Initialize()) || FAILED(source.As(&manager)) ||
         FAILED(manager->CreateSession(nullptr, __uuidof(IDBCreateCommand),
             reinterpret_cast<IUnknown**>(session.GetAddressOf()))) ||
         FAILED(session->CreateCommand(nullptr, __uuidof(ICommandText),
             reinterpret_cast<IUnknown**>(command.GetAddressOf()))) ||
         FAILED(command->SetCommandText(DBGUID_DEFAULT, sql.c_str())) ||
-        FAILED(command->Execute(nullptr, __uuidof(IRowset), nullptr, nullptr,
+        Cancelled() || FAILED(command->Execute(nullptr, __uuidof(IRowset), nullptr, nullptr,
             reinterpret_cast<IUnknown**>(rows.GetAddressOf()))) ||
         !rows || FAILED(rows.As(&accessor))) return false;
 
@@ -205,7 +224,7 @@ struct Results {
     HACCESSOR handle{};
     if (FAILED(accessor->CreateAccessor(DBACCESSOR_ROWDATA, 1, &binding,
                                         sizeof(Row), &handle, nullptr))) return false;
-    for (unsigned i = 0; i < 64 && matches.size() < kMaxMatches; ++i) {
+    for (unsigned i = 0; !Cancelled() && i < 64 && matches.size() < kMaxMatches; ++i) {
       DBCOUNTITEM count = 0;
       HROW row{};
       HROW* next = &row;

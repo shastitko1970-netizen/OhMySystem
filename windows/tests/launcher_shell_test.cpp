@@ -23,6 +23,18 @@ int main() {
   assert(results.matches.size() == 1 && !results.matches.front().openable);
   results.Add(results.matches.front().path);
   assert(results.matches.size() == 1);
+  std::atomic<unsigned> latest{4};
+  Results stale{roots, query, {}, &latest, 4};
+  assert(!stale.Cancelled());
+  ++latest;
+  assert(stale.Cancelled());
+  stale.Add(results.matches.front().path);
+  stale.Shallow();
+  assert(stale.matches.empty());
+  Results current{roots, query, {}, &latest, 5};
+  current.Shallow();
+  assert(current.matches.size() == 1);
+  assert(current.matches.front().path == results.matches.front().path);
   const std::wstring outside_query = L"CMakeLists.txt";
   Results outside{roots, outside_query, {}};
   outside.Add((base / L"CMakeLists.txt").wstring());

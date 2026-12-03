@@ -52,15 +52,22 @@ Future<void> settleRequest(WidgetTester t) async {
 
 void main() {
   test('release selection is numeric and opt-out excludes previews', () {
+    final nextMajor = int.parse(islandVersion.split('.').first) + 1;
     final all = [
-      fixture('0.5.13', preview: false),
-      fixture('0.5.14'),
+      fixture('$nextMajor.0.9', preview: false),
+      fixture('$nextMajor.0.10'),
       fixture('0.5.9'),
-      fixture('1.0.0', draft: true),
-      fixture('0.5.22-rc.2'),
+      fixture('$nextMajor.0.12', draft: true),
+      fixture('$nextMajor.0.22-rc.2'),
     ];
-    expect(IslandRelease.newest(all, previews: true)!.version, '0.5.14');
-    expect(IslandRelease.newest(all, previews: false)!.version, '0.5.13');
+    expect(
+      IslandRelease.newest(all, previews: true)!.version,
+      '$nextMajor.0.10',
+    );
+    expect(
+      IslandRelease.newest(all, previews: false)!.version,
+      '$nextMajor.0.9',
+    );
     expect(
       IslandRelease.newest([
         fixture(islandVersion),

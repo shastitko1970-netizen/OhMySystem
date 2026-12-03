@@ -145,6 +145,56 @@ class _Harness {
 }
 
 void main() {
+  testWidgets('clearing a pending search cancels native work and keeps focus', (
+    t,
+  ) async {
+    final h = _Harness(t);
+    await h.start();
+    await h.search('file oldquery');
+    await t.tap(find.byTooltip('Clear'));
+    await t.pump();
+    expect(h.callsFor('files'), ['oldquery', '']);
+    h.blocked.complete([]);
+    await t.pumpAndSettle();
+    expect(find.text('Quick access'), findsOneWidget);
+    expect(
+      t.widget<TextField>(find.byType(TextField)).focusNode!.hasPrimaryFocus,
+      isTrue,
+    );
+  });
+
+  testWidgets(
+    'fast edits only send the final query, without flashing a spinner',
+    (t) async {
+      final h = _Harness(t);
+      await h.start();
+      for (final value in ['pa', 'pap', 'paper']) {
+        t.testTextInput.enterText(value);
+        await t.pump(const Duration(milliseconds: 45));
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      }
+      await t.pump(const Duration(milliseconds: 145));
+      expect(h.callsFor('files'), ['paper']);
+      await t.pumpAndSettle();
+      expect(find.text('paper.txt', findRichText: true), findsOneWidget);
+    },
+  );
+
+  testWidgets('page navigation is clamped and keeps the query editable', (
+    t,
+  ) async {
+    final h = _Harness(t);
+    await h.start();
+    await h.search('file paper');
+    await h.key(LogicalKeyboardKey.pageDown);
+    await h.key(LogicalKeyboardKey.pageDown);
+    await h.key(LogicalKeyboardKey.enter);
+    expect(h.callsFor('launch'), ['file:3']);
+    await h.key(LogicalKeyboardKey.pageUp);
+    await h.key(LogicalKeyboardKey.enter);
+    expect(h.callsFor('launch'), ['file:3', 'file:1']);
+  });
+
   testWidgets(
     'edit during file search, repeat Backspace, Delete, select all and clear',
     (t) async {
@@ -186,7 +236,7 @@ void main() {
         expect(h.callsFor('private'), isEmpty);
         expect(h.callsFor('files'), isEmpty);
         await h.search('writer');
-        expect(find.text('Example Writer'), findsOneWidget);
+        expect(find.text('Example Writer', findRichText: true), findsOneWidget);
         await h.key(LogicalKeyboardKey.keyK, ctrl: true);
         final copy = tr('Копировать название', 'Copy name', 'Скопіювати назву');
         expect(find.text(copy), findsOneWidget);
@@ -224,8 +274,8 @@ void main() {
       await h.search('files paper');
       expect(h.callsFor('files'), ['paper']);
       expect(h.callsFor('private'), isEmpty);
-      expect(find.text('paper.txt'), findsOneWidget);
-      expect(find.text('paper folder'), findsOneWidget);
+      expect(find.text('paper.txt', findRichText: true), findsOneWidget);
+      expect(find.text('paper folder', findRichText: true), findsOneWidget);
       await h.key(LogicalKeyboardKey.keyK, ctrl: true);
       expect(find.text('Show in folder'), findsOneWidget);
       await t.tap(find.text('Copy path'));
@@ -253,6 +303,8 @@ void main() {
       expect(h.custom.notes, isTrue);
       expect(h.custom.clipboard, isFalse);
       await h.key(LogicalKeyboardKey.escape);
+      // Fast results no longer keep the frame scheduler alive with a spinner.
+      await t.pump(const Duration(milliseconds: 160));
       await t.pumpAndSettle();
       expect(h.callsFor('private'), ['personal']);
       h.calls.clear();
@@ -294,7 +346,7 @@ void main() {
       {'id': 'file:old', 'name': 'stale.txt', 'path': r'C:\Example\stale.txt'},
     ]);
     await t.pumpAndSettle();
-    expect(find.text('paper.txt'), findsOneWidget);
-    expect(find.text('stale.txt'), findsNothing);
+    expect(find.text('paper.txt', findRichText: true), findsOneWidget);
+    expect(find.text('stale.txt', findRichText: true), findsNothing);
   });
 }
