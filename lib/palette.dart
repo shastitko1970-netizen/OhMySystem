@@ -431,11 +431,12 @@ class _PaletteState extends State<PaletteScreen> {
           ClipboardData(text: file(e) ? detail[id]! : e.title),
         );
         ok = true;
-      } else if (mode == 'module' ||
+      } else if (target.startsWith('power:') ||
+          mode == 'module' ||
           builtins.any(
             (b) => b.id == target && b.group == CommandGroup.island,
           )) {
-        if (mode != 'module') host.remember(id);
+        if (mode != 'module' && !target.startsWith('power:')) host.remember(id);
         await widget.close();
         ok =
             await _api.invokeMethod<bool>(

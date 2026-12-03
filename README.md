@@ -33,6 +33,8 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.6.2 Experimental · Windows power commands.** Search for `shutdown`, `restart`, `sleep`, `hibernate`, `lock` or `logout`. Confirm in Windows or press Esc to cancel. Try `shutdown 30m` or `shutdown 2h`. The timer runs in OMS for up to 24 hours. Cancel with the × on the pill or `cancel shutdown`. Quitting OMS cancels it. Save work before confirming.
+
 **[Services](docs/connections.md)** opens Gmail, Drive, Calendar, ChatGPT, Dots, Notion and Telegram on the web. In Notes, choose **Copy and open** to prepare a handoff, then paste and review it yourself. OMS has no account access.
 
 Open the launcher from the magnifying glass, tray menu or **Ctrl+Alt+L**. Start typing immediately. Move with **↑** and **↓**, press **Enter** to run the highlighted result and **Esc** to go back. **Ctrl+K** opens actions for the selected item. **Ctrl+,** opens **Customize launcher**.

@@ -14,6 +14,29 @@ import 'package:island_bot/system_events.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('power actions use fixed ids and bounded multilingual timers', () {
+    final all = commands('Codex', false);
+    for (final q in ['shutdown', 'shutdawn', 'выключить ноут', 'вимкнути']) {
+      expect(rankCommands(all, q, []).first.id, 'power:off', reason: q);
+    }
+    for (final q in [
+      'shutdown 30m',
+      'выключить через 30 минут',
+      'вимкнути через 30 хв',
+    ]) {
+      expect(rankCommands(all, q, []).first.id, 'power:timer:30');
+    }
+    expect(shutdownMinutes('shutdown 2h'), 120);
+    for (final q in [
+      'shutdown 0',
+      'shutdown 1441',
+      'shutdown -3',
+      'shutdown 1m /f',
+    ]) {
+      expect(shutdownMinutes(q), isNull);
+    }
+    expect(rankCommands(all, 'cancel shutdown', []).first.id, 'power:cancel');
+  });
   setUp(() {
     uiLanguage = 'en';
   });
@@ -60,28 +83,31 @@ void main() {
     expect(rankCommands(all, 'проектxyz', []), isEmpty);
     expect(rankCommands(all, 'focus 25', []).first.id, 'timer25');
   });
-  test('rank preserves catalog ties and recent order within each match type', () {
-    LauncherEntry app(String id, String title, [String alias = '']) =>
-        LauncherEntry(id, title, Icons.apps, CommandGroup.app, alias);
-    final catalog = [
-      app('alias', 'Editor', 'studio'),
-      app('a', 'Studio Beta'),
-      app('b', 'Studio Pro'),
-      app('c', 'Studio Canary'),
-      app('middle', 'OMS Studio'),
-      app('exact', 'Studio'),
-    ];
-    const recents = ['alias', 'middle', 'c', 'alias'];
-    Iterable<String> ids(String q) =>
-        rankCommands(catalog, q, recents).map((e) => e.id);
-    expect(ids('  STUDIO '), ['exact', 'c', 'a', 'b', 'middle', 'alias']);
-    expect(ids(''), ['alias', 'middle', 'c', 'a', 'b', 'exact']);
-    expect(ids('beta  studio'), ['a']);
-    expect(ids('studio\teditor'), ['alias']);
-    expect(ids('ыегвшщ'), ids('studio'));
-    expect(rankCommands(catalog, '', [])..clear(), isEmpty);
-    expect(catalog, hasLength(6));
-  });
+  test(
+    'rank preserves catalog ties and recent order within each match type',
+    () {
+      LauncherEntry app(String id, String title, [String alias = '']) =>
+          LauncherEntry(id, title, Icons.apps, CommandGroup.app, alias);
+      final catalog = [
+        app('alias', 'Editor', 'studio'),
+        app('a', 'Studio Beta'),
+        app('b', 'Studio Pro'),
+        app('c', 'Studio Canary'),
+        app('middle', 'OMS Studio'),
+        app('exact', 'Studio'),
+      ];
+      const recents = ['alias', 'middle', 'c', 'alias'];
+      Iterable<String> ids(String q) =>
+          rankCommands(catalog, q, recents).map((e) => e.id);
+      expect(ids('  STUDIO '), ['exact', 'c', 'a', 'b', 'middle', 'alias']);
+      expect(ids(''), ['alias', 'middle', 'c', 'a', 'b', 'exact']);
+      expect(ids('beta  studio'), ['a']);
+      expect(ids('studio\teditor'), ['alias']);
+      expect(ids('ыегвшщ'), ids('studio'));
+      expect(rankCommands(catalog, '', [])..clear(), isEmpty);
+      expect(catalog, hasLength(6));
+    },
+  );
   for (final language in ['en', 'uk', 'ru']) {
     testWidgets(
       'Launcher hotkey, navigation, app picker and settings • $language',
@@ -106,6 +132,7 @@ void main() {
                   {'id': 'app:2', 'name': 'ChatGPT Beta'},
                 ],
                 'configure' => [true, true, true],
+                'powerConfirm' => call.arguments.toString().contains('30'),
                 'launch' => true,
                 _ => null,
               };
@@ -145,6 +172,36 @@ void main() {
               .hasPrimaryFocus,
           isTrue,
         );
+        for (final q in ['shutdown', 'shutdown 30m']) {
+          await t.enterText(find.byType(TextField), q);
+          await t.pump();
+          await t.testTextInput.receiveAction(TextInputAction.done);
+          await settle();
+          expect(
+            calls
+                .lastWhere((c) => c.method == 'powerConfirm')
+                .arguments
+                .toString()
+                .contains('30'),
+            q.endsWith('30m'),
+          );
+          if (q.endsWith('30m')) {
+            await t.pump(const Duration(seconds: 2));
+            expect(find.textContaining('29:'), findsOneWidget);
+            await t.tap(
+              find.byTooltip(
+                tr(
+                  'Отменить выключение',
+                  'Cancel shutdown',
+                  'Скасувати вимкнення',
+                ),
+              ),
+            );
+            await settle();
+            expect(find.textContaining('29:'), findsNothing);
+          }
+          await open();
+        }
         t.testTextInput.enterText('chatgpt');
         await t.pump();
         await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);

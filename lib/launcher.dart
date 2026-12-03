@@ -331,20 +331,109 @@ List<LauncherEntry> commands(String agent, bool hasTask) {
     'Представление задач',
     'Перегляд завдань',
   );
-  add('connections', Icons.hub_outlined, 'Connected services', 'Сервисы', 'Сервіси', 'integrations accounts интеграции інтеграції');
+  add(
+    'connections',
+    Icons.hub_outlined,
+    'Connected services',
+    'Сервисы',
+    'Сервіси',
+    'integrations accounts интеграции інтеграції',
+  );
   for (final service in ConnectionService.values) {
     final keywords = switch (service) {
       ConnectionService.gmail => 'mail inbox email письма почта пошта листи',
       ConnectionService.drive => 'files облако диск хмара',
       ConnectionService.calendar => 'schedule events календарь календар',
-      ConnectionService.telegram => 'messages чат сообщения повідомлення телеграм',
+      ConnectionService.telegram =>
+        'messages чат сообщения повідомлення телеграм',
       ConnectionService.notion => 'notebook pages заметки нотатки ноушен',
       ConnectionService.chatgpt => 'openai чатгпт',
       _ => 'dot cloud дот дотс',
     };
-    add(service.id, service.icon, 'Open ${service.title}', 'Открыть ${service.title}', 'Відкрити ${service.title}', keywords);
+    add(
+      service.id,
+      service.icon,
+      'Open ${service.title}',
+      'Открыть ${service.title}',
+      'Відкрити ${service.title}',
+      keywords,
+    );
   }
+  add(
+    'power:off',
+    Icons.power_settings_new,
+    'Shut down',
+    'Выключить компьютер',
+    'Вимкнути комп’ютер',
+    'shutdown shutdawn power off выключить ноут вимкнути ноутбук',
+  );
+  add(
+    'power:restart',
+    Icons.restart_alt,
+    'Restart',
+    'Перезагрузить',
+    'Перезавантажити',
+    'reboot перезагрузка',
+  );
+  add(
+    'power:lock',
+    Icons.lock_outline,
+    'Lock',
+    'Заблокировать',
+    'Заблокувати',
+    'lock screen блокировка',
+  );
+  add(
+    'power:logout',
+    Icons.logout,
+    'Sign out of Windows',
+    'Выйти из Windows',
+    'Вийти з Windows',
+    'logout logoff выход',
+  );
+  add(
+    'power:sleep',
+    Icons.bedtime_outlined,
+    'Sleep',
+    'Сон',
+    'Сон',
+    'спящий режим',
+  );
+  add(
+    'power:hibernate',
+    Icons.battery_saver_outlined,
+    'Hibernate',
+    'Гибернация',
+    'Гібернація',
+  );
+  add(
+    'power:cancel',
+    Icons.timer_off_outlined,
+    'Cancel shutdown',
+    'Отменить выключение',
+    'Скасувати вимкнення',
+    'cancel timer отмена таймера',
+  );
+  entries.add(powerTimer(30));
   return entries;
+}
+
+LauncherEntry powerTimer(int m) => LauncherEntry(
+  'power:timer:$m',
+  tr('Выключить через $m мин', 'Shut down in $m min', 'Вимкнути через $m хв'),
+  Icons.timer_outlined,
+  CommandGroup.island,
+  'shutdown timer таймер вимкнення',
+);
+
+int? shutdownMinutes(String query) {
+  final match = RegExp(
+    r'^(?:shut ?down|shutdawn|power off|выключить(?: ноут)?|вимкнути(?: ноутбук)?)\s+(?:(?:in|через)\s+)?([1-9]\d{0,3})\s*(m|min|minutes?|мин(?:ут[уы]?)?|хв(?:илин)?|h|ч|год)?$',
+  ).firstMatch(query.trim().toLowerCase());
+  if (match == null) return null;
+  final minutes =
+      int.parse(match[1]!) * ({'h', 'ч', 'год'}.contains(match[2]) ? 60 : 1);
+  return minutes <= 1440 ? minutes : null;
 }
 
 List<LauncherEntry> rankCommands(
@@ -353,6 +442,9 @@ List<LauncherEntry> rankCommands(
   List<String> recent,
 ) {
   final query = input.trim().toLowerCase();
+  final minutes = shutdownMinutes(query);
+  if (minutes != null && entries.any((e) => e.id == 'power:off'))
+    return [powerTimer(minutes)];
   if (query.isEmpty && recent.isEmpty) return List.of(entries);
   final weights = <String, int>{
     for (int i = recent.length - 1; i >= 0; i--) recent[i]: 20 - i,
@@ -393,6 +485,17 @@ List<LauncherEntry> _rank(
         score = 45;
       }
     }
+    if (e.id == 'power:off' &&
+        const {
+          'shutdown',
+          'shut down',
+          'shutdawn',
+          'power off',
+          'выключить',
+          'вимкнути',
+          'выключить ноут',
+        }.contains(query))
+      score = 150;
     if (weights.isNotEmpty) score += weights[e.id] ?? 0;
     (matches[score] ??= []).add(e);
   }

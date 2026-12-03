@@ -8,6 +8,7 @@ import 'agents.dart';
 import 'l10n.dart';
 
 import 'dart:async';
+import 'dart:io' show Process, Platform;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -465,6 +466,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     }
     if (call.method == 'command') {
       final id = call.arguments as String;
+      if (id.startsWith('power:')) return powerCommand(id);
       final e = commands(
         agentName,
         journal.latestFor(prefs.agent) != null,
@@ -521,6 +523,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       configure(prefs.copyWith(copilotApp: e.id));
       openSettings(8);
       return true;
+    }
+    if (e.id.startsWith('power:')) {
+      if (searching) closeLauncher();
+      return powerCommand(e.id);
     }
     final service = ConnectionService.fromId(e.id);
     if (service != null) {
@@ -600,6 +606,120 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
 
   bool settings = false, hovering = false, settling = false;
   Future<void> writes = Future.value();
+  Timer? powerTick;
+  int? powerDue;
+  bool powerBusy = false;
+  String get countdown {
+    final n = powerDue!;
+    return '${n ~/ 60}:${(n % 60).toString().padLeft(2, '0')}';
+  }
+
+  Future<bool> powerCommand(String id) async {
+    if (powerBusy) return false;
+    final channel = LauncherController.channel;
+    final minutes = int.tryParse(id.split(':').last);
+    final entry =
+        minutes != null &&
+            minutes >= 1 &&
+            minutes <= 1440 &&
+            id == 'power:timer:$minutes'
+        ? powerTimer(minutes)
+        : commands(
+            agentName,
+            false,
+          ).where((e) => e.id == id && id.startsWith('power:')).firstOrNull;
+    if (entry == null) return false;
+    powerBusy = true;
+    try {
+      if (id == 'power:cancel') {
+        final active = powerDue != null;
+        stopPower();
+        await channel.invokeMethod(
+          'powerInfo',
+          active
+              ? tr('Таймер отменён', 'Timer cancelled', 'Таймер скасовано')
+              : tr(
+                  'Нет активного таймера OMS',
+                  'No active OMS timer',
+                  'Немає активного таймера OMS',
+                ),
+        );
+        return true;
+      }
+      final hint = minutes != null
+          ? tr(
+              'Заменит текущий таймер. Выход из OMS отменит отсчёт.',
+              'Replaces any timer. Quitting OMS cancels it.',
+              'Замінить таймер. Вихід з OMS скасує відлік.',
+            )
+          : tr(
+              'Сохраните документы перед продолжением.',
+              'Save your work before continuing.',
+              'Збережіть документи перед продовженням.',
+            );
+      if (await channel.invokeMethod<bool>(
+                'powerConfirm',
+                '${entry.title}?\n\n$hint',
+              ) !=
+              true ||
+          !mounted)
+        return true;
+      if (minutes == null) return await performPower(id);
+      stopPower();
+      if (expanded) toggle();
+      wake();
+      setState(() => powerDue = minutes * 60);
+      powerTick = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (timer.tick < minutes * 60) {
+          setState(() => powerDue = minutes * 60 - timer.tick);
+          return;
+        }
+        stopPower();
+        unawaited(performPower('power:off'));
+      });
+      return true;
+    } finally {
+      powerBusy = false;
+    }
+  }
+
+  void stopPower() {
+    powerTick?.cancel();
+    setState(() => powerDue = null);
+    wake();
+  }
+
+  Future<bool> performPower(String id) async {
+    final channel = LauncherController.channel;
+    try {
+      final args = const {
+        'power:off': ['/s', '/t', '0'],
+        'power:restart': ['/r', '/t', '0'],
+        'power:logout': ['/l'],
+        'power:hibernate': ['/h'],
+      }[id];
+      if (args != null) {
+        final r = await Process.run(
+          '${Platform.environment["SystemRoot"]}\\System32\\shutdown.exe',
+          args,
+        );
+        if (r.exitCode == 0) return true;
+      } else if (await channel.invokeMethod<bool>('powerLocal', id) == true)
+        return true;
+    } on Exception {
+      /* Show a localized failure below. */
+    }
+    await channel.invokeMethod(
+      'powerInfo',
+      tr(
+        'Windows не выполнила команду. Проверьте параметры питания.',
+        'Windows could not complete the command. Check power settings.',
+        'Windows не виконала команду. Перевірте параметри живлення.',
+      ),
+    );
+    return false;
+  }
+
   Timer? idle;
   bool autoCollapsed = false, media = false, spotify = false;
   MascotSignal? mascotSignal;
@@ -848,6 +968,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       }
     }
     if (!mounted || !settling || expanded) return;
+    if (powerDue != null) {
+      wake();
+      return;
+    }
     if (MediaQuery.disableAnimationsOf(context)) {
       sleep.value = 1;
     } else {
@@ -1279,6 +1403,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    powerTick?.cancel();
     idle?.cancel();
     watchOutside(stop: true);
     hideSignal?.cancel();
@@ -1584,143 +1709,179 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     );
   }
 
-  Widget compact() => touch(
-    external && compactTask != null
-        ? tr('Открыть сессию', 'Open session')
-        : journal.threadFor(compactTask) != null
-        ? tr(
-            'Открыть чат $agentName',
-            'Open $agentName chat',
-            'Відкрити чат $agentName',
-          )
-        : tr('Раскрыть островок', 'Expand island'),
-    external && compactTask != null
-        ? () => jump(compactTask)
-        : journal.threadFor(compactTask) != null
-        ? () => jump(compactTask)
-        : toggle,
-    Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        const SizedBox(width: 48),
-        const SizedBox(width: 6),
-        if (busy) ...[
-          if (!MediaQuery.disableAnimationsOf(context))
-            SizedBox.square(
-              dimension: 13,
-              child: RepaintBoundary(child: _AgentSpin(color: accent)),
-            )
-          else
-            Icon(Icons.terminal_rounded, color: accent, size: 14),
-          const SizedBox(width: 5),
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    active.length == 1
-                        ? '$agentName'
-                        : '$agentName ×${active.length}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      height: 1.1,
-                      fontWeight: FontWeight.w600,
-                    ),
+  Widget compact() => powerDue != null
+      ? Padding(
+          padding: const EdgeInsets.only(left: 48),
+          child: Row(
+            children: [
+              Icon(Icons.power_settings_new, color: accent, size: 16),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    countdown,
+                    style: TextStyle(color: accent, fontSize: 16),
                   ),
-                  Text(
-                    elapsed,
-                    style: TextStyle(
-                      color: accent,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ] else if (unread)
-          Icon(
-            interrupted
-                ? Icons.stop_circle_outlined
-                : Icons.mark_chat_unread_rounded,
-            color: accent,
-            size: 18,
-          )
-        else
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                timer.done
-                    ? tr('Готово', 'Done')
-                    : timer.running ||
-                          timer.remaining.inSeconds != timer.minutes * 60
-                    ? timer.label
-                    : clockLabel(now.hour, now.minute),
-                style: TextStyle(
-                  color: timer.running || timer.done ? accent : ink,
-                  fontSize: timer.done ? 14 : 17,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-            ),
+              IconButton(
+                tooltip: tr(
+                  'Отменить выключение',
+                  'Cancel shutdown',
+                  'Скасувати вимкнення',
+                ),
+                onPressed: stopPower,
+                icon: Icon(Icons.close, color: accent, size: 16),
+                constraints: const BoxConstraints.tightFor(
+                  width: 32,
+                  height: 34,
+                ),
+                padding: EdgeInsets.zero,
+              ),
+            ],
           ),
-        for (final k in prefs.pins)
-          touch(
-            k == TileKind.codex ? agentName : tileLabels[k]!.$1,
-            () => openPin(k),
-            SizedBox.square(
-              dimension: 36,
-              child: Center(
-                child: k == TileKind.calendar
-                    ? Text(
-                        now.day.toString(),
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: accent,
+        )
+      : touch(
+          external && compactTask != null
+              ? tr('Открыть сессию', 'Open session')
+              : journal.threadFor(compactTask) != null
+              ? tr(
+                  'Открыть чат $agentName',
+                  'Open $agentName chat',
+                  'Відкрити чат $agentName',
+                )
+              : tr('Раскрыть островок', 'Expand island'),
+          external && compactTask != null
+              ? () => jump(compactTask)
+              : journal.threadFor(compactTask) != null
+              ? () => jump(compactTask)
+              : toggle,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const SizedBox(width: 48),
+              const SizedBox(width: 6),
+              if (busy) ...[
+                if (!MediaQuery.disableAnimationsOf(context))
+                  SizedBox.square(
+                    dimension: 13,
+                    child: RepaintBoundary(child: _AgentSpin(color: accent)),
+                  )
+                else
+                  Icon(Icons.terminal_rounded, color: accent, size: 14),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          active.length == 1
+                              ? '$agentName'
+                              : '$agentName ×${active.length}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.1,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      )
-                    : Icon(tileLabels[k]!.$2, size: 17, color: accent),
-              ),
-            ),
-          ),
-        if (focusWidth > 0) slot(focusWidth, 76, focusChip()),
-        if (musicWidth > 0) slot(musicWidth, 104, miniPlayer(true)),
-        if (banner > 0)
-          SizedBox(
-            width: messageWidth * banner,
-            child: ClipRect(
-              child: OverflowBox(
-                minWidth: messageWidth,
-                maxWidth: messageWidth,
-                alignment: Alignment.centerLeft,
-                child: Opacity(
-                  opacity: banner,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 12, right: 2),
-                    child: noticeContent(),
+                        Text(
+                          elapsed,
+                          style: TextStyle(
+                            color: accent,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ] else if (unread)
+                Icon(
+                  interrupted
+                      ? Icons.stop_circle_outlined
+                      : Icons.mark_chat_unread_rounded,
+                  color: accent,
+                  size: 18,
+                )
+              else
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      timer.done
+                          ? tr('Готово', 'Done')
+                          : timer.running ||
+                                timer.remaining.inSeconds != timer.minutes * 60
+                          ? timer.label
+                          : clockLabel(now.hour, now.minute),
+                      style: TextStyle(
+                        color: timer.running || timer.done ? accent : ink,
+                        fontSize: timer.done ? 14 : 17,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
+              for (final k in prefs.pins)
+                touch(
+                  k == TileKind.codex ? agentName : tileLabels[k]!.$1,
+                  () => openPin(k),
+                  SizedBox.square(
+                    dimension: 36,
+                    child: Center(
+                      child: k == TileKind.calendar
+                          ? Text(
+                              now.day.toString(),
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: accent,
+                              ),
+                            )
+                          : Icon(tileLabels[k]!.$2, size: 17, color: accent),
+                    ),
+                  ),
+                ),
+              if (focusWidth > 0) slot(focusWidth, 76, focusChip()),
+              if (musicWidth > 0) slot(musicWidth, 104, miniPlayer(true)),
+              if (banner > 0)
+                SizedBox(
+                  width: messageWidth * banner,
+                  child: ClipRect(
+                    child: OverflowBox(
+                      minWidth: messageWidth,
+                      maxWidth: messageWidth,
+                      alignment: Alignment.centerLeft,
+                      child: Opacity(
+                        opacity: banner,
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 12, right: 2),
+                          child: noticeContent(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              touch(
+                tr('Раскрыть меню', 'Expand menu'),
+                toggle,
+                SizedBox(
+                  width: 26,
+                  height: 36,
+                  child: Icon(
+                    Icons.expand_more_rounded,
+                    size: 18,
+                    color: muted,
                   ),
                 ),
               ),
-            ),
+            ],
           ),
-        touch(
-          tr('Раскрыть меню', 'Expand menu'),
-          toggle,
-          SizedBox(
-            width: 26,
-            height: 36,
-            child: Icon(Icons.expand_more_rounded, size: 18, color: muted),
-          ),
-        ),
-      ],
-    ),
-  );
+        );
 
   Widget focusPanel() => Column(
     children: [

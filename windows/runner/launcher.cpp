@@ -5,6 +5,8 @@
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 #include <shlobj.h>
+#include <powrprof.h>
+
 #include <wincodec.h>
 #include <winrt/base.h>
 #include <wrl/client.h>
@@ -283,7 +285,20 @@ struct Launcher::State {
       if (closing) return result->Error("closing");
       const auto& name = call.method_name();
       const auto* arg = call.arguments();
-      if (name == "apps") {
+      if (name == "powerConfirm" || name == "powerInfo" || name == "powerLocal") {
+        const auto* text = arg ? std::get_if<std::string>(arg) : nullptr;
+        if (!text) return result->Success(Value(false));
+        if (name == "powerLocal") {
+          const bool ok = (*text == "power:lock" && LockWorkStation()) ||
+              (*text == "power:sleep" && IsPwrSuspendAllowed() && SetSuspendState(FALSE,FALSE,FALSE));
+          return result->Success(Value(ok));
+        }
+        const bool confirm = name == "powerConfirm";
+        const auto message = winrt::to_hstring(*text);
+        const int answer = MessageBoxW(nullptr, message.c_str(), L"Oh My System",
+            MB_TOPMOST | MB_SETFOREGROUND | (confirm ? MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING : MB_OK | MB_ICONINFORMATION));
+        return result->Success(Value(answer == IDYES));
+      } else if (name == "apps") {
         const auto* refresh = arg ? std::get_if<bool>(arg) : nullptr;
         if ((!refresh || !*refresh) && loaded && GetTickCount64() - loaded < 300000) {
           return result->Success(Entries());
