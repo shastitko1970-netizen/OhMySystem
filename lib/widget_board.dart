@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'desktop.dart';
 import 'notebook.dart';
+import 'island_storage.dart';
 import 'preferences.dart';
 import 'widget_layout.dart';
 import 'widget_tiles.dart';
@@ -14,12 +15,16 @@ class WidgetBoard extends StatefulWidget {
     super.key,
     required this.colors,
     required this.tiles,
+    this.pins = const [],
+    this.pin,
     required this.data,
     required this.change,
     required this.active,
   });
   final IslandColors colors;
   final List<TileSpec> tiles;
+  final List<TileKind> pins;
+  final ValueChanged<TileKind>? pin;
   final ValueChanged<List<TileSpec>> change;
   final TileData data;
   final bool active;
@@ -38,7 +43,14 @@ class _BoardState extends State<WidgetBoard> {
   @override
   void initState() {
     super.initState();
+    IslandStorage.instance.addListener(loadNotes);
     loadNotes();
+  }
+
+  @override
+  void dispose() {
+    IslandStorage.instance.removeListener(loadNotes);
+    super.dispose();
   }
 
   @override
@@ -186,6 +198,22 @@ class _BoardState extends State<WidgetBoard> {
             label: true,
           ),
         ] else if (selection != null) ...[
+          if (widget.pin != null)
+            tool(
+              widget.pins.contains(selection)
+                  ? 'Открепить'
+                  : widget.pins.length >= 3
+                  ? 'Уже закреплено три виджета'
+                  : 'В таблетку',
+              widget.pins.contains(selection)
+                  ? Icons.push_pin_rounded
+                  : Icons.push_pin_outlined,
+              widget.pins.length >= 3 && !widget.pins.contains(selection)
+                  ? null
+                  : () => widget.pin!(selection!),
+              active: widget.pins.contains(selection),
+              label: roomy && widget.pins.length < 3,
+            ),
           tool(
             'Убрать',
             Icons.remove_circle_outline_rounded,

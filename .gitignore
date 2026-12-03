@@ -21,3 +21,5 @@ docs/*.png
 !docs/widget-editor.png
 !docs/palette.png
 !docs/focus.png
+!docs/events.png
+!docs/settings.png

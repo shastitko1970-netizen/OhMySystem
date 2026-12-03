@@ -1,4 +1,5 @@
 import 'widget_layout.dart';
+import 'system_events.dart';
 
 import 'dart:convert';
 import 'dart:io';
@@ -83,6 +84,8 @@ class IslandPreferences {
     this.desktopStatus = true,
     this.clipboardEnabled = false,
     this.tiles = starterTiles,
+    this.pins = const [],
+    this.events = const EventPreferences(),
     this.clipboardShortcut = 'auto',
     this.clipboardPersistent = false,
     this.customColors,
@@ -93,6 +96,18 @@ class IslandPreferences {
   final bool desktopStatus;
   final bool clipboardEnabled;
   final List<TileSpec> tiles;
+  final List<TileKind> pins;
+  final EventPreferences events;
+
+  IslandPreferences pin(TileKind k) {
+    final next = [...pins];
+    if (!next.remove(k)) {
+      if (next.length >= 3) return this;
+      next.add(k);
+    }
+    return copyWith(pins: next);
+  }
+
   final String clipboardShortcut;
   final bool clipboardPersistent;
   final IslandColors? customColors;
@@ -106,6 +121,8 @@ class IslandPreferences {
     bool? desktopStatus,
     bool? clipboardEnabled,
     List<TileSpec>? tiles,
+    List<TileKind>? pins,
+    EventPreferences? events,
     String? clipboardShortcut,
     bool? clipboardPersistent,
     IslandColors? colors,
@@ -116,6 +133,8 @@ class IslandPreferences {
     desktopStatus: desktopStatus ?? this.desktopStatus,
     clipboardEnabled: clipboardEnabled ?? this.clipboardEnabled,
     tiles: tiles ?? this.tiles,
+    pins: pins ?? this.pins,
+    events: events ?? this.events,
     clipboardShortcut: clipboardShortcut ?? this.clipboardShortcut,
     clipboardPersistent: clipboardPersistent ?? this.clipboardPersistent,
     customColors: resetColors ? null : colors ?? customColors,
@@ -157,6 +176,18 @@ class IslandPreferences {
         desktopStatus: data['desktopStatus'] != false,
         clipboardEnabled: data['clipboardEnabled'] == true,
         tiles: readTiles(data['tiles']),
+        events: EventPreferences.read(data['events']),
+        pins: data['pins'] is List
+            ? (data['pins'] as List)
+                  .map(
+                    (v) =>
+                        TileKind.values.where((k) => k.name == v).firstOrNull,
+                  )
+                  .whereType<TileKind>()
+                  .toSet()
+                  .take(3)
+                  .toList()
+            : const [],
         clipboardShortcut:
             const [
               'Ctrl+Alt+V',
@@ -196,6 +227,8 @@ class IslandPreferences {
           'desktopStatus': desktopStatus,
           'clipboardEnabled': clipboardEnabled,
           'tiles': tiles.map((e) => e.toJson()).toList(),
+          'events': events.toJson(),
+          'pins': pins.map((k) => k.name).toList(),
           'clipboardShortcut': clipboardShortcut,
           'clipboardPersistent': clipboardPersistent,
           if (customColors != null) 'colors': customColors!.toJson(),

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'codex_events.dart';
 import 'codex_thread.dart';
+import 'codex_markdown.dart';
 import 'history_store.dart';
 import 'preferences.dart';
 
@@ -171,6 +172,16 @@ class SessionJournal extends ChangeNotifier {
         latest = t;
     }
     return latest;
+  }
+
+  String? threadFor(String? id) {
+    final thread = _tasks[id]?.threadId;
+    return codexThreadUri(thread) == null ? null : thread;
+  }
+
+  String? get latestLinkedId {
+    final latest = _latest;
+    return threadFor(latest?.id) == null ? null : latest?.id;
   }
 
   String? get latestProject => _latest?.title;
@@ -979,14 +990,7 @@ class _SessionBoardState extends State<SessionBoard> {
             child: answer
                 ? SingleChildScrollView(
                     key: ValueKey(('answer', t.id)),
-                    child: SelectableText(
-                      t.answer,
-                      style: TextStyle(
-                        color: c.text,
-                        fontSize: 14,
-                        height: 1.48,
-                      ),
-                    ),
+                    child: CodexMarkdown(text: t.answer, colors: c),
                   )
                 : ListView(
                     key: ValueKey(('steps', t.id)),

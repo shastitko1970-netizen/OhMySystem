@@ -17,6 +17,7 @@
 #include "workspace_bridge.h"
 #include "clipboard_bridge.h"
 #include "vault_bridge.h"
+#include "system_bridge.h"
 #include "resource.h"
 
 namespace {
@@ -27,10 +28,12 @@ constexpr UINT_PTR kRetryTray = WM_APP + 3;
 constexpr UINT_PTR kRetryHotkey = WM_APP + 5;
 constexpr UINT_PTR kCloseDeadline = WM_APP + 6;
 constexpr UINT kFinishClose = WM_APP + 7;
+constexpr UINT_PTR kOutsideClick = WM_APP + 8;
 constexpr UINT kToggle = 1;
 constexpr UINT kExit = 2;
 constexpr UINT kWorkspace = 3;
 constexpr UINT kClipboard = 4;
+constexpr UINT kSettings = 5;
 constexpr int kClipboardHotkey = 0x492;
 constexpr int kTopGap = 10;
 
@@ -63,7 +66,7 @@ int ShortcutIndex(const std::string& name) {
   return -1;
 }
 
-std::string PickWidgetPhoto(HWND owner) {
+std::string PickLocalItem(HWND owner, bool folder) {
   using Microsoft::WRL::ComPtr;
   ComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
@@ -71,10 +74,12 @@ std::string PickWidgetPhoto(HWND owner) {
   const COMDLG_FILTERSPEC files[] = {{L"Изображения", L"*.jpg;*.jpeg;*.png;*.webp"}};
   FILEOPENDIALOGOPTIONS options{};
   if (FAILED(dialog->GetOptions(&options)) ||
-      FAILED(dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST |
+      FAILED(dialog->SetOptions(options | FOS_FORCEFILESYSTEM |
+                                (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST) |
                                 FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR | FOS_DONTADDTORECENT)) ||
-      FAILED(dialog->SetFileTypes(1, files)) ||
-      FAILED(dialog->SetTitle(L"Выберите фотографию для островка")) ||
+      (!folder && FAILED(dialog->SetFileTypes(1, files))) ||
+      FAILED(dialog->SetTitle(folder ? L"Выберите папку для хранения данных IslandBot"
+                                     : L"Выберите фотографию для островка")) ||
       FAILED(dialog->Show(owner))) return {};
   ComPtr<IShellItem> item;
   PWSTR raw = nullptr;
@@ -82,14 +87,20 @@ std::string PickWidgetPhoto(HWND owner) {
       FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &raw))) return {};
   const std::wstring path(raw);
   CoTaskMemFree(raw);
-  if (path.size() < 4 || path[1] != L':' || path[2] != L'\\') return {};
+  if (path.size() < 3 || path[1] != L':' || path[2] != L'\\') return {};
   const auto drive = GetDriveTypeW(path.substr(0, 3).c_str());
   if (drive != DRIVE_FIXED && drive != DRIVE_REMOVABLE && drive != DRIVE_RAMDISK)
     return {};
+  if (folder) return winrt::to_string(path);
   const auto* ext = wcsrchr(path.c_str(), L'.');
   if (!ext || (_wcsicmp(ext, L".jpg") && _wcsicmp(ext, L".jpeg") &&
                _wcsicmp(ext, L".png") && _wcsicmp(ext, L".webp"))) return {};
   return winrt::to_string(path);
+}
+
+bool MouseButtonDown() {
+  return ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) |
+           GetAsyncKeyState(VK_MBUTTON)) & 0x8000) != 0;
 }
 
 // Blend the horizontal outline at each row. The inverse cosine describes
@@ -250,6 +261,35 @@ void FlutterWindow::OpenClipboardHistory() {
   clipboard_->Open();
 }
 
+// NOACTIVATE windows receive no reliable focus-loss notification. While a
+// panel is open, sample only mouse button edges. Keep hit testing in Win32.
+void FlutterWindow::CheckOutsideClick() {
+  if (!watching_outside_) return;
+  const bool down = MouseButtonDown();
+  const bool pressed = down && !button_down_;
+  button_down_ = down;
+  if (!pressed || !channel_ || own_dialog_ || closing_ || !IsWindowEnabled(GetHandle()) ||
+      !IsWindowVisible(GetHandle()) || IsIconic(GetHandle()) ||
+      GetCapture() || (workspace_ && workspace_->busy())) return;
+  POINT cursor{};
+  if (!GetCursorPos(&cursor)) return;
+  if (tray_.hWnd) {
+    NOTIFYICONIDENTIFIER icon{};
+    icon.cbSize = sizeof(icon);
+    icon.hWnd = tray_.hWnd;
+    icon.uID = tray_.uID;
+    RECT bounds{};
+    if (SUCCEEDED(Shell_NotifyIconGetRect(&icon, &bounds)) && PtInRect(&bounds, cursor))
+      return;
+  }
+  const HWND target = WindowFromPoint(cursor);
+  DWORD process = 0;
+  if (!target || !GetWindowThreadProcessId(target, &process) ||
+      process == GetCurrentProcessId() || GetAncestor(target, GA_ROOTOWNER) == GetHandle())
+    return;
+  channel_->InvokeMethod("outsideClick", nullptr);
+}
+
 bool FlutterWindow::BindClipboardHotkey(int binding) {
   if (clipboard_hotkey_ == binding) return true;
   const auto& shortcut = kShortcuts[binding];
@@ -289,18 +329,26 @@ void FlutterWindow::ShowMenu() {
   const auto keys = Compact(ShortcutName(clipboard_hotkey_));
   if (!keys.empty()) label += L"\t" + std::wstring(keys.begin(), keys.end());
   AppendMenuW(menu, MF_STRING, kClipboard, label.c_str());
+  AppendMenuW(menu, MF_STRING, kSettings, L"Настройки");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (tray_.hWnd ? MF_ENABLED : MF_GRAYED), kToggle,
               IsWindowVisible(GetHandle()) ? L"Скрыть" : L"Показать");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kExit, L"Выход");
+  own_dialog_ = true;
   const int selection = TrackPopupMenuEx(
       menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, cursor.x,
       cursor.y, GetHandle(), nullptr);
+  own_dialog_ = false;
+  button_down_ = MouseButtonDown();
   DestroyMenu(menu);
   PostMessage(GetHandle(), WM_NULL, 0, 0);
   if (selection == kClipboard) OpenClipboardHistory();
   if (selection == kWorkspace) OpenWorkspace();
+  if (selection == kSettings && channel_) {
+    RestoreIsland();
+    channel_->InvokeMethod("openSettings", nullptr);
+  }
   if (selection == kToggle) ToggleVisibility();
   if (selection == kExit) PostMessage(GetHandle(), WM_CLOSE, 0, 0);
 }
@@ -329,6 +377,8 @@ bool FlutterWindow::OnCreate() {
   clipboard_ = std::make_unique<ClipboardBridge>(
       flutter_controller_->engine()->messenger(), GetHandle());
   vault_ = std::make_unique<VaultBridge>(
+      flutter_controller_->engine()->messenger(), GetHandle());
+  system_ = std::make_unique<SystemBridge>(
       flutter_controller_->engine()->messenger(), GetHandle());
   UseDefaultClipboardHotkey();
   media_ = std::make_unique<MediaBridge>(flutter_controller_->engine()->messenger());
@@ -378,8 +428,32 @@ bool FlutterWindow::OnCreate() {
         KillTimer(GetHandle(), kRetryHotkey);
       }
       result->Success(flutter::EncodableValue(ShortcutName(clipboard_hotkey_)));
-    } else if (call.method_name() == "pickWidgetPhoto") {
-      const auto path = PickWidgetPhoto(GetHandle());
+    } else if (call.method_name() == "watchOutside") {
+      const auto* enabled = std::get_if<bool>(call.arguments());
+      if (!enabled) {
+        result->Error("invalid_mode", "Expected a boolean.");
+        return;
+      }
+      if (*enabled != watching_outside_) {
+        watching_outside_ = *enabled;
+        if (*enabled) {
+          button_down_ = MouseButtonDown();
+          SetTimer(GetHandle(), kOutsideClick, 18, nullptr);
+        } else {
+          KillTimer(GetHandle(), kOutsideClick);
+        }
+      }
+      result->Success();
+    } else if (call.method_name() == "pickWidgetPhoto" ||
+               call.method_name() == "pickStorageFolder") {
+      if (own_dialog_) {
+        result->Success();
+        return;
+      }
+      own_dialog_ = true;
+      const auto path = PickLocalItem(GetHandle(), call.method_name() == "pickStorageFolder");
+      own_dialog_ = false;
+      button_down_ = MouseButtonDown();
       if (path.empty()) result->Success();
       else result->Success(flutter::EncodableValue(path));
     } else if (call.method_name() == "interactive") {
@@ -415,6 +489,8 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  KillTimer(GetHandle(), kOutsideClick);
+  system_.reset();
   KillTimer(GetHandle(), kNearbyCursor);
   KillTimer(GetHandle(), kRetryHotkey);
   KillTimer(GetHandle(), kCloseDeadline);
@@ -450,6 +526,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               LPARAM const lparam) noexcept {
   if (clipboard_ && clipboard_->HandleMessage(message, wparam)) return 0;
   if (vault_ && vault_->HandleMessage(message)) return 0;
+  if (system_ && system_->HandleMessage(message, wparam, lparam)) return 0;
   if (message == taskbar_created_ && taskbar_created_ && flutter_controller_) {
     PositionIsland();
     AddTrayIcon();
@@ -489,6 +566,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (closing_) DestroyWindow(hwnd);
       return 0;
     case WM_TIMER:
+      if (wparam == kOutsideClick) {
+        CheckOutsideClick();
+        return 0;
+      }
       if (wparam == kCloseDeadline && closing_) {
         DestroyWindow(hwnd);
         return 0;

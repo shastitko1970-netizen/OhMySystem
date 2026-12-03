@@ -1,6 +1,11 @@
 import 'dart:ffi' as ffi;
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'notebook.dart' show notebookWebUri;
+
 final _uuid = RegExp(
   r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$',
   caseSensitive: false,
@@ -23,6 +28,17 @@ Future<void> openCodexThread(Uri uri) async {
       codexThreadUri(uri.pathSegments.single) != uri) {
     throw const FormatException();
   }
+  _launch(uri);
+}
+
+Future<void> openCodexWebLink(Uri uri) async {
+  if (!Platform.isWindows || notebookWebUri(uri.toString()) != uri) {
+    throw const FormatException();
+  }
+  _launch(uri);
+}
+
+void _launch(Uri uri) {
   final ole = ffi.DynamicLibrary.open('ole32.dll');
   final allocate = ole
       .lookupFunction<
@@ -46,9 +62,78 @@ Future<void> openCodexThread(Uri uri) async {
     final address = memory.cast<ffi.Uint16>();
     address.asTypedList(units.length).setAll(0, units);
     if (launch(0, ffi.nullptr, address, ffi.nullptr, ffi.nullptr, 1) <= 32) {
-      throw StateError('Не удалось открыть Codex');
+      throw StateError('Не удалось открыть ссылку');
     }
   } finally {
     free(memory);
+  }
+}
+
+/// For the compact header. A failed launch never overwrites the clipboard.
+class CodexThreadButton extends StatefulWidget {
+  const CodexThreadButton({
+    super.key,
+    required this.threadId,
+    required this.color,
+    this.openThread = openCodexThread,
+  });
+  final String threadId;
+  final Color color;
+  final Future<void> Function(Uri) openThread;
+  @override
+  State<CodexThreadButton> createState() => _CodexThreadButtonState();
+}
+
+class _CodexThreadButtonState extends State<CodexThreadButton> {
+  Uri? failed, copied;
+  bool pending = false;
+
+  Future<void> tap(Uri uri) async {
+    if (pending) return;
+    pending = true;
+    try {
+      if (failed == uri) {
+        await Clipboard.setData(ClipboardData(text: uri.toString()));
+        if (mounted)
+          setState(() {
+            copied = uri;
+            failed = null;
+          });
+      } else {
+        await widget.openThread(uri);
+      }
+    } catch (_) {
+      if (mounted) setState(() => failed = uri);
+    } finally {
+      pending = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = codexThreadUri(widget.threadId);
+    if (uri == null) return const SizedBox.shrink();
+    return Tooltip(
+      message: failed == uri
+          ? 'Не удалось открыть чат. Скопировать ссылку'
+          : 'Открыть чат в Codex',
+      child: InkWell(
+        onTap: () => tap(uri),
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 28,
+          height: 24,
+          child: Icon(
+            failed == uri
+                ? Icons.copy_rounded
+                : copied == uri
+                ? Icons.done_rounded
+                : Icons.open_in_new_rounded,
+            size: 16,
+            color: widget.color,
+          ),
+        ),
+      ),
+    );
   }
 }

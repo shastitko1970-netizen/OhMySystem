@@ -26,6 +26,7 @@ class WorkspacePanel extends StatefulWidget {
     required this.clips,
     required this.clipRequest,
     required this.onClose,
+    this.onSettings,
   });
   final IslandColors colors;
   final IslandPreferences preferences;
@@ -38,6 +39,7 @@ class WorkspacePanel extends StatefulWidget {
   final ValueNotifier<int> section, clipRequest;
   final ClipboardHistory clips;
   final VoidCallback onClose;
+  final VoidCallback? onSettings;
   @override
   State<WorkspacePanel> createState() => _WorkspacePanelState();
 }
@@ -213,7 +215,17 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                             hotkey ? 'Ctrl + Alt + I' : 'Рабочая панель',
                             style: TextStyle(color: c.muted, fontSize: 12),
                           ),
-                        const SizedBox(width: 10),
+                        if (widget.onSettings != null)
+                          IconButton(
+                            tooltip: 'Настройки IslandBot',
+                            onPressed: widget.onSettings,
+                            icon: Icon(
+                              Icons.settings_rounded,
+                              size: 18,
+                              color: c.accent,
+                            ),
+                          ),
+                        const SizedBox(width: 6),
                       ],
                     ),
                   ),
@@ -368,6 +380,10 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                                             builder: (_, _) => WidgetBoard(
                                               colors: c,
                                               tiles: widget.preferences.tiles,
+                                              pins: widget.preferences.pins,
+                                              pin: (k) => widget.configure(
+                                                widget.preferences.pin(k),
+                                              ),
                                               data: widget.tilesData(),
                                               active: index == 4,
                                               change: (tiles) =>

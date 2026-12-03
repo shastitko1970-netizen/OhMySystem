@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'island_storage.dart';
 import 'preferences.dart';
 
 /// The same check is used at edit time and immediately before launching a URL.
@@ -133,20 +134,18 @@ class NotebookEntry {
 }
 
 class NotebookStore {
-  const NotebookStore({this.directory});
+  const NotebookStore({this.directory, this.storage});
   final Directory? directory;
-  File get _file {
-    final root = Platform.environment['LOCALAPPDATA'];
-    if (directory == null && (root == null || root.isEmpty)) {
-      throw const FileSystemException('Нет локального профиля');
-    }
-    final folder =
-        directory ?? Directory('$root${Platform.pathSeparator}IslandBot');
-    return File.fromUri(folder.uri.resolve('notebook.json'));
+  final IslandStorage? storage;
+  IslandStorage get _storage => storage ?? IslandStorage.instance;
+
+  Future<T> _use<T>(Future<T> Function(File) action) {
+    Future<T> apply(Directory folder) =>
+        action(File.fromUri(folder.uri.resolve('notebook.json')));
+    return directory == null ? _storage.run(apply) : apply(directory!);
   }
 
-  Future<List<NotebookEntry>> load() async {
-    final file = _file;
+  Future<List<NotebookEntry>> load() => _use((file) async {
     String data;
     try {
       data = await file.readAsString();
@@ -163,31 +162,45 @@ class NotebookStore {
     if (entries.map((e) => e.id).toSet().length != entries.length)
       throw const FormatException();
     return entries;
-  }
+  });
 
   Future<void> save(List<NotebookEntry> entries) async {
-    final file = _file;
-    await file.parent.create(recursive: true);
-    final temp = File(
-      '${file.path}.$pid.${DateTime.now().microsecondsSinceEpoch}.tmp',
-    );
-    try {
-      await temp.writeAsString(
-        jsonEncode({'version': 1, 'entries': entries}),
-        flush: true,
+    await _use((file) async {
+      await file.parent.create(recursive: true);
+      final temp = File(
+        '${file.path}.$pid.${DateTime.now().microsecondsSinceEpoch}.tmp',
       );
-      await temp.rename(file.path);
-    } finally {
       try {
-        if (await temp.exists()) await temp.delete();
-      } on FileSystemException {
-        // Never remove the previous notebook when replacing it failed.
+        await temp.writeAsString(
+          jsonEncode({'version': 1, 'entries': entries}),
+          flush: true,
+        );
+        await temp.rename(file.path);
+      } finally {
+        try {
+          if (await temp.exists()) await temp.delete();
+        } on FileSystemException {
+          // Never remove the previous notebook when replacing it failed.
+        }
       }
-    }
+    });
+    if (directory == null) _storage.notesChanged();
   }
 }
 
 enum _Filter { all, notes, links }
+
+// Panels are disposed on tab changes. Keep just the draft values for each
+// notebook in memory, without retaining any widget, focus node or controller.
+final _drafts = Expando<_Draft>();
+
+class _Draft {
+  _Draft(this.id, this.link, this.pinned, this.title, this.body, this.address);
+  final String? id;
+  final bool link, pinned;
+  final TextEditingValue title, body, address;
+  Future<void>? pendingSave;
+}
 
 class Notebook extends StatefulWidget {
   const Notebook({
@@ -207,6 +220,8 @@ class Notebook extends StatefulWidget {
 
 class _NotebookState extends State<Notebook> {
   late final store = widget.store ?? NotebookStore(directory: widget.directory);
+  late final Object draftOwner =
+      widget.store ?? widget.directory ?? IslandStorage.instance;
   final search = TextEditingController(),
       title = TextEditingController(),
       body = TextEditingController(),
@@ -239,11 +254,25 @@ class _NotebookState extends State<Notebook> {
 
   Future<void> _read() async {
     try {
+      // A save can finish after navigation but before the new panel opens.
+      final pending = _drafts[draftOwner]?.pendingSave;
+      if (pending != null) await pending;
+      if (!mounted) return;
       final entries = await store.load();
       if (mounted)
         setState(() {
           records = entries;
           loading = failed = false;
+          final draft = _drafts[draftOwner];
+          if (draft != null) {
+            original = entries.where((e) => e.id == draft.id).firstOrNull;
+            editing = true;
+            link = draft.link;
+            pinned = draft.pinned;
+            title.value = draft.title;
+            body.value = draft.body;
+            address.value = draft.address;
+          }
         });
     } catch (_) {
       if (mounted)
@@ -253,6 +282,15 @@ class _NotebookState extends State<Notebook> {
         });
     }
   }
+
+  _Draft _remember() => _drafts[draftOwner] = _Draft(
+    original?.id,
+    link,
+    pinned,
+    title.value.copyWith(composing: TextRange.empty),
+    body.value.copyWith(composing: TextRange.empty),
+    address.value.copyWith(composing: TextRange.empty),
+  );
 
   @override
   void dispose() {
@@ -277,7 +315,11 @@ class _NotebookState extends State<Notebook> {
     });
   }
 
-  Future<void> _persist(List<NotebookEntry> next, VoidCallback success) async {
+  Future<void> _persist(
+    List<NotebookEntry> next,
+    VoidCallback success, {
+    _Draft? draft,
+  }) async {
     if (saving || failed || loading) return;
     setState(() {
       saving = true;
@@ -285,6 +327,9 @@ class _NotebookState extends State<Notebook> {
     });
     try {
       await store.save(next);
+      if (draft != null && identical(_drafts[draftOwner], draft)) {
+        _drafts[draftOwner] = null;
+      }
       if (mounted)
         setState(() {
           records = next;
@@ -327,15 +372,20 @@ class _NotebookState extends State<Notebook> {
       link: link ? address.text.trim() : '',
       pinned: pinned,
     );
-    _persist([item, ...records.where((e) => e.id != item.id)], () {
-      editing = false;
-      original = null;
-      search.clear();
-      if ((filter == _Filter.links && !item.isLink) ||
-          (filter == _Filter.notes && item.isLink)) {
-        filter = _Filter.all;
-      }
-    });
+    final draft = _remember();
+    draft.pendingSave = _persist(
+      [item, ...records.where((e) => e.id != item.id)],
+      () {
+        editing = false;
+        original = null;
+        search.clear();
+        if ((filter == _Filter.links && !item.isLink) ||
+            (filter == _Filter.notes && item.isLink)) {
+          filter = _Filter.all;
+        }
+      },
+      draft: draft,
+    );
   }
 
   void _remove(NotebookEntry item) {
@@ -489,7 +539,10 @@ class _NotebookState extends State<Notebook> {
         : TextAlignVertical.center,
     cursorColor: c.accent,
     style: TextStyle(fontSize: 14, color: c.text, height: 1.35),
-    onChanged: (_) => setState(() => error = null),
+    onChanged: (_) => setState(() {
+      if (editing && ctrl != search) _remember();
+      error = null;
+    }),
     decoration: InputDecoration(
       filled: true,
       fillColor: c.panel,
@@ -526,6 +579,7 @@ class _NotebookState extends State<Notebook> {
               _icon('Назад без сохранения', Icons.arrow_back_rounded, () {
                 FocusScope.of(context).unfocus();
                 setState(() {
+                  _drafts[draftOwner] = null;
                   editing = false;
                   error = null;
                 });
@@ -543,7 +597,10 @@ class _NotebookState extends State<Notebook> {
               _icon(
                 pinned ? 'Открепить' : 'Закрепить',
                 pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                () => setState(() => pinned = !pinned),
+                () => setState(() {
+                  pinned = !pinned;
+                  _remember();
+                }),
                 active: pinned,
               ),
             ],

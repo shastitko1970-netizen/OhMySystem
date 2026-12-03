@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -22,10 +23,12 @@ class _Memory extends NotebookStore {
   _Memory([this.entries = const []]);
   List<NotebookEntry> entries;
   bool fail = false;
+  Completer<void>? delay;
   @override
   Future<List<NotebookEntry>> load() async => List.of(entries);
   @override
   Future<void> save(List<NotebookEntry> next) async {
+    if (delay != null) await delay!.future;
     if (fail) throw const FileSystemException();
     entries = List.of(next);
   }
@@ -64,6 +67,77 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets(
+    'new draft survives panel disposal in memory, explicit back discards it',
+    (t) async {
+      final store = _Memory();
+      await _mount(t, store);
+      await _tap(t, find.text('Заметка'));
+      await t.enterText(find.byType(TextField).first, 'Мой план');
+      await t.enterText(
+        find.byType(TextField).last,
+        'Первая строка\nВторая строка ',
+      );
+      await _tap(t, find.byTooltip('Закрепить'));
+      await t.pumpWidget(const SizedBox.shrink());
+      expect(store.entries, isEmpty);
+      await _mount(t, store);
+      expect(find.text('Мой план'), findsOneWidget);
+      expect(find.text('Первая строка\nВторая строка '), findsOneWidget);
+      expect(find.byTooltip('Открепить'), findsOneWidget);
+      await _tap(t, find.byTooltip('Назад без сохранения'));
+      await t.pumpWidget(const SizedBox.shrink());
+      await _mount(t, store);
+      expect(find.text('Новая заметка'), findsNothing);
+      expect(find.text('Мой план'), findsNothing);
+      expect(store.entries, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'failed link edit restores its ID, successful save clears the draft',
+    (t) async {
+      final store = _Memory([_link])..fail = true;
+      await _mount(t, store);
+      await _tap(t, find.byTooltip('Изменить'));
+      await t.enterText(
+        find.byType(TextField).first,
+        'https://example.org/new',
+      );
+      await _tap(t, find.text('Сохранить'));
+      await t.pumpWidget(const SizedBox.shrink());
+      await _mount(t, store);
+      expect(find.text('Изменить ссылку'), findsOneWidget);
+      expect(find.text('https://example.org/new'), findsOneWidget);
+      store.fail = false;
+      await _tap(t, find.text('Сохранить'));
+      expect(store.entries.single.id, _link.id);
+      expect(store.entries.single.link, 'https://example.org/new');
+      await t.pumpWidget(const SizedBox.shrink());
+      await _mount(t, store);
+      expect(find.text('Изменить ссылку'), findsNothing);
+      expect(find.text('Документы'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'successful pending save cannot resurrect a draft after switching tabs',
+    (t) async {
+      final store = _Memory()..delay = Completer<void>();
+      await _mount(t, store);
+      await _tap(t, find.text('Заметка'));
+      await t.enterText(find.byType(TextField).last, 'Финальная версия');
+      await t.pump();
+      await t.tap(find.text('Сохранить'));
+      await t.pumpWidget(const SizedBox.shrink());
+      store.delay!.complete();
+      await _mount(t, store);
+      expect(find.text('Новая заметка'), findsNothing);
+      expect(store.entries.single.body, 'Финальная версия');
+      expect(find.text('Финальная версия'), findsOneWidget);
+    },
+  );
+
   test('only absolute HTTP(S) links without credentials are accepted', () {
     for (final invalid in [
       '',

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'codex_events.dart';
+import 'codex_thread.dart';
 import 'preferences.dart';
 
 class ActivityCard extends StatefulWidget {
@@ -13,6 +14,7 @@ class ActivityCard extends StatefulWidget {
     required this.now,
     required this.accent,
     required this.source,
+    this.threadFor,
   });
 
   final Map<String, DateTime> active;
@@ -22,6 +24,7 @@ class ActivityCard extends StatefulWidget {
   final Color accent;
   final IslandColors colors;
   final Widget source;
+  final String? Function(String? id)? threadFor;
 
   @override
   State<ActivityCard> createState() => _ActivityCardState();
@@ -221,6 +224,10 @@ class _ActivityCardState extends State<ActivityCard> {
     final progress = event?.progress?.trim() ?? '';
     final project =
         (event?.project ?? widget.details[id]?.project)?.trim() ?? '';
+    final thread =
+        widget.threadFor?.call(id) ??
+        event?.threadId ??
+        widget.details[id]?.threadId;
     final at = event?.at;
     final accent = widget.accent;
     return MediaQuery.withClampedTextScaling(
@@ -248,6 +255,8 @@ class _ActivityCardState extends State<ActivityCard> {
                     ),
                   ),
                 ),
+                if (thread != null)
+                  CodexThreadButton(threadId: thread, color: accent),
                 if (ids.length > 1) ...[
                   const SizedBox(width: 6),
                   Semantics(

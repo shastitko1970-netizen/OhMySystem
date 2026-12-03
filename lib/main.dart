@@ -5,6 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'spotify_panel.dart';
+import 'island_storage.dart';
+import 'notebook.dart';
+import 'system_events.dart';
+import 'settings_panel.dart';
+import 'codex_markdown.dart';
+import 'codex_thread.dart';
 import 'workspace.dart';
 import 'widget_layout.dart';
 import 'widget_tiles.dart';
@@ -26,6 +32,7 @@ import 'live_activities.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await IslandStorage.instance.initialize();
   final preferences = await IslandPreferences.load();
   runApp(
     IslandApp(
@@ -43,11 +50,13 @@ class IslandApp extends StatelessWidget {
     required this.events,
     this.preferences = const IslandPreferences(),
     this.activity,
+    this.launchThread = openCodexThread,
     this.save,
   });
   final IslandPreferences preferences;
   final Future<void> Function(IslandPreferences)? save;
   final Stream<CodexEvent> events;
+  final Future<void> Function(Uri) launchThread;
   final Stream<CodexEvent> Function()? activity;
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -60,6 +69,7 @@ class IslandApp extends StatelessWidget {
     home: Island(
       events: events,
       activity: activity,
+      launchThread: launchThread,
       preferences: preferences,
       save: save,
     ),
@@ -72,11 +82,13 @@ class Island extends StatefulWidget {
     required this.events,
     required this.preferences,
     this.activity,
+    this.launchThread = openCodexThread,
     required this.save,
   });
   final IslandPreferences preferences;
   final Future<void> Function(IslandPreferences)? save;
   final Stream<CodexEvent> events;
+  final Future<void> Function(Uri) launchThread;
   final Stream<CodexEvent> Function()? activity;
   @override
   State<Island> createState() => _IslandState();
@@ -116,6 +128,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   late final shelfMotion = _liveMotion();
   late final movement = Listenable.merge([
     progress,
+    hud,
     sleep,
     notice,
     musicMotion,
@@ -128,14 +141,27 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   bool get showFocus => (codex || media) && focusLive;
   bool get showMusic => !media && playback.track != null;
   bool get showTask =>
-      !codex && (busy || unread) && (media || focusLive || showMusic);
+      !codex &&
+      (busy || unread) &&
+      (media ||
+          focusLive ||
+          showMusic ||
+          journal.threadFor(currentTask) != null);
   double get musicWidth =>
       Curves.easeInOutCubic.transform(musicMotion.value) * 104;
   double get focusWidth =>
       Curves.easeInOutCubic.transform(focusMotion.value) * 76;
-  double get messageWidth => (344 - musicWidth - focusWidth).clamp(0.0, 204.0);
+  double get pinWidth => 36.0 * prefs.pins.length;
+  double get pinnedHeight => prefs.pins.isEmpty
+      ? 0
+      : prefs.pins.length == 3
+      ? 118
+      : 158;
+  double get messageWidth =>
+      (344 - pinWidth - musicWidth - focusWidth).clamp(0.0, 204.0);
   double get extraWidth =>
-      (musicWidth + focusWidth) * (1 - progress.value) + messageWidth * banner;
+      (musicWidth + focusWidth + pinWidth) * (1 - progress.value) +
+      messageWidth * banner;
   double get shelfHeight =>
       Curves.easeInOutCubic.transform(shelfMotion.value) * 44;
 
@@ -201,7 +227,13 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   final history = <String, List<CodexEvent>>{};
   List<CodexEvent> lastSteps = [];
   bool get reduced => MediaQuery.disableAnimationsOf(context);
-  void showComment(String message) {
+  String? snippetId;
+  bool doneNotice = false;
+  void showComment(String message, String id, {bool done = false}) {
+    if (!done && doneNotice && !notice.isDismissed) return;
+    snippetId = id;
+    doneNotice = done;
+    if (done) hideHud();
     snippet = message;
     hideComment?.cancel();
     if (reduced) {
@@ -307,7 +339,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   final section = ValueNotifier<int>(0);
   bool deskOpen = false;
   String? completedId;
-  bool get editor => spotify || settings || deskOpen;
+  bool hub = false;
+  bool get editor => hub || spotify || settings || deskOpen;
   void openWorkspace() {
     if (!expanded) toggle();
     if (!deskOpen || sheet.status == AnimationStatus.reverse) {
@@ -384,6 +417,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     bool open, {
     bool appearance = false,
     bool workspace = false,
+    bool general = false,
     bool preview = false,
   }) async {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -392,9 +426,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       setState(() {
         mascotSignal = null;
         deskOpen = workspace;
-        spotify = !appearance && !workspace;
+        hub = general;
+        spotify = !appearance && !workspace && !general;
         settings = appearance;
       });
+      watchOutside();
+      hideHud();
       unawaited(Desktop.interactive(true));
       if (reduced) {
         sheet.value = 1;
@@ -426,12 +463,14 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     setState(() {
       settings = false;
       deskOpen = false;
+      hub = false;
       spotify = false;
       if (deferredReaction case final event?) {
         react(event);
         deferredReaction = null;
       }
     });
+    watchOutside();
     resize();
     if (preview) {
       await settle();
@@ -448,7 +487,16 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   double get drop => Curves.easeInOutCubic.transform(sleep.value);
 
   void configure(IslandPreferences value) {
+    final eventChange = prefs.events != value.events;
+    final pinChange = prefs.pins != value.pins;
     setState(() => prefs = value);
+    if (pinChange) loadPinnedNote();
+    if (eventChange) {
+      unawaited(systemMonitor.configure(value.events));
+      watchOutside();
+      if (value.events.disabled.contains(signal?.kind)) hideHud();
+    }
+    resize();
     arm();
     final save = widget.save;
     if (save != null) writes = writes.then((_) => save(value));
@@ -475,6 +523,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         expanded = false;
         settings = false;
       });
+      watchOutside();
       if (MediaQuery.disableAnimationsOf(context)) {
         motion.value = 0;
       } else {
@@ -527,8 +576,24 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void onCodex(CodexEvent event) {
     if (!mounted || (event.metadata && !prefs.desktopStatus)) return;
     final id = event.id;
+    final hadThread = journal.threadFor(id) != null;
     journal.record(event);
     if (finished.contains(id)) {
+      // A Stop hook can arrive just before Desktop supplies the chat UUID.
+      if (!hadThread && completedId == id && journal.threadFor(id) != null) {
+        changeActivities(() {
+          if (!expanded &&
+              unread &&
+              !interrupted &&
+              prefs.events.notifyDone &&
+              receivedAt != null &&
+              DateTime.now().difference(receivedAt!).inSeconds < 10 &&
+              (event.at == null ||
+                  DateTime.now().difference(event.at!).inSeconds < 10)) {
+            showComment('Codex · Задача завершена ↗', id, done: true);
+          }
+        });
+      }
       if (completedId == id &&
           event.phase == CodexPhase.completed &&
           event.text.trim().isNotEmpty &&
@@ -560,7 +625,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                 (event.at == null ||
                     DateTime.now().difference(event.at!).inSeconds < 10)) {
               react(MascotEvent.progress);
-              if (!expanded) showComment(message);
+              if (!expanded) showComment(message, id);
             }
           }
         });
@@ -610,6 +675,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           unread = !expanded || !codex || editor || media;
         case CodexPhase.completed:
           react(MascotEvent.completed);
+          if (!expanded &&
+              prefs.events.notifyDone &&
+              journal.threadFor(id) != null &&
+              (event.at == null || now.difference(event.at!).inSeconds < 10)) {
+            showComment('Codex · Задача завершена ↗', id, done: true);
+          }
           active.remove(event.id);
           interrupted = false;
           receivedAt = now;
@@ -632,6 +703,9 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     movement.addListener(resize);
+    systemMonitor.start(prefs.events);
+    IslandStorage.instance.addListener(loadPinnedNote);
+    loadPinnedNote();
     unawaited(
       clips.start(
         prefs.clipboardEnabled,
@@ -639,6 +713,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       ),
     );
     if (widget.save != null) {
+      unawaited(pocket.restore());
       unawaited(journal.restore());
       unawaited(chooseShortcut(prefs.clipboardShortcut, persist: false));
     }
@@ -658,8 +733,21 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       }
     });
     Desktop.channel.setMethodCallHandler((call) async {
+      if (mounted && call.method == 'outsideClick') {
+        await dismissOutside();
+        return;
+      }
+      if (mounted && call.method == 'openSettings') {
+        openSettings();
+        return;
+      }
       if (call.method == 'willClose') {
-        await Future.wait([clips.flush(), journal.flush(), writes]);
+        await Future.wait([
+          clips.flush(),
+          journal.flush(),
+          pocket.flush(),
+          writes,
+        ]);
         return;
       }
       if (mounted &&
@@ -743,14 +831,19 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     // Draw in the sides first, then let the bead settle against the edge.
     final squeeze = Curves.easeOut.transform(d);
     final stretch = 4 * d * (1 - d);
+    final normal =
+        (156 +
+        224 * progress.value -
+        110 * squeeze +
+        extraWidth * (1 - squeeze));
     Desktop.shape(
-      (156 +
-                  224 * progress.value -
-                  110 * squeeze +
-                  extraWidth * (1 - squeeze)) *
+      (normal + (336 - normal) * hudT * (1 - progress.value) * (1 - d)) *
               (1 - t) +
           sheetWidth * t,
-      (48 + (152 + shelfHeight) * progress.value - 34 * d + stretch * 3) *
+      (48 +
+                  (152 + shelfHeight + pinnedHeight) * progress.value -
+                  34 * d +
+                  stretch * 3) *
               (1 - t) +
           490 * t,
       drop: d * (1 - t),
@@ -768,6 +861,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         unread = false;
       }
     });
+    watchOutside();
     wake();
     if (MediaQuery.disableAnimationsOf(context)) {
       motion.value = expanded ? 1 : 0;
@@ -781,6 +875,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   @override
   void dispose() {
     idle?.cancel();
+    watchOutside(stop: true);
+    hideSignal?.cancel();
+    IslandStorage.instance.removeListener(loadPinnedNote);
+    systemMonitor.dispose();
     workspaceChannel.setMethodCallHandler(null);
     pocket.removeListener(pocketChanged);
     pocket.dispose();
@@ -798,6 +896,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     musicMotion.dispose();
     focusMotion.dispose();
     shelfMotion.dispose();
+    hud.dispose();
     sheet.removeListener(resize);
     sheet.dispose();
     notice.dispose();
@@ -920,7 +1019,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                       icon: unread
                           ? Icons.mark_chat_unread_rounded
                           : Icons.terminal_rounded,
-                      onTap: () => selectActivity(1),
+                      onTap: () => jump(currentTask),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -939,8 +1038,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   );
 
   Widget compact() => touch(
-    'Раскрыть островок',
-    toggle,
+    journal.threadFor(compactTask) != null
+        ? 'Открыть чат Codex'
+        : 'Раскрыть островок',
+    journal.threadFor(compactTask) != null ? () => jump(compactTask) : toggle,
     Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -1010,6 +1111,25 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               ),
             ),
           ),
+        for (final k in prefs.pins)
+          touch(
+            tileLabels[k]!.$1,
+            () => openPin(k),
+            SizedBox.square(
+              dimension: 36,
+              child: Center(
+                child: k == TileKind.calendar
+                    ? Text(
+                        now.day.toString(),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: accent,
+                        ),
+                      )
+                    : Icon(tileLabels[k]!.$2, size: 17, color: accent),
+              ),
+            ),
+          ),
         if (focusWidth > 0) slot(focusWidth, 76, focusChip()),
         if (musicWidth > 0) slot(musicWidth, 104, miniPlayer(true)),
         if (banner > 0)
@@ -1041,8 +1161,15 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               ),
             ),
           ),
-        const SizedBox(width: 8),
-        Icon(Icons.expand_more_rounded, size: 18, color: muted),
+        touch(
+          'Раскрыть меню',
+          toggle,
+          SizedBox(
+            width: 26,
+            height: 36,
+            child: Icon(Icons.expand_more_rounded, size: 18, color: muted),
+          ),
+        ),
       ],
     ),
   );
@@ -1168,12 +1295,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     prefs.desktopStatus
         ? 'Все проекты Codex · отключить'
         : 'Включить все проекты',
-    () {
-      configure(prefs.copyWith(desktopStatus: !prefs.desktopStatus));
-      monitor();
-      syncActivities();
-      arm();
-    },
+    toggleSource,
     Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       child: Text(
@@ -1191,6 +1313,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           history: history,
           now: now,
           accent: accent,
+          threadFor: journal.threadFor,
           source: statusSource(),
           colors: prefs.colors,
         )
@@ -1225,6 +1348,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     ),
                   ),
                 ),
+                if (journal.threadFor(completedId) case final thread?)
+                  CodexThreadButton(threadId: thread, color: accent),
                 statusSource(),
                 const SizedBox(width: 6),
                 if (receivedAt case final time?)
@@ -1257,21 +1382,36 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      readerOffline && !prefs.desktopStatus
-                          ? 'Закройте другие копии IslandBot и перезапустите приложение.'
-                          : stale
-                          ? 'За 30 минут сигнал завершения не получен. Статус неизвестен.'
-                          : interrupted
-                          ? 'Запрос прерван в Codex.'
-                          : reply ??
-                                (statusOnly
-                                    ? 'Готово. Ответ можно прочитать в Codex.'
-                                    : prefs.desktopStatus
-                                    ? 'Здесь появятся задачи Codex Desktop с этого компьютера.'
-                                    : 'Ожидаю события из проекта IslandBot.'),
-                      style: TextStyle(fontSize: 14, height: 1.4, color: ink),
-                    ),
+                    if (reply != null &&
+                        !stale &&
+                        !interrupted &&
+                        !(readerOffline && !prefs.desktopStatus))
+                      GestureDetector(
+                        onTap: journal.threadFor(completedId) == null
+                            ? null
+                            : () => jump(completedId),
+                        child: CodexMarkdown(
+                          text: reply!,
+                          colors: prefs.colors,
+                          compact: true,
+                        ),
+                      )
+                    else
+                      Text(
+                        readerOffline && !prefs.desktopStatus
+                            ? 'Закройте другие копии IslandBot и перезапустите приложение.'
+                            : stale
+                            ? 'За 30 минут сигнал завершения не получен. Статус неизвестен.'
+                            : interrupted
+                            ? 'Запрос прерван в Codex.'
+                            : reply ??
+                                  (statusOnly
+                                      ? 'Готово. Ответ можно прочитать в Codex.'
+                                      : prefs.desktopStatus
+                                      ? 'Здесь появятся задачи Codex Desktop с этого компьютера.'
+                                      : 'Ожидаю события из проекта IslandBot.'),
+                        style: TextStyle(fontSize: 14, height: 1.4, color: ink),
+                      ),
                     if (lastSteps.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       Text(
@@ -1298,6 +1438,191 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           ],
         );
 
+  late final systemMonitor = SystemMonitor(showSignal);
+  late final hud = _liveMotion();
+  double get hudT => Curves.easeOutCubic.transform(hud.value);
+  Timer? hideSignal;
+  SystemSignal? signal;
+  void hideHud() {
+    hideSignal?.cancel();
+    if (hud.isDismissed) return;
+    if (reduced) {
+      hud.value = 0;
+    } else {
+      hud.reverse();
+    }
+  }
+
+  void showSignal(SystemSignal event) {
+    if (!mounted ||
+        editor ||
+        (!prefs.events.wake && sleep.value > 0) ||
+        (doneNotice && banner > 0))
+      return;
+    setState(() => signal = event);
+    if (!expanded) wake();
+    if (reduced) {
+      hud.value = 1;
+    } else {
+      hud.forward();
+    }
+    hideSignal?.cancel();
+    hideSignal = Timer(Duration(seconds: prefs.events.duration), hideHud);
+  }
+
+  Future<void> watchOutside({bool stop = false}) async {
+    try {
+      await Desktop.channel.invokeMethod<void>(
+        'watchOutside',
+        !stop && (expanded || editor) && prefs.events.outside,
+      );
+    } on Exception {
+      return;
+    }
+  }
+
+  bool dismissing = false;
+  Future<void> dismissOutside() async {
+    if (dismissing || !prefs.events.outside || (!editor && !expanded)) return;
+    dismissing = true;
+    try {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      if (editor) await showSheet(false);
+      if (mounted && expanded && !editor) toggle(automatic: true);
+    } finally {
+      dismissing = false;
+    }
+  }
+
+  void openSettings() {
+    if (!expanded) toggle();
+    showSheet(true, general: true);
+  }
+
+  void toggleSource() {
+    configure(prefs.copyWith(desktopStatus: !prefs.desktopStatus));
+    monitor();
+    syncActivities();
+    arm();
+  }
+
+  String? get currentTask => busy ? active.keys.last : completedId;
+  String? get compactTask =>
+      banner > 0 ? snippetId : (busy || unread ? currentTask : null);
+  Future<void> jump(String? id) async {
+    final uri = codexThreadUri(journal.threadFor(id));
+    if (uri != null) {
+      try {
+        await widget.launchThread(uri);
+        if (mounted) {
+          clearNotice();
+          if (id == completedId) changeActivities(() => unread = false);
+          if (expanded && !editor) toggle(automatic: true);
+        }
+        return;
+      } on Exception {
+      } on StateError {}
+    }
+    if (mounted) selectActivity(1);
+  }
+
+  void openPin(TileKind k) {
+    if (k == TileKind.codex) {
+      jump(currentTask ?? journal.latestLinkedId);
+      return;
+    }
+    if (k == TileKind.focus) {
+      selectActivity(0);
+      return;
+    }
+    if (k == TileKind.music) {
+      selectActivity(2);
+      return;
+    }
+    if (k == TileKind.clock || k == TileKind.calendar) {
+      if (!expanded) toggle();
+      return;
+    }
+    openTile(k);
+    openWorkspace();
+  }
+
+  TileData tileData() => TileData(
+    now: now,
+    timer: timer,
+    player: playback,
+    toggleTimer: () => changeActivities(() {
+      timer.toggle(DateTime.now());
+      if (timer.running) react(MascotEvent.focusStart);
+    }),
+    open: openTile,
+    project: journal.latestProject ?? '',
+    task: busy ? 'В работе · ' + elapsed : journal.latestStatus ?? '',
+    tasks: journal.activeCount,
+    pocket: pocket.items.length,
+    lastFile: pocket.items.lastOrNull?.name ?? '',
+    copies: clips.items.length,
+    recording: clips.enabled,
+  );
+  String pinnedNote = '';
+  int noteRequest = 0;
+  Future<void> loadPinnedNote() async {
+    final id = ++noteRequest;
+    if (!prefs.pins.contains(TileKind.notes)) return;
+    String label = '';
+    try {
+      final notes = await const NotebookStore().load();
+      label =
+          (notes.where((n) => n.pinned).firstOrNull ?? notes.firstOrNull)
+              ?.heading ??
+          '';
+    } catch (_) {
+      label = 'Открыть заметки';
+    }
+    if (mounted && id == noteRequest) setState(() => pinnedNote = label);
+  }
+
+  Widget pinnedRow() => SizedBox(
+    height: pinnedHeight,
+    child: ListenableBuilder(
+      listenable: Listenable.merge([
+        journal,
+        pocket,
+        clips,
+        IslandStorage.instance,
+      ]),
+      builder: (_, _) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        child: Row(
+          children: [
+            for (final kind in prefs.pins)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: FittedBox(
+                    fit: BoxFit.contain,
+                    child: SizedBox(
+                      width: prefs.pins.length == 1 ? 350 : 172,
+                      height: 158,
+                      child: LiveTile(
+                        spec:
+                            prefs.tiles
+                                .where((t) => t.kind == kind)
+                                .firstOrNull ??
+                            tileDefaults[kind]!,
+                        data: tileData(),
+                        note: pinnedNote,
+                        onTap: () => openPin(kind),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
   Widget details() => Padding(
     padding: const EdgeInsets.fromLTRB(12, 7, 12, 12),
     child: Column(
@@ -1319,10 +1644,18 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             ),
             const Spacer(),
             touch(
+              'Настройки',
+              openSettings,
+              SizedBox.square(
+                dimension: 28,
+                child: Icon(Icons.settings_outlined, color: muted, size: 19),
+              ),
+            ),
+            touch(
               'Оформление',
               () => showSheet(true, appearance: true),
               SizedBox.square(
-                dimension: 34,
+                dimension: 28,
                 child: Icon(Icons.palette_outlined, color: accent, size: 19),
               ),
               color: settings ? accent.withValues(alpha: 0.13) : null,
@@ -1334,7 +1667,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                 openWorkspace();
               },
               SizedBox.square(
-                dimension: 34,
+                dimension: 28,
                 child: Icon(Icons.grid_view_rounded, color: muted, size: 20),
               ),
             ),
@@ -1342,7 +1675,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               'Свернуть',
               toggle,
               SizedBox.square(
-                dimension: 34,
+                dimension: 28,
                 child: Icon(Icons.expand_less_rounded, color: ink, size: 20),
               ),
             ),
@@ -1415,7 +1748,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     child: Align(
       alignment: Alignment.topCenter,
       child: AnimatedBuilder(
-        animation: sheet,
+        animation: Listenable.merge([sheet, hud]),
         child: editor
             ? Padding(
                 padding: const EdgeInsets.only(top: 10),
@@ -1437,31 +1770,32 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                               configure: configure,
                               shortcut: shortcut,
                               chooseShortcut: chooseShortcut,
-                              tilesData: () => TileData(
-                                now: now,
-                                timer: timer,
-                                player: playback,
-                                toggleTimer: () => changeActivities(() {
-                                  timer.toggle(DateTime.now());
-                                  if (timer.running)
-                                    react(MascotEvent.focusStart);
-                                }),
-                                open: openTile,
-                                project: journal.latestProject ?? '',
-                                task: busy
-                                    ? 'В работе · ' + elapsed
-                                    : journal.latestStatus ?? '',
-                                tasks: journal.activeCount,
-                                pocket: pocket.items.length,
-                                lastFile: pocket.items.lastOrNull?.name ?? '',
-                                copies: clips.items.length,
-                                recording: clips.enabled,
-                              ),
+                              onSettings: openSettings,
+                              tilesData: tileData,
                               pocket: pocket,
                               section: section,
                               clips: clips,
                               clipRequest: clipRequest,
                               onClose: () => showSheet(false),
+                            )
+                          : hub
+                          ? SettingsPanel(
+                              prefs: prefs,
+                              change: configure,
+                              close: () => showSheet(false),
+                              look: () => showSheet(true, appearance: true),
+                              workspace: (i) {
+                                section.value = i;
+                                openWorkspace();
+                              },
+                              spotify: () => showSheet(true),
+                              monitor: systemMonitor,
+                              toggleSource: toggleSource,
+                              clips: clips,
+                              journal: journal,
+                              pocket: pocket,
+                              shortcut: shortcut,
+                              choose: chooseShortcut,
                             )
                           : settings
                           ? Appearance(
@@ -1505,7 +1839,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                       opacity: 1 - Curves.easeOut.transform(t),
                       child: SizedBox(
                         width: 500,
-                        height: 254,
+                        height: 254 + pinnedHeight,
                         child: LayoutBuilder(
                           builder: (_, constraints) =>
                               regular(constraints.maxWidth),
@@ -1529,6 +1863,32 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                         alignment: Alignment.topCenter,
                         scale: .83 + .17 * t,
                         child: child,
+                      ),
+                    ),
+                  ),
+                ),
+              if (signal != null && hud.value > 0 && !editor)
+                Positioned(
+                  top: 10,
+                  width: 336,
+                  height: 48,
+                  child: GestureDetector(
+                    onTap: hideHud,
+                    child: Opacity(
+                      opacity: hudT,
+                      child: Transform.scale(
+                        scale: .94 + .06 * hudT,
+                        child: AnimatedSwitcher(
+                          duration: reduced
+                              ? Duration.zero
+                              : const Duration(milliseconds: 150),
+                          child: EventBanner(
+                            key: ValueKey(signal!.kind),
+                            event: signal!,
+                            prefs: prefs.events,
+                            accent: accent,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1607,6 +1967,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                             156 +
                             musicWidth +
                             focusWidth +
+                            pinWidth +
                             messageWidth * banner,
                         height: 48,
                         child: Transform.scale(
@@ -1619,7 +1980,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                       Positioned(
                         top: y,
                         width: 380,
-                        height: 200 + shelfHeight,
+                        height: 200 + shelfHeight + pinnedHeight,
                         child: IgnorePointer(
                           ignoring: t < 0.85,
                           child: Opacity(
@@ -1634,6 +1995,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                                   children: [
                                     SizedBox(height: 200, child: details()),
                                     if (shelfHeight > 0) activityShelf(),
+                                    if (prefs.pins.isNotEmpty) pinnedRow(),
                                   ],
                                 ),
                               ),

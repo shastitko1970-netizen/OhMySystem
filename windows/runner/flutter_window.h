@@ -14,6 +14,7 @@ class MediaBridge;
 class WorkspaceBridge;
 class ClipboardBridge;
 class VaultBridge;
+class SystemBridge;
 
 // Windows shell for the Flutter island.
 class FlutterWindow : public Win32Window {
@@ -49,6 +50,10 @@ class FlutterWindow : public Win32Window {
   int clipboard_hotkey_ = -1;
   bool automatic_hotkey_ = true;
   bool closing_ = false;
+  bool watching_outside_ = false;
+  bool button_down_ = false;
+  bool own_dialog_ = false;
+  void CheckOutsideClick();
   void ShowMenu();
 
   double width_ = 156;
@@ -71,6 +76,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<WorkspaceBridge> workspace_;
   std::unique_ptr<ClipboardBridge> clipboard_;
   std::unique_ptr<VaultBridge> vault_;
+  std::unique_ptr<SystemBridge> system_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_
