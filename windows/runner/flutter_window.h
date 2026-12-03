@@ -1,0 +1,60 @@
+#ifndef RUNNER_FLUTTER_WINDOW_H_
+#define RUNNER_FLUTTER_WINDOW_H_
+
+#include <flutter/dart_project.h>
+#include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
+#include <shellapi.h>
+
+#include <memory>
+
+#include "win32_window.h"
+
+class MediaBridge;
+
+// Windows shell for the Flutter island.
+class FlutterWindow : public Win32Window {
+ public:
+  // All visible shapes share this fixed, DPI-scaled Flutter surface.
+  static constexpr int kWidth = 500;
+  static constexpr int kHeight = 500;
+
+  // Creates a new FlutterWindow hosting a Flutter view running |project|.
+  explicit FlutterWindow(const flutter::DartProject& project);
+  virtual ~FlutterWindow();
+  void RestoreIsland();
+
+ protected:
+  // Win32Window:
+  bool OnCreate() override;
+  void OnDestroy() override;
+  LRESULT MessageHandler(HWND window, UINT const message, WPARAM const wparam,
+                         LPARAM const lparam) noexcept override;
+
+ private:
+  void PositionIsland();
+  void ClipIsland();
+  void AddTrayIcon();
+  void ToggleVisibility();
+  void ShowMenu();
+
+  double width_ = 156;
+  double height_ = 48;
+  double drop_ = 0;
+  double scale_ = 1;
+  RECT clip_bounds_{};
+  double clip_drop_ = -1;
+  NOTIFYICONDATAW tray_{};
+  const UINT taskbar_created_ = RegisterWindowMessageW(L"TaskbarCreated");
+
+  // The project to run.
+  flutter::DartProject project_;
+
+  // The Flutter instance hosted by this window.
+  std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> spotify_storage_;
+  std::unique_ptr<MediaBridge> media_;
+};
+
+#endif  // RUNNER_FLUTTER_WINDOW_H_

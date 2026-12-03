@@ -1,0 +1,1262 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'package:flutter/services.dart';
+
+import 'spotify_panel.dart';
+import 'codex_activity.dart';
+import 'activity_card.dart';
+import 'island_tabs.dart';
+import 'appearance.dart';
+import 'preferences.dart';
+import 'codex_events.dart';
+import 'desktop.dart';
+import 'focus_timer.dart';
+import 'mascot.dart';
+import 'media_panel.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final preferences = await IslandPreferences.load();
+  runApp(
+    IslandApp(
+      events: codexEvents(),
+      activity: desktopActivity,
+      preferences: preferences,
+      save: (value) => value.save(),
+    ),
+  );
+}
+
+class IslandApp extends StatelessWidget {
+  const IslandApp({
+    super.key,
+    required this.events,
+    this.preferences = const IslandPreferences(),
+    this.activity,
+    this.save,
+  });
+  final IslandPreferences preferences;
+  final Future<void> Function(IslandPreferences)? save;
+  final Stream<CodexEvent> events;
+  final Stream<CodexEvent> Function()? activity;
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      brightness: Brightness.dark,
+      fontFamily: 'Segoe UI',
+      colorSchemeSeed: preferences.colors.accent,
+    ),
+    home: Island(
+      events: events,
+      activity: activity,
+      preferences: preferences,
+      save: save,
+    ),
+  );
+}
+
+class Island extends StatefulWidget {
+  const Island({
+    super.key,
+    required this.events,
+    required this.preferences,
+    this.activity,
+    required this.save,
+  });
+  final IslandPreferences preferences;
+  final Future<void> Function(IslandPreferences)? save;
+  final Stream<CodexEvent> events;
+  final Stream<CodexEvent> Function()? activity;
+  @override
+  State<Island> createState() => _IslandState();
+}
+
+class _IslandState extends State<Island> with TickerProviderStateMixin {
+  late final motion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 390),
+    reverseDuration: const Duration(milliseconds: 320),
+  );
+  late final progress = CurvedAnimation(
+    parent: motion,
+    curve: const Cubic(0.36, 0.02, 0.21, 1),
+  );
+  late final sleep = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 820),
+    reverseDuration: const Duration(milliseconds: 510),
+  );
+  late final sheet = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 420),
+    reverseDuration: const Duration(milliseconds: 340),
+  );
+  late final notice = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 460),
+    reverseDuration: const Duration(milliseconds: 360),
+  );
+  late final movement = Listenable.merge([progress, sleep, notice]);
+  double get sheetT => Curves.easeInOutCubicEmphasized.transform(sheet.value);
+  double get banner =>
+      Curves.easeInOutCubicEmphasized.transform(notice.value) *
+      (1 - progress.value);
+  Timer? hideComment;
+  String snippet = '';
+  final history = <String, List<CodexEvent>>{};
+  List<CodexEvent> lastSteps = [];
+  bool get reduced => MediaQuery.disableAnimationsOf(context);
+  void showComment(String message) {
+    snippet = message;
+    hideComment?.cancel();
+    if (reduced) {
+      notice.value = 1;
+    } else {
+      notice.forward();
+    }
+    hideComment = Timer(const Duration(seconds: 7), () {
+      if (reduced) {
+        notice.value = 0;
+      } else {
+        notice.reverse();
+      }
+    });
+  }
+
+  void clearNotice() {
+    hideComment?.cancel();
+    if (notice.value > 0 || notice.isAnimating) {
+      if (reduced) {
+        notice.value = 0;
+      } else {
+        notice.reverse();
+      }
+    }
+  }
+
+  late IslandPreferences prefs = widget.preferences;
+  Color get accent => prefs.colors.accent;
+  Color get muted => prefs.colors.muted;
+  Color get ink => prefs.colors.text;
+  Color get onAccent =>
+      accent.computeLuminance() > 0.179 ? Colors.black : Colors.white;
+  bool get editor => spotify || settings;
+  bool settings = false, hovering = false, settling = false;
+  Future<void> writes = Future.value();
+  Timer? idle;
+  bool autoCollapsed = false, media = false, spotify = false;
+  int poke = 0;
+  StreamSubscription<CodexEvent>? activity;
+  final metadataIds = <String>{}, hooks = <String>{}, finished = <String>{};
+  bool statusOnly = false;
+  void monitor() {
+    activity?.cancel();
+    activity = null;
+    if (prefs.desktopStatus) {
+      activity = widget.activity?.call().listen(onCodex);
+    } else {
+      active.removeWhere(
+        (id, _) => metadataIds.contains(id) && !hooks.contains(id),
+      );
+      metadataIds.clear();
+      summaries.clear();
+      history.clear();
+      lastSteps = [];
+      snippet = "";
+      clearNotice();
+    }
+  }
+
+  Future<void> musicWindow(
+    bool open, {
+    bool appearance = false,
+    bool preview = false,
+  }) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (open) {
+      idle?.cancel();
+      setState(() {
+        spotify = !appearance;
+        settings = appearance;
+      });
+      unawaited(Desktop.interactive(true));
+      if (reduced) {
+        sheet.value = 1;
+      } else {
+        sheet.forward();
+      }
+      return;
+    }
+    if (sheet.status == AnimationStatus.reverse) return;
+    unawaited(Desktop.interactive(false));
+    if (!appearance) {
+      setState(() {
+        media = false;
+        codex = busy || unread;
+        unread = false;
+      });
+    }
+    if (reduced) {
+      sheet.value = 0;
+    } else {
+      try {
+        await sheet.reverse().orCancel;
+      } on TickerCanceled {
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      settings = false;
+      spotify = false;
+    });
+    resize();
+    if (preview) {
+      await settle();
+    } else {
+      arm();
+    }
+  }
+
+  DateTime? receivedAt;
+  void panelActivity() {
+    if (expanded) arm();
+  }
+
+  double get drop => Curves.easeInOutCubic.transform(sleep.value);
+
+  void configure(IslandPreferences value) {
+    setState(() => prefs = value);
+    arm();
+    final save = widget.save;
+    if (save != null) writes = writes.then((_) => save(value));
+  }
+
+  void arm() {
+    idle?.cancel();
+    if (editor) return;
+    if (expanded) {
+      idle = Timer(const Duration(seconds: 20), () => toggle(automatic: true));
+    } else if (!busy &&
+        motion.isDismissed &&
+        (!hovering || autoCollapsed) &&
+        prefs.idleSeconds > 0) {
+      idle = Timer(Duration(seconds: prefs.idleSeconds), settle);
+    }
+  }
+
+  Future<void> settle() async {
+    idle?.cancel();
+    settling = true;
+    if (expanded) {
+      setState(() {
+        expanded = false;
+        settings = false;
+      });
+      if (MediaQuery.disableAnimationsOf(context)) {
+        motion.value = 0;
+      } else {
+        try {
+          await motion.reverse().orCancel;
+        } on TickerCanceled {
+          return;
+        }
+      }
+    }
+    if (!mounted || !settling || expanded) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      sleep.value = 1;
+    } else {
+      sleep.forward();
+    }
+  }
+
+  void wake() {
+    settling = false;
+    if (sleep.value > 0 || sleep.isAnimating) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        sleep.value = 0;
+      } else if (sleep.status != AnimationStatus.reverse) {
+        sleep.reverse();
+      }
+    }
+    arm();
+  }
+
+  final timer = FocusTimer();
+  late final StreamSubscription<CodexEvent> subscription;
+  late final Timer tick;
+  DateTime now = DateTime.now();
+  Offset gaze = Offset.zero;
+  bool expanded = false, codex = false, unread = false;
+  String? reply;
+  final active = <String, DateTime>{};
+  final summaries = <String, CodexEvent>{};
+  bool interrupted = false, stale = false, readerOffline = false;
+  bool get busy => active.isNotEmpty;
+  String get elapsed {
+    final seconds = now
+        .difference(active.values.reduce((a, b) => a.isBefore(b) ? a : b))
+        .inSeconds
+        .clamp(0, 3599);
+    return clockLabel(seconds ~/ 60, seconds % 60);
+  }
+
+  void onCodex(CodexEvent event) {
+    if (!mounted || (event.metadata && !prefs.desktopStatus)) return;
+    final id = event.id;
+    if (finished.contains(id) &&
+        (event.metadata || event.phase == CodexPhase.started))
+      return;
+    if (event.phase == CodexPhase.progress) {
+      if (active.containsKey(id))
+        setState(() {
+          summaries[id] = event;
+          final message = event.progress;
+          if (message == null || message.isEmpty) return;
+          final steps = history.putIfAbsent(id, () => []);
+          // Tool status must not immediately replace the public message being read.
+          if (!event.comment && steps.any((e) => e.comment)) return;
+          if (event.comment && steps.isNotEmpty && !steps.first.comment)
+            steps.clear();
+          if (steps.isEmpty || steps.last.progress != message) {
+            steps.add(event);
+            if (steps.length > 24) steps.removeAt(0);
+            if (event.comment &&
+                !expanded &&
+                (event.at == null ||
+                    DateTime.now().difference(event.at!).inSeconds < 10))
+              showComment(message);
+          }
+        });
+      return;
+    }
+    if (event.phase == CodexPhase.started) {
+      if (event.metadata) summaries[id] = event;
+      (event.metadata ? metadataIds : hooks).add(id);
+      if (active.containsKey(id)) {
+        if (event.at != null) active[id] = event.at!;
+        return;
+      }
+    } else {
+      final steps = history.remove(id);
+      if (steps != null) lastSteps = steps;
+      clearNotice();
+      summaries.remove(id);
+      hooks.remove(id);
+      metadataIds.remove(id);
+      finished.add(id);
+      if (finished.length > 512) finished.remove(finished.first);
+    }
+    setState(() {
+      now = DateTime.now();
+      stale = false;
+      switch (event.phase) {
+        case CodexPhase.progress:
+          return;
+        case CodexPhase.started:
+          if (!busy) {
+            unread = false;
+            interrupted = false;
+            reply = null;
+            receivedAt = null;
+            lastSteps = [];
+          }
+          active[id] = event.at ?? now;
+          statusOnly = false;
+        case CodexPhase.interrupted:
+          active.remove(event.id);
+          interrupted = true;
+          receivedAt = now;
+          unread = !expanded || !codex || settings || media;
+        case CodexPhase.completed:
+          active.remove(event.id);
+          interrupted = false;
+          receivedAt = now;
+          statusOnly = event.metadata && reply == null;
+          if (!event.metadata)
+            reply = event.text.trim().isEmpty
+                ? 'Codex завершил ответ. Текст недоступен.'
+                : event.text;
+          unread = !expanded || !codex || settings || media;
+      }
+      wake();
+      if (!expanded) {
+        settings = false;
+        media = false;
+        codex = true;
+      }
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    movement.addListener(resize);
+    sheet.addListener(resize);
+    motion.addStatusListener((status) {
+      if (status == AnimationStatus.dismissed && !settling && !expanded) arm();
+    });
+    Desktop.channel.setMethodCallHandler((call) async {
+      if (mounted && call.method == 'wake') {
+        hovering = false;
+        wake();
+      }
+    });
+    arm();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) resize();
+    });
+    monitor();
+    subscription = widget.events.listen(
+      onCodex,
+      onDone: () {
+        if (mounted) setState(() => readerOffline = true);
+      },
+    );
+    tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      final next = DateTime.now();
+      if (!busy &&
+          !timer.running &&
+          next.minute == now.minute &&
+          next.hour == now.hour)
+        return;
+      setState(() {
+        now = next;
+        if (busy) {
+          active.removeWhere((id, start) {
+            if (now.difference(summaries[id]?.at ?? start) <
+                const Duration(minutes: 30))
+              return false;
+            history.remove(id);
+            metadataIds.remove(id);
+            summaries.remove(id);
+            hooks.remove(id);
+            return true;
+          });
+          if (!busy) {
+            stale = true;
+            arm();
+          }
+        }
+        if (timer.update(now)) {
+          wake();
+          if (!busy && !unread && !expanded) {
+            codex = false;
+            media = false;
+          }
+        }
+      });
+    });
+  }
+
+  void resize() {
+    if (editor) {
+      Desktop.shape(380 + 120 * sheetT, 200 + 290 * sheetT);
+      return;
+    }
+    final d = drop;
+    // Draw in the sides first, then let the bead settle against the edge.
+    final squeeze = Curves.easeOut.transform(d);
+    final stretch = 4 * d * (1 - d);
+    Desktop.shape(
+      156 + 224 * progress.value - 110 * squeeze + 204 * banner,
+      48 + 152 * progress.value - 34 * d + stretch * 3,
+      drop: d,
+    );
+  }
+
+  void toggle({bool automatic = false}) {
+    autoCollapsed = automatic;
+    setState(() {
+      if (!expanded) settings = false;
+      expanded = !expanded;
+      if (expanded && (unread || busy)) {
+        codex = true;
+        media = false;
+        unread = false;
+      }
+    });
+    wake();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      motion.value = expanded ? 1 : 0;
+    } else if (expanded) {
+      motion.forward();
+    } else {
+      motion.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    idle?.cancel();
+    Desktop.channel.setMethodCallHandler(null);
+    hideComment?.cancel();
+    movement.removeListener(resize);
+    sheet.removeListener(resize);
+    sheet.dispose();
+    notice.dispose();
+    sleep.dispose();
+    activity?.cancel();
+    subscription.cancel();
+    tick.cancel();
+    progress.dispose();
+    motion.dispose();
+    super.dispose();
+  }
+
+  Widget touch(
+    String title,
+    VoidCallback action,
+    Widget child, {
+    Color? color,
+    double radius = 18,
+  }) => Semantics(
+    button: true,
+    label: title,
+    child: Material(
+      color: color ?? Colors.transparent,
+      borderRadius: BorderRadius.circular(radius),
+      child: InkWell(
+        onTap: action,
+        borderRadius: BorderRadius.circular(radius),
+        hoverColor: ink.withValues(alpha: 0.1),
+        child: child,
+      ),
+    ),
+  );
+
+  Widget face() => SizedBox(
+    width: 48,
+    height: 40,
+    child: IslandMascot(
+      gazeX: gaze.dx,
+      gazeY: gaze.dy,
+      working: busy,
+      fresh: unread,
+      poke: poke,
+      excited: expanded || unread || busy || timer.done,
+    ),
+  );
+
+  Widget compact() => touch(
+    'Раскрыть островок',
+    toggle,
+    Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const SizedBox(width: 48),
+        const SizedBox(width: 6),
+        if (busy) ...[
+          if (!MediaQuery.disableAnimationsOf(context))
+            SizedBox.square(
+              dimension: 13,
+              child: CircularProgressIndicator(strokeWidth: 2, color: accent),
+            )
+          else
+            Icon(Icons.terminal_rounded, color: accent, size: 14),
+          const SizedBox(width: 5),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    active.length == 1 ? 'Codex' : 'Codex ×${active.length}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.1,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    elapsed,
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ] else if (unread)
+          Icon(
+            interrupted
+                ? Icons.stop_circle_outlined
+                : Icons.mark_chat_unread_rounded,
+            color: accent,
+            size: 18,
+          )
+        else
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                timer.done
+                    ? 'Готово'
+                    : timer.running ||
+                          timer.remaining.inSeconds != timer.minutes * 60
+                    ? timer.label
+                    : clockLabel(now.hour, now.minute),
+                style: TextStyle(
+                  color: timer.running || timer.done ? accent : ink,
+                  fontSize: timer.done ? 14 : 17,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+        if (banner > 0)
+          SizedBox(
+            width: 204 * banner,
+            child: ClipRect(
+              child: OverflowBox(
+                minWidth: 204,
+                maxWidth: 204,
+                alignment: Alignment.centerLeft,
+                child: Opacity(
+                  opacity: banner,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 12, right: 2),
+                    child: AnimatedSwitcher(
+                      duration: reduced
+                          ? Duration.zero
+                          : const Duration(milliseconds: 200),
+                      child: Text(
+                        snippet,
+                        key: ValueKey(snippet),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: ink, fontSize: 12, height: 1.2),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        const SizedBox(width: 8),
+        Icon(Icons.expand_more_rounded, size: 18, color: muted),
+      ],
+    ),
+  );
+
+  Widget focusPanel() => Column(
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  timer.label,
+                  style: TextStyle(
+                    fontSize: 42,
+                    height: 1.15,
+                    letterSpacing: -1.4,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          touch(
+            'Сбросить',
+            () => setState(() => timer.reset(timer.minutes)),
+            SizedBox.square(
+              dimension: 38,
+              child: Icon(Icons.replay_rounded, color: muted, size: 22),
+            ),
+          ),
+          const SizedBox(width: 6),
+          touch(
+            timer.running ? 'Пауза' : 'Пуск',
+            () => setState(() => timer.toggle(DateTime.now())),
+            SizedBox(
+              width: 93,
+              height: 38,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    timer.running
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    color: onAccent,
+                    size: 21,
+                  ),
+                  Text(
+                    timer.running ? 'Пауза' : 'Пуск',
+                    style: TextStyle(
+                      color: onAccent,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            color: accent,
+            radius: 20,
+          ),
+        ],
+      ),
+      const SizedBox(height: 10),
+      LinearProgressIndicator(
+        value: 1 - timer.remaining.inMilliseconds / (timer.minutes * 60000),
+        color: accent,
+        backgroundColor: ink.withValues(alpha: 0.12),
+        minHeight: 3,
+        borderRadius: BorderRadius.circular(3),
+      ),
+      const SizedBox(height: 11),
+      Row(
+        children: [
+          for (final m in [5, 15, 25, 45])
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: touch(
+                '$m минут',
+                () => setState(() => timer.reset(m)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  child: Text(
+                    '$m',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: m == timer.minutes ? accent : muted,
+                    ),
+                  ),
+                ),
+                color: m == timer.minutes
+                    ? accent.withValues(alpha: 0.15)
+                    : null,
+              ),
+            ),
+          const Spacer(),
+          Text(
+            timer.done
+                ? 'Готово!'
+                : timer.running
+                ? 'В фокусе'
+                : 'Минуты',
+            style: TextStyle(color: muted, fontSize: 13),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  Widget statusSource() => touch(
+    prefs.desktopStatus
+        ? 'Все проекты Codex · отключить'
+        : 'Включить все проекты',
+    () {
+      configure(prefs.copyWith(desktopStatus: !prefs.desktopStatus));
+      monitor();
+      arm();
+    },
+    Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      child: Text(
+        prefs.desktopStatus ? 'Все проекты' : 'Только хук',
+        style: TextStyle(color: accent, fontSize: 12),
+      ),
+    ),
+    color: accent.withValues(alpha: 0.10),
+  );
+
+  Widget codexPanel() => busy
+      ? ActivityCard(
+          active: active,
+          details: summaries,
+          history: history,
+          now: now,
+          accent: accent,
+          source: statusSource(),
+          colors: prefs.colors,
+        )
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.terminal_rounded, color: accent, size: 19),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      readerOffline && !prefs.desktopStatus
+                          ? 'Нет подключения'
+                          : stale
+                          ? 'Нет обновлений'
+                          : interrupted
+                          ? 'Остановлено'
+                          : reply == null
+                          ? (statusOnly
+                                ? 'Задача завершена'
+                                : 'Нет активных задач')
+                          : 'Ответ Codex',
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                statusSource(),
+                const SizedBox(width: 6),
+                if (receivedAt case final time?)
+                  SizedBox(
+                    width: 40,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        clockLabel(time.hour, time.minute),
+                        style: TextStyle(fontSize: 13, color: muted),
+                      ),
+                    ),
+                  ),
+                if (reply != null && !interrupted && !stale)
+                  touch(
+                    'Убрать ответ',
+                    () => setState(() => reply = null),
+                    SizedBox(
+                      width: 32,
+                      height: 24,
+                      child: Icon(Icons.close_rounded, size: 17, color: muted),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Expanded(
+              child: SingleChildScrollView(
+                key: ValueKey(reply),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      readerOffline && !prefs.desktopStatus
+                          ? 'Закройте другие копии IslandBot и перезапустите приложение.'
+                          : stale
+                          ? 'За 30 минут сигнал завершения не получен. Статус неизвестен.'
+                          : interrupted
+                          ? 'Запрос прерван в Codex.'
+                          : reply ??
+                                (statusOnly
+                                    ? 'Готово. Ответ можно прочитать в Codex.'
+                                    : prefs.desktopStatus
+                                    ? 'Здесь появятся задачи Codex Desktop с этого компьютера.'
+                                    : 'Ожидаю события из проекта IslandBot.'),
+                      style: TextStyle(fontSize: 14, height: 1.4, color: ink),
+                    ),
+                    if (lastSteps.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        'Ход работы',
+                        style: TextStyle(
+                          color: accent,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                      for (final (i, step) in lastSteps.indexed)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            '${i + 1}. ${step.progress}',
+                            style: TextStyle(color: muted, fontSize: 13),
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+
+  Widget details() => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 7, 12, 12),
+    child: Column(
+      children: [
+        Row(
+          children: [
+            const SizedBox(width: 48, height: 40),
+            const SizedBox(width: 6),
+            IslandTabs(
+              selected: media
+                  ? 2
+                  : codex
+                  ? 1
+                  : 0,
+              colors: prefs.colors,
+              busy: busy,
+              unread: unread,
+              onSelect: (i) => setState(() {
+                media = i == 2;
+                codex = i == 1;
+                if (codex) unread = false;
+              }),
+            ),
+            const Spacer(),
+            touch(
+              'Оформление',
+              () => musicWindow(true, appearance: true),
+              SizedBox.square(
+                dimension: 34,
+                child: Icon(Icons.palette_outlined, color: accent, size: 19),
+              ),
+              color: settings ? accent.withValues(alpha: 0.13) : null,
+            ),
+            touch(
+              'Меню',
+              Desktop.menu,
+              SizedBox.square(
+                dimension: 34,
+                child: Icon(Icons.more_horiz_rounded, color: muted, size: 20),
+              ),
+            ),
+            touch(
+              'Свернуть',
+              toggle,
+              SizedBox.square(
+                dimension: 34,
+                child: Icon(Icons.expand_less_rounded, color: ink, size: 20),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: prefs.colors.panel,
+              borderRadius: BorderRadius.circular(17),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 11),
+            child: ClipRect(
+              child: AnimatedSwitcher(
+                duration: reduced
+                    ? Duration.zero
+                    : const Duration(milliseconds: 290),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                layoutBuilder: (current, previous) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    for (final old in previous)
+                      ExcludeSemantics(child: IgnorePointer(child: old)),
+                    ?current,
+                  ],
+                ),
+                transitionBuilder: (child, value) => FadeTransition(
+                  opacity: value,
+                  child: SlideTransition(
+                    position: Tween(
+                      begin: const Offset(0, .13),
+                      end: Offset.zero,
+                    ).animate(value),
+                    child: child,
+                  ),
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey(
+                    media
+                        ? 2
+                        : codex
+                        ? 1
+                        : 0,
+                  ),
+                  child: media
+                      ? MediaPanel(
+                          accent: accent,
+                          colors: prefs.colors,
+                          openSpotify: () => musicWindow(true),
+                        )
+                      : codex
+                      ? codexPanel()
+                      : focusPanel(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: prefs.colors.background,
+    child: Align(
+      alignment: Alignment.topCenter,
+      child: AnimatedBuilder(
+        animation: sheet,
+        child: editor
+            ? Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: SizedBox(
+                  width: 500,
+                  height: 490,
+                  child: CallbackShortcuts(
+                    bindings: {
+                      const SingleActivator(LogicalKeyboardKey.escape): () =>
+                          musicWindow(false, appearance: settings),
+                    },
+                    child: Focus(
+                      autofocus: true,
+                      child: settings
+                          ? Appearance(
+                              preferences: prefs,
+                              change: configure,
+                              preview: () {
+                                musicWindow(
+                                  false,
+                                  appearance: true,
+                                  preview: true,
+                                );
+                              },
+                              onClose: () =>
+                                  musicWindow(false, appearance: true),
+                            )
+                          : SpotifyPanel(
+                              preferences: prefs,
+                              accent: accent,
+                              codexStatus: busy
+                                  ? 'Codex · $elapsed'
+                                  : unread
+                                  ? 'Codex · готово'
+                                  : null,
+                              onClose: () => musicWindow(false),
+                            ),
+                    ),
+                  ),
+                ),
+              )
+            : null,
+        builder: (context, child) {
+          final t = sheetT;
+          return Stack(
+            alignment: Alignment.topCenter,
+            children: [
+              if (t < 1)
+                IgnorePointer(
+                  ignoring: editor,
+                  child: ExcludeSemantics(
+                    excluding: editor,
+                    child: Opacity(
+                      opacity: 1 - Curves.easeOut.transform(t),
+                      child: SizedBox(
+                        width: 380,
+                        height: 210,
+                        child: regular(),
+                      ),
+                    ),
+                  ),
+                ),
+              if (child != null)
+                IgnorePointer(
+                  ignoring: t < .92,
+                  child: ExcludeSemantics(
+                    excluding: t < .92,
+                    child: Opacity(
+                      opacity: const Interval(
+                        .18,
+                        1,
+                        curve: Curves.easeOut,
+                      ).transform(t),
+                      child: Transform.scale(
+                        alignment: Alignment.topCenter,
+                        scale: .83 + .17 * t,
+                        child: child,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+
+  Widget regular() => Material(
+    textStyle: TextStyle(fontFamily: "Segoe UI", color: ink, fontSize: 14),
+    color: prefs.colors.background,
+    child: MouseRegion(
+      onEnter: (_) {
+        hovering = true;
+        wake();
+      },
+      onExit: (_) {
+        hovering = false;
+        if (!settling && !expanded) arm();
+        setState(() => gaze = Offset.zero);
+      },
+      onHover: (e) {
+        panelActivity();
+        if (sleep.value > 0) wake();
+        setState(
+          () => gaze = Offset(
+            (e.localPosition.dx - (150 - 114 * progress.value - 102 * banner)) /
+                65,
+            (e.localPosition.dy - 34) / 35,
+          ),
+        );
+      },
+      child: Listener(
+        onPointerDown: (_) => panelActivity(),
+        onPointerMove: (_) => panelActivity(),
+        onPointerSignal: (_) => panelActivity(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onSecondaryTap: Desktop.menu,
+          child: AnimatedBuilder(
+            animation: movement,
+            child: face(),
+            builder: (context, child) {
+              final t = progress.value;
+              final d = drop;
+              final y = 10 * (1 - d);
+              final small =
+                  (1 - t / 0.48).clamp(0.0, 1.0) * (1 - d * 3).clamp(0.0, 1.0);
+              final large = const Interval(
+                0.57,
+                1,
+                curve: Curves.easeInOut,
+              ).transform(t);
+              final visible =
+                  1 -
+                  const Interval(
+                    0.15,
+                    0.81,
+                    curve: Curves.easeInOut,
+                  ).transform(d);
+              return Semantics(
+                container: true,
+                excludeSemantics: motion.isAnimating || sleep.isAnimating,
+                label: motion.isAnimating || sleep.isAnimating
+                    ? "IslandBot"
+                    : null,
+                child: Stack(
+                  alignment: Alignment.topCenter,
+                  children: [
+                    if (small > 0)
+                      Positioned(
+                        top: y,
+                        width: 156 + 204 * banner,
+                        height: 48,
+                        child: Transform.scale(
+                          scale: 1 - d * 0.75,
+                          alignment: Alignment.topCenter,
+                          child: Opacity(opacity: small, child: compact()),
+                        ),
+                      ),
+                    if (large > 0)
+                      Positioned(
+                        top: y,
+                        width: 380,
+                        height: 200,
+                        child: IgnorePointer(
+                          ignoring: t < 0.85,
+                          child: Opacity(
+                            opacity: large,
+                            child: Transform.scale(
+                              scale:
+                                  0.92 +
+                                  0.08 * Curves.easeOutBack.transform(large),
+                              alignment: Alignment.topCenter,
+                              child: RepaintBoundary(child: details()),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (visible > 0)
+                      Positioned(
+                        key: const ValueKey('moving-face'),
+                        left: 126 - 114 * t + 40 * d - 102 * banner,
+                        top: y + (4 + 3 * t) * (1 - d) - 10 * d,
+                        width: 48,
+                        height: 40,
+                        child: Opacity(
+                          opacity: visible,
+                          child: Transform.scale(
+                            scale: 1 - d * 0.78,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => setState(() => poke++),
+                              child: Semantics(
+                                button: true,
+                                label: 'Поиграть с кругляшом',
+                                child: child,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (d > 0.35)
+                      Positioned(
+                        top: y,
+                        child: Opacity(
+                          opacity: ((d - 0.35) / 0.65).clamp(0.0, 1.0),
+                          child: Container(
+                            width: 42,
+                            height: 14,
+                            alignment: Alignment.topCenter,
+                            decoration: BoxDecoration(
+                              gradient: RadialGradient(
+                                center: const Alignment(0, -0.9),
+                                radius: 1.3,
+                                colors: [
+                                  accent.withValues(
+                                    alpha: unread ? 0.55 : 0.16,
+                                  ),
+                                  Colors.transparent,
+                                ],
+                              ),
+                            ),
+                            child: Container(
+                              margin: const EdgeInsets.only(top: 3),
+                              height: 3,
+                              width: unread ? 12 : 7,
+                              decoration: BoxDecoration(
+                                color: accent.withValues(
+                                  alpha: unread ? 1 : 0.62,
+                                ),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    ),
+  );
+}

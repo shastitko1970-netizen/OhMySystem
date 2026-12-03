@@ -1,0 +1,51 @@
+name: Bug report
+description: Report a reproducible problem with IslandBot on Windows.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search existing issues first. This report is public. Remove personal details, private chats, account names, tokens, and local paths. Do not attach crash dumps or entire log files.
+  - type: input
+    id: version
+    attributes:
+      label: IslandBot version
+      description: Enter the release version or the commit used for a local build.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and build
+      description: Run winver and copy only the Windows version and OS build.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start with the state of the island and list each action in order.
+      placeholder: |
+        1. Launch IslandBot and wait for the island to collapse.
+        2. Move the pointer over the island.
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include how often it happens and whether reopening IslandBot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Relevant configuration or evidence
+      description: For layout problems, include display count, scaling, and resolution. For integration problems, name the app and its version. Share only redacted screenshots or short error messages.

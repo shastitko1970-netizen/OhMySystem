@@ -1,0 +1,315 @@
+#include "flutter_window.h"
+
+#include <flutter/standard_method_codec.h>
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <vector>
+
+#include "flutter/generated_plugin_registrant.h"
+#include "media_bridge.h"
+#include "spotify_storage.h"
+#include "resource.h"
+
+namespace {
+constexpr UINT kTrayMessage = WM_APP + 1;
+constexpr UINT kMenuMessage = WM_APP + 2;
+constexpr UINT_PTR kRetryTray = WM_APP + 3;
+constexpr UINT kToggle = 1;
+constexpr UINT kExit = 2;
+constexpr int kTopGap = 10;
+
+// Blend the horizontal outline at each row. The inverse cosine describes
+// a raised-cosine bead with horizontal tangents at the lip and at its tip.
+HRGN DropletRegion(int x, int top, int width, int height, int diameter,
+                   double drop) {
+  constexpr double pi = 3.141592653589793;
+  const double half = width * 0.5;
+  const double radius = std::min({half, height * 0.5, diameter * 0.5});
+  std::vector<POINT> points(2 * (height + 1));
+  for (int y = 0; y <= height; ++y) {
+    const double dy = std::max(0.0, radius - std::min(y, height - y));
+    const double pill = radius - std::sqrt(radius * radius - dy * dy);
+    const double bead = half * std::acos(1.0 - 2.0 * y / height) / pi;
+    const int inset = std::lround(pill + (bead - pill) * drop);
+    points[y] = {x + inset, top + y};
+    points[points.size() - 1 - y] = {x + width - inset, top + y};
+  }
+  return CreatePolygonRgn(points.data(), static_cast<int>(points.size()), WINDING);
+}
+}  // namespace
+
+FlutterWindow::FlutterWindow(const flutter::DartProject& project)
+    : project_(project) {}
+
+FlutterWindow::~FlutterWindow() {}
+
+void FlutterWindow::PositionIsland() {
+  HMONITOR primary = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof(monitor);
+  if (!GetMonitorInfo(primary, &monitor)) return;
+  const double scale = FlutterDesktopGetDpiForMonitor(primary) / 96.0;
+  if (scale != scale_) clip_drop_ = -1;
+  scale_ = scale;
+  const RECT& work = monitor.rcWork;
+  const int width = std::lround(kWidth * scale_);
+  const int height = std::lround(kHeight * scale_);
+  SetWindowPos(GetHandle(), HWND_TOPMOST,
+               work.left + (work.right - work.left - width) / 2,
+               work.top, width, height, SWP_NOACTIVATE);
+  ClipIsland();
+}
+
+void FlutterWindow::ClipIsland() {
+  const int width = std::lround(width_ * scale_);
+  const int height = std::lround(height_ * scale_);
+  const int x = (GetClientArea().right - width) / 2;
+  const int top = std::lround(kTopGap * (1 - drop_) * scale_);
+  const RECT bounds{x, top, x + width, top + height};
+  const bool same_bounds = EqualRect(&bounds, &clip_bounds_) != FALSE;
+  if (same_bounds && clip_drop_ == drop_) return;
+  const int diameter = std::lround(48 * scale_);
+  // An HWND region clips both rendering and input. The unseen part of the
+  // fixed Flutter surface must not intercept clicks intended for other apps.
+  HRGN region = drop_ > 0 && height > 0
+                    ? DropletRegion(x, top, width, height, diameter, drop_)
+                    : CreateRoundRectRgn(x, top, bounds.right + 1, bounds.bottom + 1,
+                                         diameter, diameter);
+  if (!region) return;
+  // Eased motion can advance without changing a single physical pixel.
+  if (same_bounds && clip_drop_ >= 0) {
+    HRGN current = CreateRectRgn(0, 0, 0, 0);
+    if (current) {
+      const bool unchanged = GetWindowRgn(GetHandle(), current) != ERROR &&
+                             EqualRgn(current, region);
+      DeleteObject(current);
+      if (unchanged) {
+        DeleteObject(region);
+        clip_drop_ = drop_;
+        return;
+      }
+    }
+  }
+  // Let Windows expose newly uncovered parts of the desktop when shrinking.
+  // The fixed-size Flutter child never moves or gets resized by the animation.
+  if (!SetWindowRgn(GetHandle(), region, IsWindowVisible(GetHandle()))) {
+    DeleteObject(region);  // Windows owns it only on success.
+    return;
+  }
+  clip_bounds_ = bounds;
+  clip_drop_ = drop_;
+}
+
+void FlutterWindow::AddTrayIcon() {
+  tray_.cbSize = sizeof(tray_);
+  tray_.hWnd = GetHandle();
+  tray_.uID = 1;
+  tray_.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+  tray_.uCallbackMessage = kTrayMessage;
+  tray_.hIcon = LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
+  wcscpy_s(tray_.szTip, L"IslandBot");
+  // TaskbarCreated can also fire on a DPI change, when our icon still exists.
+  if (Shell_NotifyIconW(NIM_MODIFY, &tray_) ||
+      Shell_NotifyIconW(NIM_ADD, &tray_)) {
+    KillTimer(GetHandle(), kRetryTray);
+    return;
+  }
+  // Explorer may broadcast before its notification area is ready. Do not
+  // strand the user with a hidden window and no way to toggle it back.
+  tray_.hWnd = nullptr;
+  SetTimer(GetHandle(), kRetryTray, 3000, nullptr);
+  if (!IsWindowVisible(GetHandle())) Show();
+}
+
+void FlutterWindow::RestoreIsland() {
+  if (IsIconic(GetHandle())) ShowWindow(GetHandle(), SW_SHOWNOACTIVATE);
+  clip_drop_ = -1;  // Reapply the region even if the dimensions are unchanged.
+  PositionIsland();
+  Show();
+  if (channel_) channel_->InvokeMethod("wake", nullptr);
+  if (flutter_controller_) flutter_controller_->ForceRedraw();
+  AddTrayIcon();
+}
+
+void FlutterWindow::ToggleVisibility() {
+  if (IsWindowVisible(GetHandle()) && !IsIconic(GetHandle())) {
+    AddTrayIcon();
+    if (tray_.hWnd) ShowWindow(GetHandle(), SW_HIDE);
+  } else {
+    RestoreIsland();
+  }
+}
+
+void FlutterWindow::ShowMenu() {
+  POINT cursor{};
+  GetCursorPos(&cursor);
+  HMENU menu = CreatePopupMenu();
+  if (!menu) return;
+  AppendMenuW(menu, MF_STRING | (tray_.hWnd ? MF_ENABLED : MF_GRAYED), kToggle,
+              IsWindowVisible(GetHandle()) ? L"Скрыть" : L"Показать");
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING, kExit, L"Выход");
+  const int selection = TrackPopupMenuEx(
+      menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, cursor.x,
+      cursor.y, GetHandle(), nullptr);
+  DestroyMenu(menu);
+  PostMessage(GetHandle(), WM_NULL, 0, 0);
+  if (selection == kToggle) ToggleVisibility();
+  if (selection == kExit) PostMessage(GetHandle(), WM_CLOSE, 0, 0);
+}
+
+bool FlutterWindow::OnCreate() {
+  if (!Win32Window::OnCreate()) {
+    return false;
+  }
+
+  PositionIsland();
+  RECT frame = GetClientArea();
+
+  // The size here must match the window dimensions to avoid unnecessary surface
+  // creation / destruction in the startup path.
+  flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
+      frame.right - frame.left, frame.bottom - frame.top, project_);
+  // Ensure that basic setup of the controller was successful.
+  if (!flutter_controller_->engine() || !flutter_controller_->view()) {
+    return false;
+  }
+  RegisterPlugins(flutter_controller_->engine());
+  SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  media_ = std::make_unique<MediaBridge>(flutter_controller_->engine()->messenger());
+  spotify_storage_ = std::make_unique<flutter::MethodChannel<>>(
+      flutter_controller_->engine()->messenger(), "island/spotify-storage",
+      &flutter::StandardMethodCodec::GetInstance());
+  spotify_storage_->SetMethodCallHandler(HandleSpotifyStorage);
+
+  channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "island/desktop",
+      &flutter::StandardMethodCodec::GetInstance());
+  channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "shape") {
+      const auto* args = std::get_if<flutter::EncodableList>(call.arguments());
+      if (args && (args->size() == 2 || args->size() == 3)) {
+        const auto* width = std::get_if<double>(&args->at(0));
+        const auto* height = std::get_if<double>(&args->at(1));
+        const double normal = 0;
+        const auto* drop = args->size() == 3
+                               ? std::get_if<double>(&args->at(2))
+                               : &normal;
+        if (width && height && drop && *drop >= 0 && *drop <= 1 &&
+            *width > 0 && *width <= kWidth &&
+            *height > 0 && *height <= kHeight - kTopGap) {
+          width_ = *width;
+          height_ = *height;
+          drop_ = *drop;
+          ClipIsland();
+          result->Success();
+          return;
+        }
+      }
+      result->Error("invalid_shape", "Expected width and height in DIPs.");
+    } else if (call.method_name() == "interactive") {
+      if (const auto* enabled = std::get_if<bool>(call.arguments())) {
+        SetInteractive(*enabled);
+        result->Success();
+      } else {
+        result->Error("invalid_mode", "Expected a boolean.");
+      }
+    } else if (call.method_name() == "menu") {
+      PostMessage(GetHandle(), kMenuMessage, 0, 0);
+      result->Success();
+    } else {
+      result->NotImplemented();
+    }
+  });
+
+  flutter_controller_->engine()->SetNextFrameCallback([this]() {
+    AddTrayIcon();
+    this->Show();
+  });
+
+  // Flutter can complete the first frame before the "show window" callback is
+  // registered. The following call ensures a frame is pending to ensure the
+  // window is shown. It is a no-op if the first frame hasn't completed yet.
+  flutter_controller_->ForceRedraw();
+
+  return true;
+}
+
+void FlutterWindow::OnDestroy() {
+  if (spotify_storage_) {
+    spotify_storage_->SetMethodCallHandler(nullptr);
+    spotify_storage_.reset();
+  }
+  media_.reset();
+  if (tray_.hWnd) {
+    Shell_NotifyIconW(NIM_DELETE, &tray_);
+    tray_.hWnd = nullptr;
+  }
+  if (channel_) {
+    channel_->SetMethodCallHandler(nullptr);
+    channel_.reset();
+  }
+  if (flutter_controller_) {
+    flutter_controller_ = nullptr;
+  }
+
+  Win32Window::OnDestroy();
+}
+
+LRESULT
+FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
+                              WPARAM const wparam,
+                              LPARAM const lparam) noexcept {
+  if (message == taskbar_created_ && taskbar_created_ && flutter_controller_) {
+    PositionIsland();
+    AddTrayIcon();
+    return 0;
+  }
+  switch (message) {
+    case WM_TIMER:
+      if (wparam == kRetryTray) {
+        if (flutter_controller_) AddTrayIcon();
+        return 0;
+      }
+      break;
+    case kTrayMessage:
+      if (lparam == WM_LBUTTONUP) {
+        if (drop_ > 0) {
+          RestoreIsland();
+        } else {
+          ToggleVisibility();
+        }
+      }
+      if (lparam == WM_RBUTTONUP) PostMessage(hwnd, kMenuMessage, 0, 0);
+      return 0;
+    case kMenuMessage:
+      ShowMenu();
+      return 0;
+    case WM_SETTINGCHANGE:
+      if (wparam == SPI_SETWORKAREA) PositionIsland();
+      break;
+    case WM_DISPLAYCHANGE:
+    case WM_DPICHANGED:
+      PositionIsland();
+      break;
+  }
+  // Give Flutter, including plugins, an opportunity to handle window messages.
+  if (flutter_controller_) {
+    std::optional<LRESULT> result =
+        flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
+                                                      lparam);
+    if (result) {
+      return *result;
+    }
+  }
+
+  switch (message) {
+    case WM_FONTCHANGE:
+      if (flutter_controller_) flutter_controller_->engine()->ReloadSystemFonts();
+      break;
+  }
+
+  return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+}

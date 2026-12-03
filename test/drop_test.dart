@@ -1,0 +1,343 @@
+import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:island_bot/desktop.dart';
+import 'package:island_bot/main.dart';
+import 'package:island_bot/codex_events.dart';
+import 'package:island_bot/mascot.dart';
+import 'package:island_bot/preferences.dart';
+
+void main() {
+  late StreamController<CodexEvent> events;
+  final shapes = <List>[];
+  final changes = <IslandPreferences>[];
+  Future<void> launch(WidgetTester tester, {int seconds = 15}) async {
+    tester.view.physicalSize = const Size(380, 210);
+    tester.view.devicePixelRatio = 1;
+    shapes.clear();
+    changes.clear();
+    events = StreamController<CodexEvent>();
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      Desktop.channel,
+      (call) async {
+        if (call.method == 'shape') shapes.add(call.arguments as List);
+        return null;
+      },
+    );
+    await tester.pumpWidget(
+      IslandApp(
+        events: events.stream,
+        preferences: IslandPreferences(idleSeconds: seconds),
+        save: (v) async {
+          changes.add(v);
+        },
+      ),
+    );
+  }
+
+  Future<void> finish(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    unawaited(events.close());
+    await tester.pump();
+  }
+
+  Future<void> animate(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 950));
+  }
+
+  testWidgets(
+    'Codex progress wakes the island and keeps parallel turns separate',
+    (tester) async {
+      await launch(tester);
+      await tester.pump(const Duration(seconds: 16));
+      await animate(tester);
+      expect(shapes.last, [46.0, 14.0, 1.0]);
+      events.add(const CodexEvent('first', CodexPhase.started));
+      await animate(tester);
+      await animate(tester);
+      expect(shapes.last, [156.0, 48.0]);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await tester.pump(const Duration(seconds: 17));
+      await animate(tester);
+      expect(shapes.last, [156.0, 48.0]);
+      await tester.tapAt(const Offset(190, 34));
+      await animate(tester);
+      expect(find.text('Codex работает'), findsOneWidget);
+      events.add(const CodexEvent('second', CodexPhase.started));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Активных запросов: 2'), findsOneWidget);
+      events.add(
+        CodexEvent(
+          'second',
+          CodexPhase.progress,
+          '',
+          DateTime.now(),
+          true,
+          'Проект 2',
+          'Собираю приложение',
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('1/2'));
+      await tester.pump();
+      expect(find.text('Проект 2'), findsOneWidget);
+      expect(find.text('Собираю приложение'), findsOneWidget);
+      events.add(const CodexEvent('first', CodexPhase.interrupted));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Codex работает'), findsOneWidget);
+      events.add(
+        const CodexEvent('second', CodexPhase.completed, 'Готовый ответ'),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Готовый ответ'), findsOneWidget);
+      events.add(const CodexEvent('third', CodexPhase.started));
+      events.add(const CodexEvent('third', CodexPhase.interrupted));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Остановлено'), findsOneWidget);
+      await finish(tester);
+    },
+  );
+  testWidgets(
+    'one mascot follows the same continuous path in both directions',
+    (tester) async {
+      await launch(tester);
+      final face = find.byType(IslandMascot);
+      final original = tester.state(face);
+      for (final opening in [true, false]) {
+        var last = tester.getCenter(face).dx;
+        await tester.tap(face);
+        await tester.pump();
+        expect(tester.widget<IslandMascot>(face).poke, opening ? 1 : 2);
+        expect(tester.getCenter(face).dx, last);
+        if (opening) {
+          await tester.tapAt(const Offset(200, 34));
+        } else {
+          await tester.tap(find.byIcon(Icons.expand_less_rounded));
+        }
+        await tester.pump();
+        for (var i = 0; i < 26; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(tester.state(face), same(original));
+          final x = tester.getCenter(face).dx;
+          expect((x - last).abs(), lessThan(20));
+          expect(opening ? x <= last : x >= last, isTrue);
+          last = x;
+        }
+        expect(last, opening ? 36 : 150);
+      }
+      await finish(tester);
+    },
+  );
+
+  testWidgets('idle drop wakes on hover and after a reply', (tester) async {
+    await launch(tester);
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump(const Duration(milliseconds: 410));
+    expect(shapes.last.first, inExclusiveRange(46, 156));
+    await animate(tester);
+    expect(shapes.last, [46.0, 14.0, 1.0]);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(190, 5));
+    await mouse.moveTo(const Offset(190, 6));
+    await animate(tester);
+    expect(shapes.last, [156.0, 48.0]);
+    await tester.pump(const Duration(seconds: 20));
+    expect(shapes.last, [156.0, 48.0]);
+    await mouse.moveTo(const Offset(-5, -5));
+    await tester.pump(const Duration(seconds: 16));
+    await animate(tester);
+    expect(shapes.last, [46.0, 14.0, 1.0]);
+    events.add(const CodexEvent('a', CodexPhase.completed, 'Приватный текст'));
+    await animate(tester);
+    await animate(tester);
+    expect(shapes.last, [156.0, 48.0]);
+    expect(find.text('Приватный текст'), findsNothing);
+    expect(find.byIcon(Icons.mark_chat_unread_rounded), findsOneWidget);
+    await mouse.removePointer();
+    await finish(tester);
+  });
+  testWidgets(
+    '20 seconds from last interaction then a full separate drop delay',
+    (tester) async {
+      await launch(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(190, 34));
+      await tester.tapAt(const Offset(190, 34));
+      await animate(tester);
+      await tester.pump(const Duration(seconds: 16));
+      await mouse.moveTo(const Offset(182, 38));
+      await tester.pump(const Duration(seconds: 19));
+      expect(shapes.last, [380.0, 200.0]);
+      await tester.pump(const Duration(seconds: 1));
+      await animate(tester);
+      expect(shapes.last, [156.0, 48.0]);
+      await tester.pump(const Duration(seconds: 14));
+      expect(shapes.last, [156.0, 48.0]);
+      await tester.pump(const Duration(seconds: 1));
+      await animate(tester);
+      expect(shapes.last, [46.0, 14.0, 1.0]);
+      await mouse.removePointer();
+      await finish(tester);
+    },
+  );
+
+  testWidgets('never prevents the drop but still closes the large panel', (
+    tester,
+  ) async {
+    await launch(tester, seconds: 0);
+    await tester.tapAt(const Offset(190, 34));
+    await animate(tester);
+    await tester.pump(const Duration(seconds: 20));
+    await animate(tester);
+    expect(shapes.last, [156.0, 48.0]);
+    await tester.pump(const Duration(minutes: 5));
+    await animate(tester);
+    expect(shapes.last, [156.0, 48.0]);
+    await finish(tester);
+  });
+
+  testWidgets(
+    'accent and timeout changes, manual preview, no automatic sleep',
+    (tester) async {
+      await launch(tester);
+      tester.view.physicalSize = const Size(500, 500);
+      await tester.pump();
+      await tester.tapAt(const Offset(250, 24));
+      await animate(tester);
+      await tester.tap(find.byIcon(Icons.palette_outlined));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 175));
+      expect(shapes.last.first, inExclusiveRange(380, 500));
+      await animate(tester);
+      await tester.tap(find.text('Сирень'));
+      await tester.pump();
+      await tester.tap(find.text('Никогда'));
+      await tester.pump();
+      expect(changes.last.accent, 'lilac');
+      expect(changes.last.idleSeconds, 0);
+      await tester.pump(const Duration(seconds: 19));
+      expect(shapes.last, [500.0, 490.0]);
+      await tester.tap(find.text('Показать'));
+      await animate(tester);
+      await animate(tester);
+      await animate(tester);
+      expect(shapes.last, [46.0, 14.0, 1.0]);
+      await finish(tester);
+    },
+  );
+
+  testWidgets(
+    'Desktop + hooks count a turn once and protect replies from late markers',
+    (tester) async {
+      await launch(tester);
+      final start = DateTime.now().subtract(const Duration(minutes: 2));
+      events.add(CodexEvent('one', CodexPhase.started, '', start, true));
+      events.add(const CodexEvent('one', CodexPhase.started));
+      await animate(tester);
+      await tester.tapAt(const Offset(200, 34));
+      await animate(tester);
+      expect(find.text('Codex работает'), findsOneWidget);
+      expect(find.text('Активных запросов: 2'), findsNothing);
+      events.add(
+        const CodexEvent('one', CodexPhase.completed, 'ответ из хука'),
+      );
+      events.add(
+        CodexEvent('one', CodexPhase.completed, '', DateTime.now(), true),
+      );
+      await animate(tester);
+      expect(find.text('ответ из хука'), findsOneWidget);
+      await tester.tap(find.text('Все проекты'));
+      await tester.pump();
+      expect(changes.last.desktopStatus, isFalse);
+      await finish(tester);
+    },
+  );
+  testWidgets(
+    'Spotify stays open during desktop work, then restores the island',
+    (tester) async {
+      await launch(tester);
+      const channel = MethodChannel('island/media');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      tester.view.physicalSize = const Size(500, 500);
+      await tester.pump();
+      await tester.tapAt(const Offset(250, 34));
+      await animate(tester);
+      await tester.tap(find.byIcon(Icons.music_note_rounded));
+      await animate(tester);
+      await tester.tap(find.text('Spotify'));
+      await animate(tester);
+      expect(shapes.last, [500.0, 490.0]);
+      events.add(const CodexEvent('task', CodexPhase.started));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 21));
+      expect(find.textContaining('Codex ·'), findsOneWidget);
+      expect(shapes.last, [500.0, 490.0]);
+      await tester.tap(find.text('К островку'));
+      await animate(tester);
+      expect(shapes.last, [380.0, 200.0]);
+      await finish(tester);
+    },
+  );
+
+  testWidgets('public comment extends pill and retains steps on completion', (
+    tester,
+  ) async {
+    await launch(tester);
+    events.add(const CodexEvent('t', CodexPhase.started));
+    await animate(tester);
+    events.add(
+      CodexEvent(
+        't',
+        CodexPhase.progress,
+        '',
+        DateTime.now(),
+        true,
+        'Demo',
+        'Первая проверка',
+        null,
+        true,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(shapes.last.first, inExclusiveRange(156, 360));
+    await animate(tester);
+    expect(shapes.last.first, 360);
+    expect(find.text('Первая проверка'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 8));
+    await animate(tester);
+    expect(shapes.last.first, 156);
+    events.add(
+      CodexEvent(
+        't',
+        CodexPhase.progress,
+        '',
+        DateTime.now(),
+        true,
+        'Demo',
+        'Проверка готова',
+        null,
+        true,
+      ),
+    );
+    await animate(tester);
+    events.add(const CodexEvent('t', CodexPhase.completed, 'Результат'));
+    await animate(tester);
+    await tester.tapAt(const Offset(190, 34));
+    await animate(tester);
+    expect(find.text('Результат'), findsOneWidget);
+    expect(find.text('1. Первая проверка'), findsOneWidget);
+    expect(find.text('2. Проверка готова'), findsOneWidget);
+    await finish(tester);
+  });
+}

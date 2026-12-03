@@ -1,0 +1,21 @@
+.tools/
+build/
+.dart_tool/
+.flutter-plugins*
+*.iml
+.idea/
+dist/
+IslandBot-*.zip
+
+.codex/
+.env*
+*.dmp
+*.log
+spotify.json
+preferences.json
+
+# Keep local UI captures private unless explicitly selected for the guide.
+docs/*.png
+!docs/pill.png
+!docs/palette.png
+!docs/focus.png

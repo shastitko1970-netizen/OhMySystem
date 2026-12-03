@@ -1,0 +1,1176 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'preferences.dart';
+import 'spotify_client.dart';
+
+typedef _Json = Map<String, dynamic>;
+const _categories = ['tracks', 'albums', 'playlists'];
+
+enum _Tab { search, playlists, liked, queue, devices }
+
+_Json _map(dynamic value) => value is _Json ? value : {};
+List<_Json> _items(dynamic value) =>
+    value is List ? value.whereType<_Json>().toList() : [];
+String _artists(_Json item) =>
+    _items(item['artists'])
+        .map((a) => a['name'])
+        .whereType<String>()
+        .join(', ');
+String _time(int ms) =>
+    '${ms ~/ 60000}:${(ms ~/ 1000 % 60).toString().padLeft(2, '0')}';
+
+class SpotifyPanel extends StatefulWidget {
+  const SpotifyPanel({
+    super.key,
+    required this.accent,
+    required this.onClose,
+    this.client,
+    this.codexStatus,
+    this.preferences,
+  });
+  final Color accent;
+  final VoidCallback onClose;
+  final SpotifyClient? client;
+  final String? codexStatus;
+  final IslandPreferences? preferences;
+  @override
+  State<SpotifyPanel> createState() => _SpotifyPanelState();
+}
+
+class _SpotifyPanelState extends State<SpotifyPanel> {
+  late final api = widget.client ?? SpotifyClient();
+  final query = TextEditingController(), clientId = TextEditingController();
+  bool busy = false, connected = false, configured = false, editing = false;
+  bool visible = true, refreshing = false, more = false;
+  bool confirmingLogout = false;
+  String? error, notice;
+  String account = '', lastQuery = '';
+  Timer? poll, feedback, clock;
+  bool? saved;
+  int revision = 0, category = 0, offset = 0;
+  _Tab tab = _Tab.search;
+  _Json player = {}, search = {};
+  _Json? collection;
+  List<_Json> rows = [], entries = [];
+  double? dragging, adjusting;
+  DateTime received = DateTime.now();
+  IslandPreferences get _prefs =>
+      widget.preferences ?? const IslandPreferences();
+  Color get accent => widget.preferences?.colors.accent ?? widget.accent;
+  Color get _quiet => _prefs.colors.muted;
+  Color get _text => _prefs.colors.text;
+  Color get _surface => _prefs.colors.panel;
+  Color get _onAccent =>
+      accent.computeLuminance() > 0.179 ? Colors.black : Colors.white;
+  Color get _warning => _prefs.colors.background.computeLuminance() > 0.179
+      ? const Color(0xffa42539)
+      : const Color(0xffffb6b5);
+  _Json get track => _map(player['item']);
+  _Json get device => _map(player['device']);
+  bool get playing => player['is_playing'] == true;
+  int get duration => track['duration_ms'] as int? ?? 0;
+  int get elapsed =>
+      ((player['progress_ms'] as int? ?? 0) +
+              (playing
+                  ? DateTime.now().difference(received).inMilliseconds
+                  : 0))
+          .clamp(0, duration);
+
+  @override
+  void initState() {
+    super.initState();
+    _run(() async {
+      configured = await api.configured();
+      if (mounted && configured && await api.connected()) await _load();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    visible = TickerMode.valuesOf(context).enabled;
+    _schedule();
+  }
+
+  void _schedule() {
+    poll?.cancel();
+    clock?.cancel();
+    if (mounted &&
+        visible &&
+        connected &&
+        !confirmingLogout &&
+        error == null &&
+        !busy) {
+      poll = Timer(Duration(seconds: playing ? 12 : 20), _poll);
+      if (playing) {
+        clock = Timer.periodic(const Duration(seconds: 1), (_) {
+          if (mounted && !busy && dragging == null) setState(() {});
+        });
+      }
+    }
+  }
+
+  Future<void> _poll() async {
+    if (!mounted || !visible || !connected || busy || refreshing) return;
+    final snapshot = revision;
+    refreshing = true;
+    try {
+      final result = await api.current();
+      if (mounted && snapshot == revision) setState(() => _update(result));
+    } catch (e) {
+      if (mounted && snapshot == revision) setState(() => _fail(e));
+    } finally {
+      refreshing = false;
+      _schedule();
+    }
+  }
+
+  void _update(_Json data) {
+    final previous = track['uri'];
+    player = data;
+    received = DateTime.now();
+    final uri = track['uri'];
+    if (uri != previous) {
+      saved = null;
+      if (mounted && uri is String && track['type'] == 'track') {
+        unawaited(_readSaved(uri));
+      }
+    }
+  }
+
+  Future<void> _readSaved(String uri) async {
+    try {
+      final value = await api.isSaved(uri);
+      if (mounted && track['uri'] == uri && saved == null) {
+        setState(() => saved = value);
+      }
+    } catch (_) {
+      // The player remains usable without library access.
+    }
+  }
+
+  void _fail(Object e) {
+    error = e is SpotifyException
+        ? e.message
+        : 'Не удалось связаться со Spotify. Проверьте подключение.';
+    if (e is SpotifyException && e.status == 401) connected = false;
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (busy || !mounted) return;
+    revision++;
+    poll?.cancel();
+    feedback?.cancel();
+    setState(() {
+      busy = true;
+      error = notice = null;
+    });
+    try {
+      await action();
+    } catch (e) {
+      if (mounted) _fail(e);
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+        _schedule();
+      }
+    }
+  }
+
+  void _say(String text) {
+    if (!mounted) return;
+    feedback?.cancel();
+    setState(() => notice = text);
+    feedback = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => notice = null);
+    });
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    connected = true;
+    final user = await api.account();
+    account = user['display_name'] ?? user['id'] ?? 'Мой аккаунт';
+    if (mounted) _update(await api.current());
+  }
+
+  Future<void> _login() => _run(() async {
+    if (!configured || editing) {
+      final value = clientId.text.trim();
+      if (value.isEmpty) {
+        error = 'Введите Client ID приложения Spotify.';
+        return;
+      }
+      await api.configure(value);
+      if (!mounted) return;
+      configured = true;
+      editing = false;
+      clientId.clear();
+    }
+    await api.login();
+    await _load();
+  });
+
+  Future<void> _logout() => _run(() async {
+    confirmingLogout = false;
+    await api.logout();
+    if (!mounted) return;
+    connected = false;
+    account = lastQuery = '';
+    player = {};
+    search = {};
+    collection = null;
+    rows = [];
+    entries = [];
+    category = offset = 0;
+    query.clear();
+    tab = _Tab.search;
+  });
+
+  // Send each user command once. Spotify Connect can take a moment to update.
+  void _command(Future<void> Function() send) => _run(() async {
+    await send();
+    await Future<void>.delayed(const Duration(milliseconds: 450));
+    if (mounted) _update(await api.current());
+  });
+
+  Future<void> _browse(_Tab next, {bool append = false, _Json? parent}) =>
+      _run(() async {
+        final start = append ? offset : 0;
+        final text = query.text.trim();
+        if (next == _Tab.search && parent == null && !append && text.isEmpty) {
+          tab = next;
+          collection = null;
+          search = {};
+          lastQuery = '';
+          category = 0;
+          return;
+        }
+        List<_Json> data = [];
+        bool hasMore = false;
+        int count = 0;
+        if (parent != null) {
+          final album = parent['type'] == 'album';
+          final id = parent['id'] as String;
+          final result = album
+              ? await api.album(id, offset: start)
+              : await api.playlist(id, offset: start);
+          final page = _map(result[album ? 'tracks' : 'items']);
+          final raw = page['items'] as List? ?? [];
+          count = raw.length;
+          hasMore = page['next'] != null;
+          for (final (index, value) in raw.indexed) {
+            final row = _map(value);
+            final item = album ? row : _map(row['item'] ?? row['track']);
+            if (item.isNotEmpty) data.add({...item, '_index': start + index});
+          }
+        } else {
+          switch (next) {
+            case _Tab.search:
+              final q = append ? lastQuery : text;
+              final results = await api.search(q, offset: start);
+              if (!append) {
+                category = 0;
+                search = {};
+              }
+              lastQuery = q;
+              for (final key in _categories) {
+                final page = _map(results[key]);
+                search[key] = {
+                  ...page,
+                  'items': [
+                    if (append) ..._items(_map(search[key])['items']),
+                    ..._items(page['items']),
+                  ],
+                };
+              }
+              count = 10;
+            case _Tab.playlists:
+              data = await api.playlists(offset: start);
+              count = data.length;
+              hasMore = count == 50;
+            case _Tab.liked:
+              data = await api.liked(offset: start);
+              count = data.length;
+              hasMore = count == 50;
+            case _Tab.queue:
+              data = _items((await api.queue())['queue']);
+            case _Tab.devices:
+              data = await api.devices();
+          }
+        }
+        tab = next;
+        if (parent != null && collection == null) {
+          _previousOffset = offset;
+          _previousMore = more;
+        }
+        collection = parent;
+        offset = start + count;
+        more = hasMore;
+        if (parent != null) {
+          entries = [if (append) ...entries, ...data];
+        } else {
+          rows = [if (append) ...rows, ...data];
+        }
+      });
+
+  int _previousOffset = 0;
+  bool _previousMore = false;
+  void _back() => setState(() {
+    collection = null;
+    offset = _previousOffset;
+    more = _previousMore;
+  });
+
+  @override
+  void dispose() {
+    poll?.cancel();
+    clock?.cancel();
+    feedback?.cancel();
+    query.dispose();
+    clientId.dispose();
+    super.dispose();
+  }
+
+  Widget _label(
+    String text, {
+    double size = 13,
+    Color? color,
+    bool bold = false,
+  }) => Text(
+    text,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: TextStyle(
+      color: color ?? _text,
+      fontSize: size,
+      height: 1.25,
+      fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
+    ),
+  );
+
+  Widget _button(
+    IconData icon,
+    String tip,
+    VoidCallback? action, {
+    bool selected = false,
+    bool primary = false,
+  }) => IconButton(
+    tooltip: tip,
+    onPressed: busy ? null : action,
+    style: IconButton.styleFrom(
+      minimumSize: const Size.square(34),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      backgroundColor: primary
+          ? accent
+          : selected
+          ? accent.withValues(alpha: 0.12)
+          : Colors.transparent,
+      foregroundColor: primary
+          ? _onAccent
+          : selected
+          ? accent
+          : _text,
+      padding: const EdgeInsets.all(6),
+    ),
+    icon: Icon(icon, size: primary ? 22 : 19),
+  );
+
+  Widget _field(
+    TextEditingController controller,
+    String placeholder,
+    IconData icon,
+    VoidCallback submit,
+  ) => TextField(
+    controller: controller,
+    enabled: !busy,
+    onSubmitted: (_) => submit(),
+    textInputAction: TextInputAction.search,
+    style: TextStyle(fontSize: 14, color: _text),
+    cursorColor: accent,
+    decoration: InputDecoration(
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      hintText: placeholder,
+      hintStyle: TextStyle(color: _quiet, fontSize: 13),
+      prefixIcon: Icon(icon, size: 18, color: _quiet),
+      prefixIconConstraints: const BoxConstraints(minWidth: 38),
+      filled: true,
+      fillColor: _surface,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(13),
+        borderSide: BorderSide.none,
+      ),
+    ),
+  );
+
+  Widget _setup() => ListView(
+    padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+    children: [
+      Icon(Icons.graphic_eq_rounded, size: 45, color: accent),
+      const SizedBox(height: 8),
+      Text(
+        'Музыка в островке',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: 21,
+          color: _text,
+        ),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        'Для управления нужен Spotify Premium и открытый плеер на одном из устройств.',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: _quiet, fontSize: 13),
+      ),
+      const SizedBox(height: 14),
+      if (!configured || editing) ...[
+        Row(
+          children: [
+            Expanded(
+              child: _label('1. Создайте приложение в Spotify', bold: true),
+            ),
+            TextButton(
+              onPressed: busy ? null : () => _run(api.openDashboard),
+              child: Text('Dashboard ↗', style: TextStyle(color: accent)),
+            ),
+          ],
+        ),
+        _label(
+          '2. Добавьте этот Redirect URI и сохраните настройки',
+          bold: true,
+        ),
+        Row(
+          children: [
+            Expanded(child: _label(SpotifyClient.redirectUri, color: _quiet)),
+            _button(Icons.copy_rounded, 'Скопировать Redirect URI', () async {
+              await Clipboard.setData(
+                const ClipboardData(text: SpotifyClient.redirectUri),
+              );
+              _say('Адрес скопирован');
+            }),
+          ],
+        ),
+        _field(clientId, '3. Вставьте Client ID', Icons.key_rounded, _login),
+        const SizedBox(height: 5),
+        _label(
+          'Client Secret не нужен. Вход откроется в браузере.',
+          size: 12,
+          color: _quiet,
+        ),
+      ],
+      const SizedBox(height: 14),
+      FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: accent,
+          foregroundColor: _onAccent,
+        ),
+        onPressed: busy ? null : _login,
+        child: Text(busy ? 'Подождите…' : 'Подключить Spotify'),
+      ),
+      if (configured)
+        TextButton(
+          onPressed: busy ? null : () => setState(() => editing = !editing),
+          style: TextButton.styleFrom(foregroundColor: accent),
+          child: Text(
+            editing ? 'Оставить прежний Client ID' : 'Изменить Client ID',
+          ),
+        ),
+    ],
+  );
+
+  Widget _cover(_Json item, {double size = 38}) {
+    final images = _items(item['images'] ?? _map(item['album'])['images']);
+    final url = images.isEmpty ? null : images.last['url'] as String?;
+    final fallback = ColoredBox(
+      color: accent.withValues(alpha: 0.09),
+      child: Icon(
+        item['type'] == 'playlist'
+            ? Icons.queue_music_rounded
+            : Icons.music_note_rounded,
+        color: accent,
+        size: 20,
+      ),
+    );
+    final uri = item['uri'];
+    final art = SizedBox.square(
+      dimension: size,
+      child: url != null && url.startsWith('https://')
+          ? Image.network(
+              url,
+              fit: BoxFit.contain,
+              cacheWidth: 110,
+              errorBuilder: (_, _, _) => fallback,
+            )
+          : fallback,
+    );
+    if (uri is! String) return art;
+    return Tooltip(
+      message: 'Открыть в Spotify',
+      child: InkWell(
+        onTap: busy ? null : () => _run(() => api.openItem(uri)),
+        child: art,
+      ),
+    );
+  }
+
+  Widget _titles(String title, String subtitle) => Expanded(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _label(title, bold: true, size: 14),
+        if (subtitle.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          _label(subtitle, size: 12, color: _quiet),
+        ],
+      ],
+    ),
+  );
+
+  Widget _row(_Json item) {
+    final isDevice = tab == _Tab.devices;
+    final type = item['type'];
+    final group = type == 'album' || type == 'playlist';
+    final uri = item['uri'] as String?;
+    final enabled =
+        uri != null && item['is_playable'] != false && item['is_local'] != true;
+    final active =
+        item['is_active'] == true ||
+        (device['id'] != null && item['id'] == device['id']);
+    final subtitle = isDevice
+        ? (active ? 'Сейчас играет здесь' : item['type'] ?? 'Устройство')
+        : type == 'playlist'
+        ? _map(item['owner'])['display_name'] ?? 'Плейлист'
+        : _artists(item);
+    void play() => _command(
+      () => api.play(
+        uri!,
+        contextUri: collection?['uri'],
+        offset: item['_index'],
+      ),
+    );
+    void open() => _browse(tab, parent: item);
+    final canOpen = group && item['id'] != null;
+    final transfer =
+        isDevice &&
+        item['id'] != null &&
+        !active &&
+        item['is_restricted'] != true;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: busy
+          ? null
+          : isDevice
+          ? transfer
+                ? () => _command(() => api.transfer(item['id']))
+                : null
+          : canOpen
+          ? open
+          : enabled
+          ? play
+          : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+        child: Row(
+          children: [
+            if (isDevice)
+              SizedBox.square(
+                dimension: 38,
+                child: Icon(
+                  Icons.devices_rounded,
+                  color: active ? accent : _quiet,
+                ),
+              )
+            else
+              _cover(item),
+            const SizedBox(width: 10),
+            _titles(item['name'] ?? 'Без названия', subtitle),
+            if (isDevice)
+              Icon(
+                active
+                    ? Icons.check_circle_rounded
+                    : transfer
+                    ? Icons.speaker_rounded
+                    : Icons.block_rounded,
+                color: active ? accent : _quiet,
+                size: 20,
+              )
+            else ...[
+              if (!group && item['duration_ms'] is int)
+                _label(_time(item['duration_ms']), size: 12, color: _quiet),
+              const SizedBox(width: 5),
+              if (group)
+                _button(
+                  Icons.chevron_right_rounded,
+                  'Открыть',
+                  canOpen ? open : null,
+                )
+              else
+                _button(
+                  Icons.add_to_queue_rounded,
+                  'В очередь',
+                  enabled
+                      ? () => _run(() async {
+                          await api.addToQueue(uri);
+                          _say('Добавлено в очередь');
+                        })
+                      : null,
+                ),
+              _button(
+                Icons.play_arrow_rounded,
+                'Слушать',
+                enabled ? play : null,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pill(String title, bool active, VoidCallback onTap) => Expanded(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: Material(
+        color: active ? accent.withValues(alpha: 0.15) : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: busy ? null : onTap,
+          child: Center(
+            child: _label(
+              title,
+              color: active ? accent : _quiet,
+              bold: active,
+              size: 12,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _library() {
+    final searching = tab == _Tab.search && collection == null;
+    final results = _map(search[_categories[category]]);
+    final list = collection != null
+        ? entries
+        : searching
+        ? _items(results['items'])
+        : rows;
+    final canLoad = searching ? results['next'] != null : more;
+    final empty = switch (tab) {
+      _Tab.search =>
+        lastQuery.isEmpty
+            ? 'Найдите трек, альбом или плейлист'
+            : 'Нет результатов в этой категории',
+      _Tab.playlists => 'Плейлистов пока нет',
+      _Tab.liked => 'Здесь появятся любимые треки',
+      _Tab.queue => 'Очередь пуста',
+      _Tab.devices => 'Откройте Spotify на устройстве и обновите список',
+    };
+    return Column(
+      children: [
+        SizedBox(
+          height: 32,
+          child: Row(
+            children: [
+              for (final (index, name) in [
+                'Поиск',
+                'Плейлисты',
+                'Любимые',
+                'Очередь',
+                'Устройства',
+              ].indexed)
+                _pill(
+                  name,
+                  tab.index == index,
+                  () => _browse(_Tab.values[index]),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (collection != null)
+          Row(
+            children: [
+              _button(Icons.arrow_back_rounded, 'Назад', _back),
+              Expanded(
+                child: _label(collection!['name'] ?? 'Треки', bold: true),
+              ),
+              if (collection!['uri'] != null)
+                _button(
+                  Icons.play_arrow_rounded,
+                  'Слушать всё',
+                  () => _command(() => api.play(collection!['uri'])),
+                  primary: true,
+                ),
+            ],
+          )
+        else if (searching) ...[
+          Row(
+            children: [
+              Expanded(
+                child: _field(
+                  query,
+                  'Треки, альбомы, плейлисты',
+                  Icons.search_rounded,
+                  () => _browse(_Tab.search),
+                ),
+              ),
+              const SizedBox(width: 6),
+              _button(
+                Icons.arrow_forward_rounded,
+                'Найти',
+                () => _browse(_Tab.search),
+                primary: true,
+              ),
+            ],
+          ),
+          if (lastQuery.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            SizedBox(
+              height: 29,
+              child: Row(
+                children: [
+                  for (final (index, name) in [
+                    'Треки',
+                    'Альбомы',
+                    'Плейлисты',
+                  ].indexed)
+                    _pill(
+                      name,
+                      index == category,
+                      () => setState(() => category = index),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+        const SizedBox(height: 5),
+        Expanded(
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey((tab, category, collection?['id'], lastQuery)),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            tween: Tween(begin: 0, end: 1),
+            builder: (context, t, child) => Opacity(
+              opacity: t,
+              child: Transform.translate(
+                offset: Offset(0, 9 * (1 - t)),
+                child: child,
+              ),
+            ),
+            child: list.isEmpty && !canLoad
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          searching
+                              ? Icons.manage_search_rounded
+                              : Icons.queue_music_rounded,
+                          size: 31,
+                          color: _quiet,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          collection != null ? 'Нет доступных треков' : empty,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: _quiet, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.builder(
+                    key: ValueKey((
+                      tab,
+                      category,
+                      lastQuery,
+                      collection?['id'],
+                    )),
+                    padding: EdgeInsets.zero,
+                    itemCount: list.length + (canLoad ? 1 : 0),
+                    itemBuilder: (_, i) => i == list.length
+                        ? TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: accent,
+                            ),
+                            onPressed: busy
+                                ? null
+                                : () => _browse(
+                                    tab,
+                                    append: true,
+                                    parent: collection,
+                                  ),
+                            child: const Text('Показать ещё'),
+                          )
+                        : _row(list[i]),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _slider(
+    double value,
+    double max,
+    ValueChanged<double> change,
+    ValueChanged<double> commit,
+  ) => SizedBox(
+    height: 24,
+    child: SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        trackHeight: 3,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+      ),
+      child: Slider(
+        value: value.clamp(0, max),
+        max: max,
+        activeColor: accent,
+        inactiveColor: _text.withValues(alpha: 0.14),
+        onChanged: busy || max == 0 ? null : change,
+        onChangeEnd: commit,
+      ),
+    ),
+  );
+
+  Widget _transport() {
+    if (track.isEmpty) {
+      return Row(
+        children: [
+          _button(
+            Icons.speaker_group_rounded,
+            'Выбрать устройство',
+            () => _browse(_Tab.devices),
+            selected: true,
+          ),
+          const SizedBox(width: 8),
+          _titles(
+            device['name'] ?? 'Нет активного плеера',
+            'Откройте Spotify и выберите устройство',
+          ),
+          _button(
+            Icons.refresh_rounded,
+            'Обновить плеер',
+            () => _run(() async => _update(await api.current())),
+          ),
+        ],
+      );
+    }
+    final random = player['shuffle_state'] == true;
+    final repeat = player['repeat_state'];
+    final nextRepeat = repeat == 'off'
+        ? 'context'
+        : repeat == 'context'
+        ? 'track'
+        : 'off';
+    final volume = device['volume_percent'] as int?;
+    final uri = track['uri'] as String?;
+    final progress = dragging?.round() ?? elapsed;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            _cover(track),
+            const SizedBox(width: 9),
+            _titles(track['name'] ?? 'Spotify', _artists(track)),
+            if (uri != null && track['type'] == 'track')
+              _button(
+                saved == true
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                saved == true ? 'Убрать из любимых' : 'Сохранить в любимых',
+                () => _run(() async {
+                  final add = saved != true;
+                  await api.save(uri, add);
+                  saved = add;
+                  if (!add && tab == _Tab.liked) {
+                    rows.removeWhere((row) => row['uri'] == uri);
+                    if (offset > 0) offset--;
+                  }
+                  _say(add ? 'Трек в любимых' : 'Трек убран из любимых');
+                }),
+                selected: saved == true,
+              ),
+            _button(
+              Icons.devices_rounded,
+              device['name'] ?? 'Устройства',
+              () => _browse(_Tab.devices),
+            ),
+            if (volume != null && device['supports_volume'] != false)
+              SizedBox(
+                width: 80,
+                child: _slider(
+                  adjusting ?? volume.toDouble(),
+                  100,
+                  (v) => setState(() => adjusting = v),
+                  (v) {
+                    adjusting = null;
+                    _command(() => api.volume(v.round()));
+                  },
+                ),
+              ),
+          ],
+        ),
+        Row(
+          children: [
+            _label(_time(progress), size: 11, color: _quiet),
+            Expanded(
+              child: _slider(
+                progress.toDouble(),
+                duration.toDouble(),
+                (v) => setState(() => dragging = v),
+                (v) {
+                  dragging = null;
+                  _command(() => api.seek(v.round()));
+                },
+              ),
+            ),
+            _label(_time(duration), size: 11, color: _quiet),
+          ],
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _button(
+              Icons.shuffle_rounded,
+              'Перемешать',
+              () => _command(() => api.shuffle(!random)),
+              selected: random,
+            ),
+            const SizedBox(width: 15),
+            _button(
+              Icons.skip_previous_rounded,
+              'Предыдущий трек',
+              () => _command(api.previous),
+            ),
+            const SizedBox(width: 5),
+            _button(
+              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              playing ? 'Пауза' : 'Продолжить',
+              () => _command(playing ? api.pause : api.resume),
+              primary: true,
+            ),
+            const SizedBox(width: 5),
+            _button(
+              Icons.skip_next_rounded,
+              'Следующий трек',
+              () => _command(api.next),
+            ),
+            const SizedBox(width: 15),
+            _button(
+              repeat == 'track'
+                  ? Icons.repeat_one_rounded
+                  : Icons.repeat_rounded,
+              'Повтор',
+              () => _command(() => api.repeat(nextRepeat)),
+              selected: repeat == 'track' || repeat == 'context',
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  void _confirmLogout(bool show) {
+    FocusScope.of(context).unfocus();
+    setState(() => confirmingLogout = show);
+    _schedule();
+  }
+
+  Widget _header() => Row(
+    children: [
+      Semantics(
+        button: true,
+        child: Material(
+          color: accent.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            onTap: widget.onClose,
+            borderRadius: BorderRadius.circular(16),
+            child: SizedBox(
+              width: 126,
+              height: 36,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.arrow_back_rounded, color: accent, size: 18),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: _label('К островку', color: accent, bold: true),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(width: 14),
+      Expanded(
+        child: Tooltip(
+          message: 'Открыть приложение Spotify',
+          child: InkWell(
+            onTap: busy || confirmingLogout
+                ? null
+                : () => _run(api.openSpotify),
+            child: Row(
+              children: [
+                Icon(Icons.graphic_eq_rounded, color: accent, size: 21),
+                const SizedBox(width: 6),
+                _titles('Spotify', connected ? account : ''),
+              ],
+            ),
+          ),
+        ),
+      ),
+      if (widget.codexStatus case final String status) ...[
+        const SizedBox(width: 6),
+        Icon(Icons.circle, color: accent, size: 6),
+        const SizedBox(width: 5),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: _label(status, color: _quiet, size: 12),
+          ),
+        ),
+        const SizedBox(width: 4),
+      ],
+      if (connected && !confirmingLogout) ...[
+        _button(Icons.refresh_rounded, 'Обновить', () => _run(_load)),
+        _button(
+          Icons.logout_rounded,
+          'Выйти из Spotify',
+          () => _confirmLogout(true),
+        ),
+      ],
+    ],
+  );
+
+  Widget _confirmation() => Center(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.logout_rounded, color: _quiet, size: 30),
+          const SizedBox(height: 14),
+          Text(
+            'Выйти из аккаунта Spotify?',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: _text,
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Для управления музыкой из IslandBot придётся войти снова. В самом Spotify вы останетесь в аккаунте.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: _quiet, fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 20),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            children: [
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: _onAccent,
+                ),
+                onPressed: () => _confirmLogout(false),
+                child: const Text('Отмена'),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: _warning),
+                onPressed: _logout,
+                child: const Text('Выйти из аккаунта'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
+    maxScaleFactor: 1.25,
+    child: Material(
+      color: _prefs.colors.background,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+        child: Column(
+          children: [
+            _header(),
+            SizedBox(
+              height: 6,
+              child: busy
+                  ? Center(
+                      child: LinearProgressIndicator(
+                        minHeight: 2,
+                        color: accent,
+                      ),
+                    )
+                  : null,
+            ),
+            if (error != null || notice != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      error ?? notice!,
+                      style: TextStyle(
+                        color: error != null ? _warning : accent,
+                        fontSize: 12,
+                      ),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  _button(Icons.close_rounded, 'Скрыть сообщение', () {
+                    setState(() {
+                      error = notice = null;
+                    });
+                    _schedule();
+                  }),
+                ],
+              ),
+            Expanded(
+              child: confirmingLogout
+                  ? _confirmation()
+                  : connected
+                  ? _library()
+                  : _setup(),
+            ),
+            if (connected && !confirmingLogout) ...[
+              Divider(height: 13, color: _text.withValues(alpha: 0.14)),
+              _transport(),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
+}

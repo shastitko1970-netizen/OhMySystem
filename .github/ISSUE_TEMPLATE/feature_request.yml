@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest an improvement to IslandBot or a new Windows integration.
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search existing requests first. Use fictional examples and leave private messages, credentials, and account information out of this public issue.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe a specific situation and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: How should IslandBot behave?
+      description: Explain what would trigger the feature, what the island would show, and what you would do next.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround
+      description: What do you do today, and where does that approach fall short?
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Integrations, permissions, and privacy
+      description: If another app is involved, name it and link its public documentation if available. Mention anything that should stay hidden or require explicit confirmation.

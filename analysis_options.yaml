@@ -1,0 +1,6 @@
+analyzer:
+  exclude:
+    - .tools/**
+    - build/**
+    - dist/**
+    - windows/**

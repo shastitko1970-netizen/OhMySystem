@@ -1,0 +1,37 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "powershell.exe -NoProfile -NonInteractive -File \"C:\\path\\to\\IslandBot\\tools\\codex-stop.ps1\"",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "timeout": 3,
+            "type": "command",
+            "command": "powershell.exe -NoProfile -NonInteractive -File \"C:\\path\\to\\IslandBot\\tools\\codex-stop.ps1\""
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "timeout": 3,
+            "type": "command",
+            "command": "powershell.exe -NoProfile -NonInteractive -File \"C:\\path\\to\\IslandBot\\tools\\codex-stop.ps1\""
+          }
+        ]
+      }
+    ]
+  }
+}

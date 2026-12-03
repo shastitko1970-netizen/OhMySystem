@@ -1,0 +1,17 @@
+name: island_bot
+description: A small desktop companion for Windows.
+publish_to: none
+version: 0.5.0+8
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+dependencies:
+  material_ui: ^1.1.0
+  flutter:
+    sdk: flutter
+  crypto: ^3.0.8
+  http: ^1.6.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
