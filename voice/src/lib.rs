@@ -79,7 +79,7 @@ fn load(path: PathBuf) -> Result<Models, i32> {
     };
     let asr = read("en-ru-uk.tzf", 64 << 20)?;
     let vad = read("silero_vad.onnx", 4 << 20)?;
-    let models = Models::load(Files {
+    let mut models = Models::load(Files {
         asr: &asr,
         vad: &vad,
     })
@@ -90,6 +90,10 @@ fn load(path: PathBuf) -> Result<Models, i32> {
     {
         return Err(MODEL);
     }
+    // Auto runs a full pass for each supported language. Parallelize the
+    // independent matrix rows while leaving CPU headroom for the desktop.
+    let cpus = thread::available_parallelism().map_or(1, usize::from);
+    models.set_threads((cpus / 2).clamp(1, 4));
     Ok(models)
 }
 
@@ -112,12 +116,16 @@ fn serve(path: PathBuf, rx: Receiver<Request>, tx: SyncSender<Reply>) {
     for request in rx {
         let result = match request {
             Request::Start(lang) if session.is_none() => {
-                let allowed = if lang.is_empty() {
-                    vec![]
-                } else {
-                    vec![lang.as_str()]
+                let allowed = match lang.as_str() {
+                    "" => vec![],
+                    "ru-en" => vec!["ru", "en"],
+                    single => vec![single],
                 };
-                session = Some(Session::new(&models, &allowed, Options::default()));
+                let mut options = Options::default();
+                if lang == "ru-en" {
+                    options.start_lang = "ru".into();
+                }
+                session = Some(Session::new(&models, &allowed, options));
                 transcript = Transcript::default();
                 samples = 0;
                 Ok(CString::default())
@@ -219,14 +227,14 @@ pub unsafe extern "C" fn island_voice_init(directory: *const u16) -> i32 {
 }
 
 /// # Safety
-/// Pass a readable NUL-terminated UTF-8 language code or an empty string.
+/// Pass a readable NUL-terminated UTF-8 language code, "ru-en" or an empty string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn island_voice_start(lang: *const c_char) -> i32 {
     if lang.is_null() {
         return ARG;
     }
     match unsafe { CStr::from_ptr(lang) }.to_str() {
-        Ok(s @ ("" | "ru" | "uk" | "en")) => command(Request::Start(s.into())),
+        Ok(s @ ("" | "ru" | "uk" | "en" | "ru-en")) => command(Request::Start(s.into())),
         _ => ARG,
     }
 }

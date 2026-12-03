@@ -446,6 +446,29 @@ bool Prepare(const Map& item, Output& out) {
   return std::all_of(out.begin(), out.end(), [](const Block& b) { return b.memory; });
 }
 
+bool ModifiersHeld() {
+  for (const int key : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, 0x56})
+    if (GetAsyncKeyState(key) & 0x8000) return true;
+  return false;
+}
+
+// VK_PACKET sends UTF-16 code units independently of the keyboard layout, including
+// surrogate pairs. Never synthesize a physical Enter or Tab from speech.
+std::vector<INPUT> VoiceInput(const std::wstring& text) {
+  std::vector<INPUT> keys(text.size() * 2);
+  size_t index = 0;
+  for (wchar_t ch : text) {
+    INPUT down{};
+    down.type = INPUT_KEYBOARD;
+    down.ki.wScan = ch < L' ' || ch == 0x7f ? L' ' : ch;
+    down.ki.dwFlags = KEYEVENTF_UNICODE;
+    keys[index++] = down;
+    down.ki.dwFlags |= KEYEVENTF_KEYUP;
+    keys[index++] = down;
+  }
+  return keys;
+}
+
 struct Target {
   HWND window = nullptr;
   HWND focus = nullptr;
@@ -468,13 +491,15 @@ struct Target {
     return foreground == window || SetForegroundWindow(window);
   }
 
-  bool Paste(DWORD sequence) const {
+  bool Focused() const {
     if (!Valid() || Application(pid, true).empty()) return false;
     GUITHREADINFO info{sizeof(GUITHREADINFO)};
-    if (!GetGUIThreadInfo(thread, &info) || info.hwndFocus != focus ||
-        info.hwndActive != window || !Valid()) return false;
-    for (const int key : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, 0x56})
-      if (GetAsyncKeyState(key) & 0x8000) return false;
+    return GetGUIThreadInfo(thread, &info) && info.hwndFocus == focus &&
+           info.hwndActive == window && GetForegroundWindow() == window;
+  }
+
+  bool Paste(DWORD sequence) const {
+    if (!Focused() || ModifiersHeld()) return false;
     INPUT keys[4]{};
     for (int i = 0; i < 4; ++i) {
       keys[i].type = INPUT_KEYBOARD;
@@ -491,7 +516,6 @@ struct Work {
   uint64_t generation = 0;
   bool writing = false;
   bool paste = false;
-  bool voice = false;
   Target target;
   Map item;
   Output out;
@@ -578,7 +602,10 @@ struct ClipboardBridge::State {
   unsigned captures = 0;
   Target target;
   Target voice_target;
-  bool voice_paste = false;
+  std::wstring voice_text;
+  bool voice_copy = false;
+  DWORD voice_sequence = 0;
+  int voice_retries = 0;
   Reply reply;
   Target destination;
   DWORD paste_sequence = 0;
@@ -622,16 +649,65 @@ struct ClipboardBridge::State {
   }
 
   void Finish(const char* status) {
-    if (paste_sequence) KillTimer(owner, kAwaitFocus);
+    if (paste_sequence || !voice_text.empty()) KillTimer(owner, kAwaitFocus);
     paste_sequence = 0;
+    voice_text.clear();
     auto result = std::move(reply);
     if (result) result->Success(Value(status));
   }
 
+  void PollVoice() {
+    // The mouse or hotkey can still be down when a short phrase finishes.
+    // Never switch windows, steal focus, or paste into a changed control.
+    if (destination.window && (!destination.Valid() ||
+        GetForegroundWindow() != destination.window || GetTickCount64() > deadline)) {
+      destination = {};
+    }
+    if (destination.window) {
+      GUITHREADINFO info{sizeof(GUITHREADINFO)};
+      if (!GetGUIThreadInfo(destination.thread, &info) ||
+          (info.hwndActive && info.hwndActive != destination.window) ||
+          (info.hwndFocus && info.hwndFocus != destination.focus)) {
+        destination = {};
+      } else if (!info.hwndActive || !info.hwndFocus || ModifiersHeld()) {
+        return;
+      }
+    }
+    DWORD copied = 0;
+    if (voice_copy && voice_sequence == GetClipboardSequenceNumber()) {
+      Block block(CF_UNICODETEXT, voice_text.c_str(),
+                  (voice_text.size() + 1) * sizeof(wchar_t));
+      {
+        ClipboardLock lock(owner);
+        if (!lock && voice_retries-- > 0) return;
+        if (lock && block.memory && voice_sequence == GetClipboardSequenceNumber() &&
+            EmptyClipboard() && block.Publish()) copied = GetClipboardSequenceNumber();
+      }
+      if (copied && GetClipboardOwner() == owner) {
+        last = copied = GetClipboardSequenceNumber();
+      } else {
+        copied = 0;
+      }
+    }
+    if (copied) {
+      Finish(destination.Paste(copied) ? "pasted" : "copied");
+      return;
+    }
+    // Opting out of backup must leave arbitrary clipboard formats untouched.
+    // A concurrent clipboard operation must not prevent direct insertion either.
+    if (!destination.window) return Finish("failed");
+    auto keys = VoiceInput(voice_text);
+    const auto count = static_cast<UINT>(keys.size());
+    const bool sent = destination.Focused() && !ModifiersHeld() &&
+                      SendInput(count, keys.data(), sizeof(INPUT)) == count;
+    Finish(sent ? (voice_copy ? "pastedOnly" : "pasted") : "failed");
+  }
+
   void PollFocus() {
+    if (!voice_text.empty()) return PollVoice();
     if (!paste_sequence) return;
     const HWND foreground = GetForegroundWindow();
-    const auto& expected = voice_paste ? voice_target : target;
+    const auto& expected = target;
     if (GetTickCount64() > deadline || !destination.Valid() ||
         destination.window != expected.window || destination.focus != expected.focus ||
         destination.pid != expected.pid || destination.thread != expected.thread ||
@@ -651,10 +727,6 @@ struct ClipboardBridge::State {
       return;
     }
     if (!info.hwndActive || !info.hwndFocus) return;
-    if (voice_paste) {
-      for (const int key : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, 0x56})
-        if (GetAsyncKeyState(key) & 0x8000) return;
-    }
     Finish(destination.Paste(paste_sequence) ? "pasted" : "copied");
   }
 
@@ -672,14 +744,11 @@ struct ClipboardBridge::State {
     const DWORD sequence = GetClipboardSequenceNumber();
     if (!sequence || GetClipboardOwner() != owner) return "failed";
     last = sequence;
-    voice_paste = job.voice;
-    // Dictation never steals focus or reactivates the old application.
-    if (!job.paste || (job.voice && GetForegroundWindow() != job.target.window)
-        || !job.target.Activate(owner, sequence)) return "copied";
+    if (!job.paste || !job.target.Activate(owner, sequence)) return "copied";
     if (!SetTimer(owner, kAwaitFocus, 10, nullptr)) return "copied";
     destination = job.target;
     paste_sequence = sequence;
-    deadline = GetTickCount64() + (job.voice ? 1100 : 150);
+    deadline = GetTickCount64() + 150;
     return nullptr;
   }
 
@@ -727,17 +796,38 @@ ClipboardBridge::ClipboardBridge(flutter::BinaryMessenger* messenger, HWND owner
         reply->Success(Value("failed"));
         return;
       }
+      if (name == "dictate") {
+        const auto* text = Field<std::string>(*item, "text");
+        const auto* copy = Field<bool>(*item, "copy");
+        const auto* codex = Field<bool>(*item, "codex");
+        if (!text || text->empty() || text->size() > 65536 ||
+            text->find('\0') != std::string::npos) {
+          reply->Success(Value("failed"));
+          return;
+        }
+        try {
+          s.voice_text = winrt::to_hstring(*text);
+        } catch (...) {
+          reply->Success(Value("failed"));
+          return;
+        }
+        s.destination = s.voice_target;
+        if (codex && *codex && !IsCodexWindow(s.destination.window)) s.destination = {};
+        s.voice_copy = !copy || *copy;
+        s.voice_sequence = s.voice_copy ? GetClipboardSequenceNumber() : 0;
+        s.voice_retries = 6;
+        s.deadline = GetTickCount64() + 2500;
+        s.reply = std::move(reply);
+        if (!SetTimer(s.owner, kAwaitFocus, 10, nullptr)) return s.Finish("failed");
+        s.PollVoice();
+        return;
+      }
       auto job = std::make_unique<Work>();
       job->writing = true;
-      job->voice = name == "dictate";
-      job->paste = job->voice || name == "paste";
+      job->paste = name == "paste";
       job->sequence = GetClipboardSequenceNumber();
       job->generation = s.box->generation.load();
-      job->target = job->voice ? s.voice_target : s.target;
-      if (job->voice) {
-        const auto* codex = Field<bool>(*item, "codex");
-        if (codex && *codex && !IsCodexWindow(job->target.window)) job->paste = false;
-      }
+      job->target = s.target;
       job->item = *item;
       s.reply = std::move(reply);
       Run(s.box, std::move(job));

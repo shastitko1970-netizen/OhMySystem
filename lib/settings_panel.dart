@@ -66,6 +66,7 @@ class _SettingsState extends State<SettingsPanel> {
   void events(EventPreferences v) =>
       widget.change(widget.prefs.copyWith(events: v));
   int page = 0;
+  bool choosingMic = false;
   SystemKind sample = SystemKind.volume;
   String hint = '', question = '';
   VoidCallback? confirm;
@@ -697,10 +698,19 @@ class _SettingsState extends State<SettingsPanel> {
     final o = widget.prefs.voice;
     void save(VoiceOptions next) =>
         widget.change(widget.prefs.copyWith(voice: next));
+    final source = v.devices
+        .where((d) => o.microphone.isEmpty ? d.primary : d.id == o.microphone)
+        .firstOrNull;
+    final system = tr('Как в Windows', 'Windows default');
     final status = switch (v.phase) {
       'recording' => tr('Слушаю…', 'Listening…'),
       'processing' => tr('Распознаю…', 'Transcribing…'),
       'done' => tr('Вставка отправлена', 'Paste sent'),
+      'pastedOnly' => tr('Вставлено без копии', 'Pasted without backup'),
+      'retry' => tr(
+        'Поле изменилось · повторите вставку',
+        'Focus changed · retry paste',
+      ),
       'note' => tr('Заметка сохранена', 'Note saved'),
       'saved' => tr('В буфере · Ctrl+V', 'Copied · Ctrl+V'),
       'empty' => tr('Пока нет расшифровки', 'No transcript yet'),
@@ -809,20 +819,81 @@ class _SettingsState extends State<SettingsPanel> {
             'The recording indicator is always visible.',
           ),
         ),
+        row(
+          source?.name ??
+              (o.microphone.isEmpty
+                  ? system
+                  : tr('Микрофон недоступен', 'Microphone unavailable')),
+          Icon(
+            choosingMic ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            color: c.accent,
+          ),
+          icon: Icons.mic_rounded,
+          sub: o.microphone.isEmpty
+              ? tr('Микрофон по умолчанию в Windows', 'Windows default input')
+              : tr('Выбранный микрофон', 'Selected input'),
+          tap: () {
+            setState(() => choosingMic = !choosingMic);
+            if (choosingMic) unawaited(v.refreshDevices());
+          },
+        ),
+        if (choosingMic) ...[
+          for (final device in [
+            (id: '', name: system, primary: false),
+            ...v.devices,
+          ])
+            row(
+              device.name,
+              Icon(
+                device.id == o.microphone
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                color: c.accent,
+              ),
+              sub: device.primary ? tr('По умолчанию', 'Default') : null,
+              tap: () {
+                setState(() => choosingMic = false);
+                save(o.copyWith(microphone: device.id));
+              },
+            ),
+          if (v.devicesLoaded && v.devices.isEmpty)
+            caption(
+              tr(
+                'Нет доступных входов. Проверьте микрофон в Windows.',
+                'No inputs found. Check Windows sound settings.',
+              ),
+            ),
+          button(tr('Обновить список', 'Refresh inputs'), v.refreshDevices),
+        ],
         caption(tr('Язык речи', 'Speech language')),
         variants(
-          ['', 'ru', 'en', 'uk'],
+          ['ru-en', '', 'ru', 'en', 'uk'],
           o.language,
           (l) => save(o.copyWith(language: l)),
-          (l) => l.isEmpty ? tr('Авто', 'Auto') : l.toUpperCase(),
+          (l) => switch (l) {
+            'ru-en' => tr('Авто RU + EN', 'Auto RU + EN'),
+            '' => tr('Авто · все', 'Auto · all'),
+            _ => l.toUpperCase(),
+          },
         ),
+        if (o.language == 'ru-en')
+          toggle(
+            tr('Названия приложений', 'Product names'),
+            o.productNames,
+            () => save(o.copyWith(productNames: !o.productNames)),
+            icon: Icons.spellcheck_rounded,
+            sub: tr(
+              'Гитхаб → GitHub, спотифай → Spotify. Личный словарь имеет приоритет.',
+              'Гитхаб → GitHub, спотифай → Spotify. Your dictionary takes priority.',
+            ),
+          ),
         caption(tr('Куда отправить текст', 'Destination')),
         variants(
           VoiceTarget.values,
           o.target,
           (t) => save(o.copyWith(target: t)),
           (t) => switch (t) {
-            VoiceTarget.cursor => tr('У курсора', 'At cursor'),
+            VoiceTarget.cursor => tr('Автовставка', 'Auto-paste'),
             VoiceTarget.clipboard => tr('Копировать', 'Copy only'),
             VoiceTarget.note => tr('В заметки', 'New note'),
             VoiceTarget.codex => tr('Черновик Codex', 'Codex draft'),
@@ -837,11 +908,26 @@ class _SettingsState extends State<SettingsPanel> {
             'Создаётся обычная локальная заметка в выбранной папке.',
             'Creates a plain local note in your selected folder.',
           ),
-          _ => tr(
-            'Текст остаётся в системном буфере. При смене окна вставка пропускается.',
-            'Text remains on the clipboard. Switching windows skips the paste.',
+          VoiceTarget.clipboard => tr(
+            'Только копировать без вставки.',
+            'Copy without pasting.',
+          ),
+          VoiceTarget.cursor => tr(
+            'Поставьте курсор в поле до начала записи. После остановки текст вставится сам. При смене поля повторите вставку с помощью ${keyName(o.repeat)}.',
+            'Focus the field before recording. Text is inserted when you stop. If focus changes, retry with ${keyName(o.repeat)}.',
           ),
         }),
+        if (o.target != VoiceTarget.clipboard)
+          toggle(
+            tr('Копия в буфере Windows', 'Keep a clipboard copy'),
+            o.copy,
+            () => save(o.copyWith(copy: !o.copy)),
+            icon: Icons.content_copy_rounded,
+            sub: tr(
+              'Отключите, чтобы сохранить прежнее содержимое буфера.',
+              'Turn off to keep the previous clipboard contents.',
+            ),
+          ),
         toggle(
           tr('История расшифровок', 'Transcript history'),
           o.history,
@@ -1045,6 +1131,11 @@ class _SettingsState extends State<SettingsPanel> {
                                       borderRadius: BorderRadius.circular(13),
                                       onTap: () => setState(() {
                                         page = i;
+                                        choosingMic = false;
+                                        if (i == 6)
+                                          unawaited(
+                                            widget.voice.refreshDevices(),
+                                          );
                                         hint = '';
                                         confirm = null;
                                       }),

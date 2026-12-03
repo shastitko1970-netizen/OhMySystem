@@ -42,7 +42,7 @@ To test a packaged DLL, append the package directory to the Python command.
 All calls use the C calling convention. One owner must serialize calls and
 invoke `island_voice_shutdown` before unloading. The directory passed to
 `island_voice_init` is NUL-terminated UTF-16. `island_voice_start` takes a UTF-8
-code (`en`, `ru`, `uk`) or an empty string for automatic language selection.
+code (`en`, `ru`, `uk`), `ru-en` for bilingual detection starting in Russian, or an empty string for all three languages.
 Send 1–16000 samples per `island_voice_push`, up to six minutes per session.
 Copy `island_voice_text` immediately after a push or finish. Its UTF-8 pointer
 is only valid until the next call. Cancel discards the current result.

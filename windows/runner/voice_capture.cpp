@@ -1,6 +1,12 @@
 #include "voice_capture.h"
+#include "utils.h"
 
 #include <mmsystem.h>
+#include <mmddk.h>
+#include <mmdeviceapi.h>
+#include <wrl/client.h>
+#include <initguid.h>
+#include <functiondiscoverykeys_devpkey.h>
 
 #include <algorithm>
 #include <array>
@@ -22,6 +28,62 @@ constexpr size_t kBatch = kFrame * 3;
 constexpr size_t kSeconds = 300;
 constexpr size_t kMaxSamples = kRate * kSeconds;
 using Frame = std::array<int16_t, kFrame>;
+using Microsoft::WRL::ComPtr;
+
+// A WinMM index can point to a different microphone after a reconnect.
+// Resolve it from the Core Audio endpoint ID for each recording.
+std::wstring EndpointId(UINT index) {
+  const auto handle = reinterpret_cast<HWAVEIN>(static_cast<UINT_PTR>(index));
+  DWORD bytes = 0;
+  if (waveInMessage(handle, DRV_QUERYFUNCTIONINSTANCEIDSIZE,
+                    reinterpret_cast<DWORD_PTR>(&bytes), 0) != MMSYSERR_NOERROR ||
+      bytes < sizeof(wchar_t) || bytes > 65536 || bytes % sizeof(wchar_t)) return {};
+  std::wstring id(bytes / sizeof(wchar_t), L'\0');
+  if (waveInMessage(handle, DRV_QUERYFUNCTIONINSTANCEID,
+                    reinterpret_cast<DWORD_PTR>(id.data()), bytes) != MMSYSERR_NOERROR ||
+      id.back() != L'\0') return {};
+  id.resize(wcslen(id.c_str()));
+  return id;
+}
+
+ComPtr<IMMDeviceEnumerator> AudioDevices() {
+  ComPtr<IMMDeviceEnumerator> devices;
+  if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
+                              CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&devices)))) return {};
+  return devices;
+}
+
+std::wstring DefaultInput(IMMDeviceEnumerator* devices) {
+  ComPtr<IMMDevice> device;
+  LPWSTR raw = nullptr;
+  if (!devices || FAILED(devices->GetDefaultAudioEndpoint(eCapture, eConsole, &device)) ||
+      FAILED(device->GetId(&raw))) return {};
+  const std::wstring id(raw);
+  CoTaskMemFree(raw);
+  return id;
+}
+
+bool FindInput(const std::string& requested, UINT& index) {
+  std::wstring preferred;
+  if (requested.empty()) {
+    const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    preferred = DefaultInput(AudioDevices().Get());
+    if (SUCCEEDED(hr)) CoUninitialize();
+  }
+  const UINT count = waveInGetNumDevs();
+  for (UINT i = 0; i < count; ++i) {
+    const auto id = EndpointId(i);
+    if (id.empty()) continue;
+    if (requested.empty() ? id == preferred : Utf8FromUtf16(id.c_str()) == requested) {
+      index = i;
+      return true;
+    }
+  }
+  // Older drivers may not support the endpoint query. Never fall back
+  // to an unrelated input when the user explicitly selected a microphone.
+  index = WAVE_MAPPER;
+  return requested.empty();
+}
 
 // The DLL has a single engine owner. Resolve it from the installed bundle,
 // then initialize, stream, finalize and destroy it on one dedicated thread.
@@ -84,11 +146,18 @@ struct Input {
   std::array<Frame, 12> frames{};
   std::array<WAVEHDR, 12> headers{};
 
-  bool Open() {
+  bool Open(const std::string& device_id) {
+    UINT index = WAVE_MAPPER;
     WAVEFORMATEX format{WAVE_FORMAT_PCM, 1, kRate, kRate * 2, 2, 16, 0};
-    if (!data || waveInOpen(&device, WAVE_MAPPER, &format,
+    if (!data || !FindInput(device_id, index) || waveInOpen(&device, index, &format,
                             reinterpret_cast<DWORD_PTR>(data), 0, CALLBACK_EVENT) !=
                      MMSYSERR_NOERROR) return false;
+    // Verify the actual stream before starting, even during a hot-plug.
+    if (!device_id.empty()) {
+      UINT actual = 0;
+      if (waveInGetID(device, &actual) != MMSYSERR_NOERROR ||
+          Utf8FromUtf16(EndpointId(actual).c_str()) != device_id) return false;
+    }
     for (size_t i = 0; i < headers.size(); ++i) {
       auto& h = headers[i];
       h.lpData = reinterpret_cast<LPSTR>(frames[i].data());
@@ -126,6 +195,7 @@ struct Update {
 struct Session {
   const HWND owner;
   const std::string language;
+  const std::string device_id;
   HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
   std::atomic<bool> cancelled = false;
   std::mutex mutex;
@@ -136,7 +206,8 @@ struct Session {
   bool pending = false;
   Update latest;
 
-  Session(HWND hwnd, std::string lang) : owner(hwnd), language(std::move(lang)) {}
+  Session(HWND hwnd, std::string lang, std::string id)
+      : owner(hwnd), language(std::move(lang)), device_id(std::move(id)) {}
   ~Session() { if (stop) CloseHandle(stop); }
 
   // All updates share one posted message. A busy UI never accumulates a
@@ -179,7 +250,7 @@ struct Session {
   bool Read() {
     Input input;
     if (!Recording()) return true;
-    if (!input.Open()) return false;
+    if (!input.Open(device_id)) return false;
     if (!Recording()) return true;
     if (waveInStart(input.device) != MMSYSERR_NOERROR) return false;
     const auto deadline = GetTickCount64() + kSeconds * 1000;
@@ -214,6 +285,8 @@ struct Session {
   }
 
   void Capture() {
+    // Keep the ring serviced when CPU inference saturates the machine.
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     const bool ok = Read();
     SetEvent(stop);
     {
@@ -325,9 +398,37 @@ VoiceCapture::VoiceCapture(HWND owner, Callback callback)
 
 VoiceCapture::~VoiceCapture() = default;
 
-bool VoiceCapture::Start(std::string language) {
+std::vector<VoiceCapture::Device> VoiceCapture::Devices() {
+  std::vector<Device> result;
+  const auto devices = AudioDevices();
+  const auto preferred = DefaultInput(devices.Get());
+  const UINT count = waveInGetNumDevs();
+  for (UINT i = 0; i < count; ++i) {
+    const auto id = EndpointId(i);
+    if (id.empty()) continue;
+    ComPtr<IMMDevice> endpoint;
+    ComPtr<IPropertyStore> properties;
+    PROPVARIANT label{};
+    std::string name;
+    if (devices && SUCCEEDED(devices->GetDevice(id.c_str(), &endpoint)) &&
+        SUCCEEDED(endpoint->OpenPropertyStore(STGM_READ, &properties)) &&
+        SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &label)) &&
+        label.vt == VT_LPWSTR) name = Utf8FromUtf16(label.pwszVal);
+    PropVariantClear(&label);
+    if (name.empty()) {
+      WAVEINCAPSW caps{};
+      if (waveInGetDevCapsW(i, &caps, sizeof(caps)) != MMSYSERR_NOERROR) continue;
+      name = Utf8FromUtf16(caps.szPname);
+    }
+    result.push_back({Utf8FromUtf16(id.c_str()), std::move(name), id == preferred});
+  }
+  return result;
+}
+
+bool VoiceCapture::Start(std::string language, std::string device_id) {
   if (Active()) return false;
-  auto session = std::make_shared<Session>(state_->owner, std::move(language));
+  auto session = std::make_shared<Session>(state_->owner, std::move(language),
+                                           std::move(device_id));
   if (!session->stop) {
     state_->callback("error", 0, "microphone");
     return false;

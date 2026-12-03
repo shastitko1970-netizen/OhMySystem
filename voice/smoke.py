@@ -43,7 +43,7 @@ try:
     assert lib.island_voice_start(b"uk") == 0
     assert lib.island_voice_cancel() == 0
     assert not read()
-    for lang in (b"en", b""):
+    for lang in (b"en", b"", b"ru-en"):
         start = time.perf_counter()
         assert lib.island_voice_start(lang) == 0
         partials = set()
@@ -59,7 +59,10 @@ try:
         text = read()
         print(f"{lang or b'auto'}: {len(partials)} partials, "
               f"{end-start:.3f}s total, {end-stop:.3f}s finalization. {text}")
-        assert "country" in text.lower() and "ask" in text.lower()
+        # Check the last clause too. A partial transcript can contain both
+        # "ask" and "country" while missing the end of the recording.
+        assert text.lower().count("ask") >= 2
+        assert text.lower().rstrip(".!? ").endswith("do for your country")
         assert lib.island_voice_cancel() == 0
         assert not read()
 finally:

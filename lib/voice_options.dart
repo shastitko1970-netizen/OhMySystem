@@ -6,12 +6,15 @@ class VoiceOptions {
     this.repeat = 'Ctrl+Alt+J',
     this.hold = false,
     this.language = '',
+    this.microphone = '',
+    this.copy = true,
+    this.productNames = true,
     this.target = VoiceTarget.cursor,
     this.dictionary = '',
     this.history = true,
   });
-  final String key, repeat, language, dictionary;
-  final bool hold, history;
+  final String key, repeat, language, dictionary, microphone;
+  final bool hold, history, copy, productNames;
   final VoiceTarget target;
 
   VoiceOptions copyWith({
@@ -19,6 +22,9 @@ class VoiceOptions {
     String? repeat,
     bool? hold,
     String? language,
+    String? microphone,
+    bool? copy,
+    bool? productNames,
     VoiceTarget? target,
     String? dictionary,
     bool? history,
@@ -27,6 +33,9 @@ class VoiceOptions {
     repeat: repeat ?? this.repeat,
     hold: hold ?? this.hold,
     language: language ?? this.language,
+    microphone: microphone ?? this.microphone,
+    copy: copy ?? this.copy,
+    productNames: productNames ?? this.productNames,
     target: target ?? this.target,
     dictionary: dictionary ?? this.dictionary,
     history: history ?? this.history,
@@ -36,6 +45,9 @@ class VoiceOptions {
     'repeat': repeat,
     'hold': hold,
     'language': language,
+    'microphone': microphone,
+    'copy': copy,
+    'productNames': productNames,
     'target': target.name,
     'dictionary': dictionary,
     'history': history,
@@ -48,12 +60,16 @@ class VoiceOptions {
         ? v
         : fallback;
     final dictionary = raw['dictionary'];
+    final mic = raw['microphone'];
     return VoiceOptions(
       key: shortcut(raw['key'], defaults.key),
       repeat: shortcut(raw['repeat'], defaults.repeat),
       hold: raw['hold'] == true,
       history: raw['history'] != false,
-      language: const ['ru', 'uk', 'en'].contains(raw['language'])
+      copy: raw['copy'] != false,
+      productNames: raw['productNames'] != false,
+      microphone: mic is String && mic.length <= 2048 ? mic : '',
+      language: const ['ru', 'uk', 'en', 'ru-en'].contains(raw['language'])
           ? raw['language'] as String
           : '',
       target:
@@ -69,7 +85,25 @@ class VoiceOptions {
 
   // Literal, whole-word replacements in one pass, with longer phrases first.
   String apply(String text) {
-    final entries = <String, String>{};
+    final entries = <String, String>{
+      if (productNames && language == 'ru-en') ...{
+        'гитхаб': 'GitHub',
+        'гит хаб': 'GitHub',
+        'гитхабе': 'GitHub',
+        'гитлаб': 'GitLab',
+        'гитлабе': 'GitLab',
+        'спотифай': 'Spotify',
+        'спотифае': 'Spotify',
+        'флаттер': 'Flutter',
+        'флаттере': 'Flutter',
+        'чат джипити': 'ChatGPT',
+        'чатгпт': 'ChatGPT',
+        'опен эй ай': 'OpenAI',
+        'опенэйай': 'OpenAI',
+        'тайни аср': 'TinyASR',
+        'оу май систем': 'Oh My System',
+      },
+    };
     for (final row in dictionary.split('\n')) {
       final cut = row.indexOf('=');
       if (cut < 1) continue;

@@ -46,6 +46,8 @@ void main() {
   test('voice preferences survive updates with mixed-language terms', () async {
     const o = VoiceOptions(
       key: 'Mouse4',
+      microphone: 'endpoint-1',
+      copy: false,
       repeat: 'F24',
       hold: true,
       language: 'uk',
@@ -105,6 +107,70 @@ void main() {
     expect(clips.rememberDictation('password: example'), false);
     expect(clips.items, isEmpty);
   });
+  test(
+    'auto detection and automatic insertion are independent of backup',
+    () async {
+      final original = VoiceOptions.read({'key': 'Mouse5'});
+      expect(original.language, '');
+      expect(
+        VoiceOptions.read(original.copyWith(language: 'ru-en').toJson())
+            .language,
+        'ru-en',
+      );
+      expect(original.target, VoiceTarget.cursor);
+      expect(original.copy, isTrue);
+      await voice.configure(original.copyWith(copy: false), true);
+      await voice.deliver('Диктую в Codex');
+      expect(calls.single.method, 'dictate');
+      expect(calls.single.arguments['copy'], false);
+      expect(clips.search('TinyASR').single.text, 'Диктую в Codex');
+      await voice.deliver('', repeat: true);
+      expect(calls.last.arguments['copy'], false);
+      expect(calls.last.method, 'dictate');
+    },
+  );
+  test(
+    'voice notes without Windows clipboard backup use only local storage',
+    () async {
+      await voice.configure(
+        const VoiceOptions(target: VoiceTarget.note, copy: false),
+        false,
+      );
+      await voice.deliver('Private note');
+      expect(calls, isEmpty);
+      expect((await store.load()).single.body, 'Private note');
+    },
+  );
+  test(
+    'device list keeps the Windows default and ignores malformed rows',
+    () async {
+      messenger.setMockMethodCallHandler(VoiceController.channel, (call) async {
+        expect(call.method, 'devices');
+        return [
+          ['id', 'Internal Mic', true],
+          ['id2', 'USB audio', false],
+          ['bad'],
+        ];
+      });
+      await voice.refreshDevices();
+      expect(voice.devices.length, 2);
+      expect(voice.devices.singleWhere((d) => d.primary).name, 'Internal Mic');
+    },
+  );
+  test(
+    'bilingual product names respect personal terms and word boundaries',
+    () {
+      const o = VoiceOptions(language: 'ru-en');
+      expect(
+        o.apply('Проверь проект на гитхаб. Запусти Спотифай.'),
+        'Проверь проект на GitHub. Запусти Spotify.',
+      );
+      expect(o.apply('Ras, кодекс, гитхабовский'), 'Ras, кодекс, гитхабовский');
+      expect(o.copyWith(dictionary: 'гитхаб = GH').apply('гитхаб'), 'GH');
+      expect(o.copyWith(productNames: false).apply('гитхаб'), 'гитхаб');
+      expect(o.copyWith(language: '').apply('гитхаб'), 'гитхаб');
+    },
+  );
   testWidgets('can assign side buttons and refuse duplicates', (t) async {
     String? saved;
     await t.pumpWidget(

@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 // UI-thread interface. Recording and inference never call Flutter directly.
 // No audio is captured until Start. Empty language enables auto detection.
@@ -15,7 +16,15 @@ class VoiceCapture {
   VoiceCapture(HWND owner, Callback callback);
   ~VoiceCapture();
 
-  bool Start(std::string language = "");
+  struct Device {
+    std::string id;
+    std::string name;
+    bool is_default;
+  };
+  // Returns active recording endpoints without opening any audio streams.
+  static std::vector<Device> Devices();
+  // An empty ID follows the Windows recording default on every new session.
+  bool Start(std::string language = "", std::string device_id = "");
   void Stop();
   void Cancel();
   bool Recording() const;

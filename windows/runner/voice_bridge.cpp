@@ -21,7 +21,7 @@ struct VoiceBridge::State {
   VoiceCapture capture;
   bool visible = false, ready = false, english = false, closing = false;
   bool delivering = false;
-  std::string language, last_state, last_text;
+  std::string language, microphone, last_state, last_text;
 
   State(flutter::BinaryMessenger* messenger, HWND window, ClipboardBridge* clipboard,
         std::function<void(bool)> panel)
@@ -36,18 +36,26 @@ struct VoiceBridge::State {
       const auto* arg = call.arguments();
       const auto* data = arg ? std::get_if<List>(arg) : nullptr;
       const auto* str = arg ? std::get_if<std::string>(arg) : nullptr;
-      if (method == "configure" && data && data->size() == 5 && !closing) {
+      if (method == "devices" && !closing) {
+        List devices;
+        for (const auto& device : VoiceCapture::Devices()) {
+          devices.emplace_back(List{Value(device.id), Value(device.name), Value(device.is_default)});
+        }
+        reply->Success(Value(devices));
+      } else if (method == "configure" && data && data->size() == 6 && !closing) {
         const auto* key = std::get_if<std::string>(&data->at(0));
         const auto* repeat = std::get_if<std::string>(&data->at(1));
         const auto* hold = std::get_if<bool>(&data->at(2));
         const auto* show = std::get_if<bool>(&data->at(3));
         const auto* lang = std::get_if<std::string>(&data->at(4));
-        if (!key || !repeat || !hold || !show || !lang || capture.Active()) {
+        const auto* mic = std::get_if<std::string>(&data->at(5));
+        if (!mic || !key || !repeat || !hold || !show || !lang || capture.Active()) {
           reply->Error("busy"); return;
         }
         if (!ready) ready = bar.Create(owner, english, [this](auto action) { Action(action); });
         visible = *show;
         language = *lang;
+        microphone = *mic;
         keys.ConfigureRepeat("");
         const bool bound = ready && keys.Configure(*key, *hold);
         const bool again = ready && keys.ConfigureRepeat(*repeat);
@@ -89,7 +97,7 @@ struct VoiceBridge::State {
         clips->RememberVoiceTarget();
         last_state.clear();
         last_text.clear();
-        if (capture.Start(language)) {
+        if (capture.Start(language, microphone)) {
           keys.SetActive(true);
           Update("recording", 0, "");
         }

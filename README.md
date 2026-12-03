@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Windows-x64-91caff?style=flat-square)](#get-started)
 [![License](https://img.shields.io/badge/license-GPL--3.0-c7adff?style=flat-square)](LICENSE)
 
-[Windows x64 installer · 0.5.9](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.9/OhMySystem-0.5.9-windows-x64-setup.exe) · [Portable ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.9/OhMySystem-0.5.9-windows-x64.zip) · [Release notes](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.9) · [Руководство на русском](docs/guide.ru.md) · [Report an issue](https://github.com/shastitko1970-netizen/OhMySystem/issues/new/choose)
+[Windows x64 installer · 0.5.10](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.10/OhMySystem-0.5.10-windows-x64-setup.exe) · [Portable ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.10/OhMySystem-0.5.10-windows-x64.zip) · [Release notes](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.10) · [Руководство на русском](docs/guide.ru.md) · [Report an issue](https://github.com/shastitko1970-netizen/OhMySystem/issues/new/choose)
 
 </div>
 
@@ -36,11 +36,11 @@ While the island is visible, Windows reports a coarse direction when the pointer
 
 ## Get started
 
-OMS **0.5.9+17** is a Windows x64 preview. Click the gear and select **EN** or **RU** in the settings header. The language changes immediately and is saved for the next launch. The initial language is Russian.
+OMS **0.5.10+18** is a Windows x64 preview. Click the gear and select **EN** or **RU** in the settings header. The language changes immediately and is saved for the next launch. The initial language is Russian.
 
-- **Install** with the [English or Russian setup wizard](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.9/OhMySystem-0.5.9-windows-x64-setup.exe). It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\OhMySystem`. A desktop shortcut is optional.
-- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.9/OhMySystem-0.5.9-windows-x64.zip) and opening `OhMySystem.exe`. Keep the DLL and both folders, `data` and `agents`, beside it. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. OMS checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.9/OhMySystem-0.5.9-windows-x64-setup.exe.sha256).
+- **Install** with the [English or Russian setup wizard](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.10/OhMySystem-0.5.10-windows-x64-setup.exe). It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\OhMySystem`. A desktop shortcut is optional.
+- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.10/OhMySystem-0.5.10-windows-x64.zip) and opening `OhMySystem.exe`. Keep the DLL and both folders, `data` and `agents`, beside it. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. OMS checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.10/OhMySystem-0.5.10-windows-x64-setup.exe.sha256).
 
 | To do this | Use |
 | --- | --- |
@@ -90,9 +90,9 @@ Sessions show elapsed time and counts for the retained actions and comments (up 
 
 ### Local dictation
 
-1. Focus a text field. Press **Ctrl+Alt+Space**, speak and press again. **Esc** cancels. The indicator shows actual input levels. The default Windows recording device is used for up to five minutes.
+1. Focus a text field. Press **Ctrl+Alt+Space**, speak and press again. **Esc** cancels. The indicator shows actual input levels. Record up to five minutes. Settings → Dictation shows the default Windows input and lets you pin a specific microphone. A disconnected pinned device stops recording from starting. Auto language detection stays on by default. Choose **Auto RU + EN** to exclude Ukrainian. TinyASR selects a language per decoding pass, so it can transcribe isolated English terms phonetically. The RU + EN product-name option converts familiar spellings such as «гитхаб» to GitHub. Personal dictionary entries take precedence.
 2. Open **Settings → Dictation** to switch to hold-to-talk or assign a shortcut. Click the current binding and press a combination, or select **Mouse 4** or **Mouse 5**. The selected side button replaces Back or Forward while OMS runs. Use the default side button assignment in mouse software. F13–F24 work too. A conflict is shown beside the binding.
-3. Choose the cursor, clipboard only, a new note or a focused Codex draft. OMS never presses Enter. If the foreground window or Windows focus handle changes, the transcript stays on the clipboard. A browser or editor may reuse a focus handle. Check the active field before finishing.
+3. Auto-paste inserts text into the focused field after recording. You can also choose clipboard only, a new note or a focused Codex draft. OMS never presses Enter. The optional Windows clipboard copy is on by default. Turn it off to type text directly without replacing the clipboard. If focus changes, OMS skips insertion. Refocus the field and repeat the paste. A browser or editor may reuse a focus handle. Check the active field before finishing.
 4. Press **Ctrl+Alt+J** to paste the last transcript again. The last phrase lives in memory until you forget it or exit. Clipboard history has a separate voice filter. Opt in to history and persistence in Clipboard settings. Pausing recording also pauses transcript history. Voice notes are ordinary unencrypted notes. The system clipboard may be shared through your Windows clipboard settings.
 5. Turn on **Bottom bar** for hover controls. Its recording indicator also appears when the resting bar is hidden. The dictionary accepts one literal phrase per line, e.g. `oh my system = Oh My System`. Rules live in local preferences.
 
@@ -167,12 +167,12 @@ flutter test --no-test-assets
 flutter build windows --release
 ```
 
-The release bundle is in `build/windows/x64/runner/Release`. Stage the portable ZIP with its guides, licenses and `agents` directory. [Build and test the installer](docs/updates.md) with Inno Setup, then upload the ZIP, setup EXE and both SHA-256 files manually to GitHub Releases. No GitHub Actions workflow publishes builds. The next patch after `0.5.9` is `0.5.10`.
+The release bundle is in `build/windows/x64/runner/Release`. Stage the portable ZIP with its guides, licenses and `agents` directory. [Build and test the installer](docs/updates.md) with Inno Setup, then upload the ZIP, setup EXE and both SHA-256 files manually to GitHub Releases. No GitHub Actions workflow publishes builds. The next patch after `0.5.10` is `0.5.10`.
 
-To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.9/OhMySystem-0.5.9-windows-x64.zip.sha256).
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.10/OhMySystem-0.5.10-windows-x64.zip.sha256).
 
 ```powershell
-$zip = "OhMySystem-0.5.9-windows-x64.zip"
+$zip = "OhMySystem-0.5.10-windows-x64.zip"
 $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```

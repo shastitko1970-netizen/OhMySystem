@@ -13,6 +13,23 @@ class VoiceController extends ChangeNotifier {
   final ClipboardHistory clips;
   final NotebookStore notes;
   VoiceOptions options = const VoiceOptions();
+  List<({String id, String name, bool primary})> devices = const [];
+  bool devicesLoaded = false;
+  Future<void> refreshDevices() async {
+    try {
+      final rows = await channel.invokeListMethod<Object?>('devices');
+      devices = [
+        for (final row in rows ?? const [])
+          if (row case [String id, String name, bool primary])
+            (id: id, name: name, primary: primary),
+      ];
+    } on Exception {
+      devices = const [];
+    }
+    devicesLoaded = true;
+    _notify();
+  }
+
   bool ready = false, bound = false, repeatBound = false;
   String phase = 'idle', partial = '', last = '';
   bool get active => phase == 'recording' || phase == 'processing';
@@ -53,6 +70,7 @@ class VoiceController extends ChangeNotifier {
         value.hold,
         visible,
         value.language,
+        value.microphone,
       ]);
       if (revision != _revision || _disposed) return;
       ready = flags?.length == 3 && flags![0];
@@ -89,20 +107,29 @@ class VoiceController extends ChangeNotifier {
           repeat ||
           config.target == VoiceTarget.cursor ||
           config.target == VoiceTarget.codex;
-      final outcome = await clipboardChannel.invokeMethod<String>(
-        paste ? 'dictate' : 'copy',
-        {
-          'kind': 'text',
-          'text': result,
-          'codex': !repeat && config.target == VoiceTarget.codex,
-        },
-      );
+      final outcome =
+          !paste && config.target == VoiceTarget.note && !config.copy
+          ? 'note'
+          : await clipboardChannel.invokeMethod<String>(
+              paste ? 'dictate' : 'copy',
+              {
+                'kind': 'text',
+                'copy':
+                    config.copy ||
+                    config.target == VoiceTarget.clipboard && !repeat,
+                'text': result,
+                'codex': !repeat && config.target == VoiceTarget.codex,
+              },
+            );
       if (outcome == 'pasted') {
         phase = status = 'done';
+      } else if (outcome == 'pastedOnly') {
+        phase = 'pastedOnly';
+        status = 'done';
       } else if (outcome == 'copied') {
         phase = status = 'saved';
       } else {
-        phase = 'error';
+        phase = paste ? 'retry' : 'error';
       }
       if (!repeat && config.target == VoiceTarget.note) {
         await notes.addVoice(result);
