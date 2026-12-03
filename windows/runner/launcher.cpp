@@ -296,8 +296,8 @@ struct Launcher::State {
         const bool confirm = name == "powerConfirm";
         const auto message = winrt::to_hstring(*text);
         const int answer = MessageBoxW(nullptr, message.c_str(), L"Oh My System",
-            MB_TOPMOST | MB_SETFOREGROUND | (confirm ? MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING : MB_OK | MB_ICONINFORMATION));
-        return result->Success(Value(answer == IDYES));
+            MB_TOPMOST | MB_SETFOREGROUND | (confirm ? MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONWARNING : MB_OK | MB_ICONINFORMATION));
+        return result->Success(Value(answer == IDOK));
       } else if (name == "apps") {
         const auto* refresh = arg ? std::get_if<bool>(arg) : nullptr;
         if ((!refresh || !*refresh) && loaded && GetTickCount64() - loaded < 300000) {
