@@ -8,11 +8,11 @@
 
 [Launcher](#oms-launcher) &nbsp;·&nbsp; [Island](#oms-island) &nbsp;·&nbsp; [Voice](#oms-voice) &nbsp;·&nbsp; [Workspace](#workspace) &nbsp;·&nbsp; [Extensions](docs/extensions.md)
 
-<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64-setup.exe"><img src="docs/badges/setup.svg" alt="Install for Windows x64"></a>&nbsp;
-<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64.zip"><img src="docs/badges/portable.svg" alt="Download portable ZIP"></a>&nbsp;
-<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OMS-Launcher.mp4"><img src="docs/badges/watch.svg" alt="Watch the Launcher demo (MP4)"></a>
+<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.6.0/OhMySystem-0.6.0-windows-x64-setup.exe"><img src="docs/badges/setup.svg" alt="Install for Windows x64"></a>&nbsp;
+<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.6.0/OhMySystem-0.6.0-windows-x64.zip"><img src="docs/badges/portable.svg" alt="Download portable ZIP"></a>&nbsp;
+<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.6.0/OMS-Launcher.mp4"><img src="docs/badges/watch.svg" alt="Watch the Launcher demo (MP4)"></a>
 
-<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.14"><img src="docs/badges/release.svg" alt="Release v0.5.14"></a>
+<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.0"><img src="docs/badges/release.svg" alt="Release v0.6.0"></a>
 <a href="#get-started"><img src="docs/badges/platform.svg" alt="Windows x64"></a>
 <a href="LICENSE"><img src="docs/badges/license.svg" alt="AGPL-3.0-only"></a>
 
@@ -21,7 +21,7 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 </div>
 
 <p align="center">
-  <a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OMS-Launcher.mp4"><img src="docs/launcher.gif" alt="OMS Launcher keyboard walkthrough. Open the MP4 demo." width="720"></a>
+  <a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.6.0/OMS-Launcher.mp4"><img src="docs/launcher.gif" alt="OMS Launcher keyboard walkthrough. Open the MP4 demo." width="720"></a>
 </p>
 
 | Start here | What happens |
@@ -37,11 +37,18 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 Open the launcher from the magnifying glass, tray menu or **Ctrl+Alt+L**. Start typing immediately. Move with **↑** and **↓**, press **Enter** to run the highlighted result and **Esc** to go back. **Ctrl+K** opens actions for the selected item. **Ctrl+,** opens **Customize launcher**.
 
-Use **Page Up** and **Page Down** to move through longer lists. Matches are highlighted as you type. If you open search frequently, turn on **Settings → OMS Launcher → Keep Launcher ready**. This loads the search window in the background and uses more memory. With the option off (the default), OMS releases the search process 15 seconds after you close it.
+Press **Ctrl+Shift+F** to switch between **All** and **Files** without retyping the query. The Files view searches filenames only and skips private sources. Use **Page Up** and **Page Down** to move through longer lists. Matches are highlighted as you type. If you open search frequently, turn on **Settings → OMS Launcher → Keep Launcher ready**. This loads the search window in the background and uses more memory. With the option off (the default), OMS releases the search process 15 seconds after you close it.
 
 <p align="center">
   <img src="docs/launcher.png" alt="The standalone OMS search window with the selected command and its keyboard hints" width="690">
 </p>
+
+<details>
+<summary>See the seven web shortcuts in Settings</summary>
+
+<img src="docs/services.png" width="680" alt="Settings with Gmail, Google Drive, Calendar, ChatGPT, Dots, Notion and Telegram destinations">
+
+</details>
 
 ### Try these searches
 
@@ -87,17 +94,21 @@ Under **Settings → OMS Launcher**, you can use a single press of **Win** to op
   <img src="docs/mascot.gif" alt="Little One waves, high-fives, dances, celebrates completed tasks and reacts to new files" width="720">
 </p>
 
-Click Little One’s face once to wave, twice for a giggle or three times for a dizzy spin. Try a high five, rub the forehead or hold for a hug. A raised hand signals that an agent needs your attention.
+<p align="center">
+  <img src="docs/juggle.gif" width="468" alt="Little One juggling a token beside the focus timer">
+</p>
+
+Expand the pill to bring Little One to the left of your controls. Flick the face upward to toss a token between the paws. Click Little One’s face once to wave, twice for a giggle or three times for a dizzy spin. Try a high five, rub the forehead or hold for a hug. A raised hand signals that an agent needs your attention.
 
 Windows supplies a rough direction while the pointer is nearby. OMS keeps no cursor history. Turn off animation effects in Windows to stop animated gestures and idle routines.
 
 ## Get started
 
-**0.5.14+22** is a Windows x64 preview. New installations start in English. Choose **EN**, **UK** or **RU** in Settings to switch languages immediately. Updates keep your saved choice.
+**0.6.0+23** is a stable Windows x64 release. New installations start in English. Choose **EN**, **UK** or **RU** in Settings to switch languages immediately. Updates keep your saved choice.
 
-- **Install** with the [setup wizard](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64-setup.exe). Choose English, Ukrainian or Russian in the installer. It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\OhMySystem`. A desktop shortcut is optional.
-- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64.zip) and opening `OhMySystem.exe`. Keep the libraries, voice models, `data` and `agents` folders together. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. OMS checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64-setup.exe.sha256).
+- **Install** with the [setup wizard](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.6.0/OhMySystem-0.6.0-windows-x64-setup.exe). Choose English, Ukrainian or Russian in the installer. It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\OhMySystem`. A desktop shortcut is optional.
+- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.6.0/OhMySystem-0.6.0-windows-x64.zip) and opening `OhMySystem.exe`. Keep the libraries, voice models, `data` and `agents` folders together. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- **Update** from **Settings → Updates → Check for updates**. Stable releases are selected by default. Save drafts and temporary files, then click **Download and install** and keep the panel open. OMS checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.6.0/OhMySystem-0.6.0-windows-x64-setup.exe.sha256).
 
 | To do this | Use |
 | --- | --- |
@@ -261,10 +272,10 @@ flutter build windows --release
 
 The release bundle is in `build/windows/x64/runner/Release`. Stage the portable ZIP with its guides, licenses and `agents` directory. [Build and test the installer](docs/updates.md) with Inno Setup, then upload the ZIP, setup EXE and both SHA-256 files manually to GitHub Releases.
 
-To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64.zip.sha256).
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.6.0/OhMySystem-0.6.0-windows-x64.zip.sha256).
 
 ```powershell
-$zip = "OhMySystem-0.5.14-windows-x64.zip"
+$zip = "OhMySystem-0.6.0-windows-x64.zip"
 $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```
@@ -275,6 +286,9 @@ On Windows, run these commands from the repository root with Flutter and FFmpeg 
 
 ```powershell
 flutter test --no-pub --no-test-assets tools/render_docs.dart
+ffmpeg -y -framerate 10 -i .tools/omsfilm/frame%04d.png -pix_fmt yuv420p -vcodec libx264 -crf 17 -movflags +faststart .tools/OMS-Launcher.mp4
+ffmpeg -y -framerate 10 -i .tools/omsfilm/frame%04d.png -filter_complex '[0:v]scale=720:-1:flags=lanczos,format=rgb24,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle' -loop 0 docs/launcher.gif
+ffmpeg -y -framerate 20 -i .tools/juggle/frame%03d.png -filter_complex '[0:v]split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle' -loop 0 docs/juggle.gif
 flutter test --no-pub --no-test-assets tools/render_gallery.dart
 ffmpeg -y -framerate 20 -i .tools/little-one/frame%03d.png -filter_complex '[0:v]split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle' -loop 0 docs/mascot.gif
 ```
@@ -301,6 +315,6 @@ OMS is an independent project with an original mascot. It is not affiliated with
 
 ## License
 
-Copyright © 2026 IslandBot contributors. OMS from 0.5.12 uses the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). Earlier releases retain their original terms.
+Copyright © 2026 IslandBot contributors. Since 0.5.12, OMS uses the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). Earlier releases retain their original terms.
 
 TinyASR and its model retain [GPL-3.0-or-later](voice/GPL-3.0.txt). See the [voice component notices](voice/TinyASR.txt) for upstream sources and other licenses.

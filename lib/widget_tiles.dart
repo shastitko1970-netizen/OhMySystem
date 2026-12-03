@@ -789,7 +789,8 @@ class _SidePinsState extends State<SidePins> {
       child: LayoutBuilder(
         builder: (_, b) {
           const gap = 8.0;
-          final visible = ((b.maxWidth + gap) / 140).floor().clamp(
+          // Three fitted cards can share the remaining width beside Little One.
+          final visible = ((b.maxWidth + gap) / 114).floor().clamp(
             1,
             widget.pins.length,
           );

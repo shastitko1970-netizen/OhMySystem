@@ -212,8 +212,8 @@ void FlutterWindow::LookNearby() {
   }
   POINT point{};
   if (!GetCursorPos(&point) || !ScreenToClient(GetHandle(), &point)) return;
-  const double dx = (point.x - clip_bounds_.left) / scale_ - 38.0;
-  const double dy = point.y / scale_ - 35.0;
+  const double dx = (point.x - clip_bounds_.left) / scale_ - (height_ >= 198 ? 48.0 : 38.0);
+  const double dy = point.y / scale_ - (height_ >= 198 ? 110.0 : 35.0);
   const double distance = std::hypot(dx, dy);
   const double weight = std::clamp((275.0 - distance) / 85.0, 0.0, 1.0);
   const int x = static_cast<int>(std::lround(16 * weight * dx / std::max(distance, 65.0)));

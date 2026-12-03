@@ -12,7 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'codex_thread.dart' show openCodexWebLink;
 
-const islandVersion = '0.5.14';
+const islandVersion = '0.6.0';
 const _repository = 'shastitko1970-netizen/OhMySystem';
 const _releases = 'https://github.com/$_repository/releases';
 const _maxSetup = 128 * 1024 * 1024;
@@ -228,7 +228,7 @@ class _UpdatesState extends State<UpdatesPanel> {
       : l10n.ukrainian
       ? l10n.tr(ru, en)
       : ru;
-  bool previews = true, busy = false, checked = false, launched = false;
+  bool previews = false, busy = false, checked = false, launched = false;
   double? progress;
   IslandRelease? offer;
   UpdateFailure? failure;
@@ -332,8 +332,8 @@ class _UpdatesState extends State<UpdatesPanel> {
         ),
         Text(
           tr(
-            'Проверка обращается к GitHub только по нажатию. Включите предварительные версии для выпусков 0.5.x.',
-            'Checks GitHub only on request. Include previews for 0.5.x releases.',
+            'Проверка обращается к GitHub только по нажатию. По умолчанию показаны стабильные версии.',
+            'Checks GitHub only on request. Stable releases are shown by default.',
           ),
           style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
         ),

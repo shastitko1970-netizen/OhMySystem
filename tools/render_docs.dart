@@ -20,6 +20,7 @@ import 'package:island_bot/launcher_math.dart';
 import 'package:island_bot/palette.dart';
 import 'package:island_bot/main.dart' show IslandApp;
 import 'package:island_bot/media_panel.dart';
+import 'package:island_bot/mascot.dart';
 import 'package:island_bot/pocket.dart';
 import 'package:island_bot/preferences.dart';
 import 'package:island_bot/session_board.dart';
@@ -168,6 +169,7 @@ void main() {
     await _settle(t);
     expect(find.text('Latest session · Codex'), findsOneWidget);
     await capture(t, 'launcher');
+    Directory('.tools/omsfilm').createSync(recursive: true);
     var frame = 0;
     Future<void> hold(int count) async {
       for (int i = 0; i < count; i++) {
@@ -296,6 +298,20 @@ void main() {
     await t.tap(find.byIcon(Icons.expand_more_rounded));
     await _settle(t);
     await capture(t, 'focus');
+    Directory('.tools/juggle').createSync(recursive: true);
+    final gesture = await t.startGesture(
+      t.getCenter(find.byType(IslandMascot)),
+    );
+    await gesture.moveBy(const Offset(0, -24));
+    await gesture.up();
+    for (var i = 0; i < 50; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+      await capture(
+        t,
+        '../.tools/juggle/frame${i.toString().padLeft(3, "0")}',
+        scale: 1.5,
+      );
+    }
     await t.tap(find.byIcon(Icons.palette_outlined));
     await _settle(t);
     await capture(t, 'palette', scale: 1.5);
@@ -311,6 +327,12 @@ void main() {
     await t.tap(find.byTooltip('AI agent'));
     await _settle(t);
     await capture(t, 'agents', scale: 1.5);
+    await t.ensureVisible(find.byTooltip('Services'));
+    await _settle(t);
+    await t.tap(find.byTooltip('Services'));
+    await _settle(t);
+    expect(find.text('Gmail'), findsOneWidget);
+    await capture(t, 'services', scale: 1.5);
     await t.pumpWidget(const SizedBox.shrink());
     await t.pump();
     await mount([TileKind.clock, TileKind.system, TileKind.volume]);

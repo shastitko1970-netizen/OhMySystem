@@ -142,6 +142,15 @@ class _Face extends CustomPainter {
       final pen = _stroke(color, 1.5);
       final float = math.sin(t * math.pi * 2);
       switch (beat) {
+        case _Beat.juggle:
+          final toss = _toss(t);
+          final token = Offset(24 + 15.6 * toss.dx, 13.1 - 9 * toss.dy);
+          c.drawCircle(token, 3.25 * effect, Paint()..color = color);
+          c.drawCircle(
+            token - const Offset(.8, .9),
+            effect,
+            Paint()..color = const Color(0xbfffffff),
+          );
         case _Beat.file:
           c.save();
           c.translate(24, 34 - 4 * effect);

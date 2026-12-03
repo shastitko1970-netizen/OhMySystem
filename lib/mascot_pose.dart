@@ -50,6 +50,12 @@ double _ease(double value) {
 double _hold(double t, double start, double end, [double ramp = .2]) =>
     _ease((t - start) / ramp) * _ease((end - t) / ramp);
 
+Offset _toss(double t) {
+  final travel = ((t - .13) / .74).clamp(0.0, 1.0) * 2;
+  final u = travel <= 1 ? travel : 2 - travel;
+  return Offset(2 * u - 1, 4 * u * (1 - u));
+}
+
 _Pose _pose(_Beat beat, double t, double side, Offset pull, double hand) {
   final p = _hold(t, 0, 1, .18);
   final a = 2 * math.pi * t;
@@ -79,6 +85,30 @@ _Pose _pose(_Beat beat, double t, double side, Offset pull, double hand) {
   }
 
   switch (beat) {
+    case _Beat.reveal:
+      // The paws trail the slide, then the right hand presents the controls.
+      final lift = _hold(t, 0, .54, .18);
+      final present = _hold(t, .21, 1, .22);
+      x = -1.6 * lift + 1.9 * present;
+      y = 1.8 * lift - 2.1 * present;
+      squish = .095 * lift - .045 * present;
+      angle = -.16 * lift + .13 * present;
+      gx = .93 * present;
+      gy = -.38 * present;
+      smile = p;
+      wink = -_hold(t, .41, .74, .1);
+      move(-1, 2.2 * present, -7.2 * lift);
+      move(1, 4 * present, -(13 + 2 * sin(a * 2)) * present);
+    case _Beat.juggle:
+      // Follow a pair of parabolic throws, lifting the receiving palm first.
+      final u = _toss(t);
+      gx = u.dx * p;
+      gy = (.55 - 1.55 * u.dy) * p;
+      angle = gx * .125;
+      y = (1.75 - 3.4 * u.dy) * p;
+      smile = p;
+      wide = u.dy * p;
+      both(3.2 * p, 7 * p, lag: 5 * gx);
     case _Beat.ask:
       // Lean in, raise a hand twice, then look toward the action.
       angle = -.14 * p;

@@ -6,6 +6,7 @@ void main() {
   Future<void> show(
     WidgetTester tester, {
     MascotSignal? signal,
+    bool expanded = false,
     bool playing = false,
     bool working = false,
     bool fresh = false,
@@ -17,6 +18,7 @@ void main() {
         data: MediaQueryData(disableAnimations: reduced),
         child: Center(
           child: IslandMascot(
+            expanded: expanded,
             excited: fresh || working,
             gazeX: gaze,
             gazeY: 0,
@@ -63,6 +65,44 @@ void main() {
     await tester.pump(const Duration(milliseconds: 820));
     expect(hands(tester), rest);
     expect(tester.binding.transientCallbackCount, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'expanding presents the controls but never interrupts an active high five',
+    (t) async {
+      await show(t);
+      await show(t, expanded: true);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 610));
+      expect(hands(t).last.dy, lessThan(24));
+      expect(hands(t).first.dy, greaterThan(30));
+      await show(t, expanded: false);
+      final left = t.getTopLeft(find.byType(IslandMascot)) + hands(t).first;
+      await t.tapAt(left);
+      await show(t, expanded: true);
+      await t.pump(const Duration(milliseconds: 390));
+      expect(hands(t).first.dy, lessThan(22));
+      expect(hands(t).last.dy, greaterThan(30));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('an upward flick tosses a token from one palm to the other', (
+    tester,
+  ) async {
+    await show(tester, expanded: true);
+    final start = tester.getCenter(find.byType(IslandMascot));
+    final finger = await tester.startGesture(start);
+    await finger.moveBy(const Offset(0, -14));
+    await finger.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+    final first = hands(tester);
+    expect(first.first.dy, lessThan(first.last.dy));
+    await tester.pump(const Duration(milliseconds: 795));
+    final second = hands(tester);
+    expect(second.first.dy, greaterThan(second.last.dy));
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -208,6 +248,36 @@ void main() {
     expect(islandAmbientFrames.milliseconds, 0);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'ambient clock pauses hidden and resumes inactive without focus',
+    (tester) async {
+      final binding = tester.binding;
+      final original = binding.lifecycleState;
+      var frames = 0;
+      void count() => frames++;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      islandAmbientFrames.addListener(count);
+      try {
+        await tester.pump(const Duration(milliseconds: 96));
+        expect(frames, 3);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        await tester.pump(const Duration(seconds: 10));
+        expect(frames, 3);
+        expect(islandAmbientFrames.milliseconds, 96);
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        await tester.pump(const Duration(milliseconds: 64));
+        expect(frames, 5);
+        expect(islandAmbientFrames.milliseconds, 160);
+      } finally {
+        islandAmbientFrames.removeListener(count);
+        binding.handleAppLifecycleStateChanged(
+          original ?? AppLifecycleState.resumed,
+        );
+      }
+      expect(islandAmbientFrames.milliseconds, 0);
+    },
+  );
 
   testWidgets('autonomous routine changes even with no input', (tester) async {
     await show(tester);

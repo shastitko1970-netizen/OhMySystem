@@ -13,11 +13,13 @@
 #include <winrt/Windows.Devices.Enumeration.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <wrl/client.h>
+#include <wrl/implements.h>
 #include <initguid.h>
 #include <functiondiscoverykeys_devpkey.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -26,6 +28,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -34,6 +37,7 @@ using Value = flutter::EncodableValue;
 using Map = flutter::EncodableMap;
 using Devices = std::map<std::wstring, std::wstring>;
 constexpr UINT kReady = WM_APP + 80;
+constexpr UINT kVolumeChanged = WM_APP + 82;
 constexpr UINT_PTR kTick = WM_APP + 81;
 constexpr int kVolumeKey = 0x4a0;
 constexpr std::array<UINT, 3> kKeys{VK_VOLUME_MUTE, VK_VOLUME_DOWN, VK_VOLUME_UP};
@@ -336,6 +340,64 @@ struct Mailbox {
   std::vector<Result> ready;
 };
 
+// Core Audio callbacks must not block, unregister or call into Flutter.
+// This worker owns both registrations in one MTA for their entire lifetime.
+// A notification requests a fresh reading through the normal revision queue,
+// keeping writes, media keys and default-device changes in the same order.
+struct VolumeWatch final : Microsoft::WRL::RuntimeClass<
+    Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
+    IAudioEndpointVolumeCallback, IMMNotificationClient> {
+  winrt::handle stop{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+  winrt::handle rebind{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
+  winrt::handle changed{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
+  std::atomic<bool> subscribed{false};
+
+  HRESULT STDMETHODCALLTYPE OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA) override {
+    SetEvent(changed.get());
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role,
+                                                    LPCWSTR) override {
+    if (flow == eRender && role == eMultimedia) SetEvent(rebind.get());
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override {
+    return S_OK;
+  }
+
+  void Run(const std::shared_ptr<Mailbox>& box) {
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&enumerator))) ||
+        FAILED(enumerator->RegisterEndpointNotificationCallback(this))) return;
+    const HANDLE events[] = {stop.get(), rebind.get(), changed.get()};
+    DWORD reason = WAIT_OBJECT_0 + 1;
+    while (reason == WAIT_OBJECT_0 + 1 || reason == WAIT_TIMEOUT) {
+      ComPtr<IMMDevice> device;
+      ComPtr<IAudioEndpointVolume> endpoint;
+      const bool listening =
+          SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &device)) &&
+          SUCCEEDED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr,
+                                     reinterpret_cast<void**>(endpoint.GetAddressOf()))) &&
+          SUCCEEDED(endpoint->RegisterControlChangeNotify(this));
+      subscribed = listening;
+      do {
+        {
+          std::lock_guard lock(box->mutex);
+          if (box->owner) PostMessageW(box->owner, kVolumeChanged, 0, 0);
+        }
+        reason = WaitForMultipleObjects(ARRAYSIZE(events), events, FALSE, listening ? INFINITE : 5000);
+      } while (reason == WAIT_OBJECT_0 + 2);
+      subscribed = false;
+      if (listening) endpoint->UnregisterControlChangeNotify(this);
+    }
+    enumerator->UnregisterEndpointNotificationCallback(this);
+  }
+};
+
 // Only one outstanding operation per category. Slow WMI or Bluetooth calls
 // cannot accumulate, block the window, or hold back Core Audio changes.
 winrt::fire_and_forget Fetch(std::shared_ptr<Mailbox> box, Kind kind, unsigned revision,
@@ -374,6 +436,7 @@ struct SystemBridge::State {
   HWND owner;
   flutter::MethodChannel<Value> channel;
   std::shared_ptr<Mailbox> box = std::make_shared<Mailbox>();
+  ComPtr<VolumeWatch> volume_watch;
   std::array<Slot, Count> slots;
   int threshold = 20;
   bool observing = false;
@@ -432,6 +495,7 @@ struct SystemBridge::State {
   }
 
   ~State() {
+    WatchVolume(false);
     BindKeys(false);
     channel.SetMethodCallHandler(nullptr);
     KillTimer(owner, kTick);
@@ -531,6 +595,27 @@ struct SystemBridge::State {
     Apply();
   }
 
+  void WatchVolume(bool enabled) {
+    if (!enabled) {
+      if (volume_watch) SetEvent(volume_watch->stop.get());
+      volume_watch.Reset();
+      return;
+    }
+    if (volume_watch) return;
+    auto watch = Microsoft::WRL::Make<VolumeWatch>();
+    if (!watch || !watch->stop || !watch->changed || !watch->rebind) return;
+    try {
+      std::thread([watch, mailbox = box] {
+        if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return;
+        watch->Run(mailbox);
+        CoUninitialize();
+      }).detach();
+      volume_watch = std::move(watch);
+    } catch (...) {
+      // Resource limits or driver errors leave the fast polling path intact.
+    }
+  }
+
   void Apply() {
     bool any = false;
     for (size_t i = 0; i < slots.size(); ++i) {
@@ -544,6 +629,7 @@ struct SystemBridge::State {
       slot.previous.reset();
       slot.next = 0;
     }
+    WatchVolume(slots[Volume].enabled);
     if (slots[Brightness].enabled && !brightness) {
       brightness = RegisterPowerSettingNotification(owner,
           &GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS, DEVICE_NOTIFY_WINDOW_HANDLE);
@@ -563,7 +649,10 @@ struct SystemBridge::State {
       if (!slot.enabled || slot.pending || slot.write || (i == Volume && key_pending) ||
           now < slot.next) continue;
       slot.pending = true;
-      slot.next = now + kPeriod[i];
+      // Keep a watchdog for missed notifications. Fall back to 180 ms on
+      // systems without a working Core Audio subscription.
+      slot.next = now + (i == Volume && volume_watch && volume_watch->subscribed
+                             ? 2500 : kPeriod[i]);
       Fetch(box, static_cast<Kind>(i), slot.revision);
     }
   }
@@ -620,6 +709,7 @@ struct SystemBridge::State {
   }
 
   void Reset() {
+    if (volume_watch) SetEvent(volume_watch->rebind.get());
     for (auto& slot : slots) {
       ++slot.revision;
       slot.previous.reset();
@@ -643,6 +733,11 @@ bool SystemBridge::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
           : Command{Action::Step, wparam == kVolumeKey + 1 ? -1 : 1});
       s.PumpKeys();
     }
+    return true;
+  }
+  if (message == kVolumeChanged) {
+    s.slots[Volume].next = 0;
+    s.Tick();
     return true;
   }
   if (message == kReady) {

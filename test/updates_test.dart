@@ -174,14 +174,15 @@ void main() {
       await t.tap(find.text('Check for updates'));
       await settleRequest(t);
       expect(calls, 1);
-      expect(find.textContaining('1.2.10'), findsOneWidget);
-      expect(find.textContaining('Download and install'), findsOneWidget);
+      expect(find.text('No newer releases found.'), findsOneWidget);
+      expect(find.textContaining('Download and install'), findsNothing);
       await t.tap(find.text('Include preview releases'));
       await settleRequest(t);
       await t.tap(find.text('Check for updates'));
       await settleRequest(t);
       expect(calls, 2);
-      expect(find.text('No newer releases found.'), findsOneWidget);
+      expect(find.textContaining('1.2.10'), findsOneWidget);
+      expect(find.textContaining('Download and install'), findsOneWidget);
     },
   );
   testWidgets('RU check reports a rate limit without a false success', (

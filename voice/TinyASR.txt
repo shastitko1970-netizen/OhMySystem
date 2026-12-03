@@ -1,5 +1,5 @@
 Oh My System local voice engine
-Bridge source and build instructions: https://github.com/shastitko1970-netizen/OhMySystem/tree/v0.5.14/voice
+Bridge source and build instructions: https://github.com/shastitko1970-netizen/OhMySystem/tree/v0.6.0/voice
 TinyASR and the en-ru-uk model: GPL-3.0-or-later. See GPL-3.0.txt.
 Source and model files: https://github.com/dkaraush/tinyasr/tree/074a32767c4e9a1088355399156372b38ee09354
 OMS code is AGPL-3.0-only. GPL components retain their own terms under section 13 of GPLv3.

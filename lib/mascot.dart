@@ -13,15 +13,39 @@ part 'mascot_painter.dart';
 /// repaints land in the same frame, even on high refresh rate displays.
 final islandAmbientFrames = IslandAmbientFrames._();
 
-class IslandAmbientFrames extends ChangeNotifier {
+class IslandAmbientFrames extends ChangeNotifier with WidgetsBindingObserver {
   IslandAmbientFrames._();
   static const _cadence = Duration(milliseconds: 32);
   Timer? _timer;
-  int get milliseconds => (_timer?.tick ?? 0) * _cadence.inMilliseconds;
+  int _elapsed = 0;
+  int get milliseconds =>
+      _elapsed + (_timer?.tick ?? 0) * _cadence.inMilliseconds;
 
   @override
   void addListener(VoidCallback listener) {
+    final first = !hasListeners;
     super.addListener(listener);
+    if (first) {
+      final binding = WidgetsBinding.instance;
+      binding.addObserver(this);
+      didChangeAppLifecycleState(
+        binding.lifecycleState ?? AppLifecycleState.inactive,
+      );
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // A no-activate desktop overlay is usually inactive even when visible.
+    // Only suspend when Windows hides the view, not when the user types elsewhere.
+    if (!hasListeners) return;
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _elapsed = milliseconds;
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
     _timer ??= Timer.periodic(_cadence, (_) {
       notifyListeners();
       // ChangeNotifier defers removals made inside a notification.
@@ -39,6 +63,8 @@ class IslandAmbientFrames extends ChangeNotifier {
     if (!hasListeners) {
       _timer?.cancel();
       _timer = null;
+      _elapsed = 0;
+      WidgetsBinding.instance.removeObserver(this);
     }
   }
 }
@@ -70,6 +96,7 @@ class IslandMascot extends StatefulWidget {
     required this.gazeX,
     required this.gazeY,
     required this.excited,
+    this.expanded = false,
     this.working = false,
     this.fresh = false,
     this.playing = false,
@@ -79,7 +106,7 @@ class IslandMascot extends StatefulWidget {
     this.seed,
   });
   final double gazeX, gazeY;
-  final bool excited, working, fresh, playing, focusing;
+  final bool expanded, excited, working, fresh, playing, focusing;
   final MascotSignal? signal;
   final Color accent;
   final int? seed;
@@ -115,6 +142,8 @@ enum _Beat {
   spring(990),
   curious(840),
   tug(230),
+  reveal(1230),
+  juggle(2150),
   clap(1420);
 
   const _Beat(this.ms);
@@ -260,6 +289,7 @@ class _IslandMascotState extends State<IslandMascot>
               : widget.focusing
               ? [_Beat.think, _Beat.breathe, _Beat.focus, _Beat.glance]
               : [
+                  if (widget.expanded) _Beat.juggle,
                   _Beat.peek,
                   _Beat.breathe,
                   _Beat.glance,
@@ -364,7 +394,8 @@ class _IslandMascotState extends State<IslandMascot>
       if (_enabled) _eyes.forward(from: 0);
     }
     if (!_enabled) return;
-    if (oldWidget.working != widget.working ||
+    if (oldWidget.expanded != widget.expanded ||
+        oldWidget.working != widget.working ||
         oldWidget.playing != widget.playing ||
         oldWidget.focusing != widget.focusing) {
       _bag.clear();
@@ -376,6 +407,19 @@ class _IslandMascotState extends State<IslandMascot>
       _react(MascotEvent.completed);
     } else if (widget.working && !oldWidget.working) {
       _react(MascotEvent.started);
+    } else if (widget.expanded &&
+        !oldWidget.expanded &&
+        !_personal &&
+        _pointer == null &&
+        !widget.fresh &&
+        !(_motion.isAnimating &&
+            [
+              _Beat.celebrate,
+              _Beat.ask,
+              _Beat.sigh,
+              _Beat.clap,
+            ].contains(_beat))) {
+      _play(_Beat.reveal);
     }
   }
 
@@ -446,6 +490,8 @@ class _IslandMascotState extends State<IslandMascot>
     }
     if (_hand != 0) {
       _play(_Beat.slap, side: _hand, personal: true);
+    } else if (widget.expanded && _pull.dy <= -10 && _pull.dx.abs() < 10) {
+      _play(_Beat.juggle, personal: true);
     } else if (_travel >= 12 && _pull.dy.abs() < 10) {
       _play(_Beat.pet, personal: true);
     } else if (_travel >= 4 || _held) {

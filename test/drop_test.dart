@@ -188,7 +188,7 @@ void main() {
     expect(mascot(tester).signal?.event, MascotEvent.pause);
     await tester.tap(find.byIcon(Icons.expand_more_rounded));
     await animate(tester);
-    expect(shapes.last, [380.0, 244.0]);
+    expect(shapes.last, [468.0, 244.0]);
     await tester.tap(find.text('Пуск'));
     await tester.pump();
     expect(mascot(tester).focusing, isTrue);
@@ -289,7 +289,7 @@ void main() {
       await animate(tester);
       await tester.pump();
       expect(mascot(tester).signal?.event, MascotEvent.file);
-      expect(shapes.last, [380.0, 200.0]);
+      expect(shapes.last, [468.0, 200.0]);
       expect(find.byIcon(Icons.grid_view_rounded), findsOneWidget);
       await finish(tester);
     },
@@ -383,6 +383,35 @@ void main() {
       await finish(tester);
     },
   );
+
+  testWidgets('portrait grows to the left without covering activity controls', (
+    tester,
+  ) async {
+    await launch(tester);
+    tester.view.physicalSize = const Size(816, 500);
+    await tester.pump();
+    final marker = find.byKey(const ValueKey('moving-face'));
+    final face = find.byType(IslandMascot);
+    final original = tester.state(face);
+    final compact = tester.getRect(marker);
+    expect(compact.width, 44);
+    await tester.tap(find.byIcon(Icons.expand_more_rounded));
+    await animate(tester);
+    final portrait = tester.getRect(marker);
+    expect(shapes.last, [468.0, 200.0]);
+    expect(portrait.size, const Size(84, 70));
+    expect(portrait.center.dy, 110);
+    expect(portrait.right, lessThan(tester.getTopLeft(find.text('Фокус')).dx));
+    await tester.tapAt(portrait.center);
+    await animate(tester);
+    expect(tester.state(face), same(original));
+    expect(mascot(tester).expanded, true);
+    await tester.tap(find.byIcon(Icons.expand_less_rounded));
+    await animate(tester);
+    expect(tester.getRect(marker), compact);
+    expect(tester.state(face), same(original));
+    await finish(tester);
+  });
 
   testWidgets('idle drop wakes on hover and after a reply', (tester) async {
     await launch(tester);
@@ -534,7 +563,7 @@ void main() {
       await animate(tester);
       await tester.pump();
       expect(mascot(tester).signal?.event, MascotEvent.started);
-      expect(shapes.last, [380.0, 200.0]);
+      expect(shapes.last, [468.0, 200.0]);
       await finish(tester);
     },
   );

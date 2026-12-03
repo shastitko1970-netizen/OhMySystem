@@ -29,7 +29,15 @@ class _HostState extends State<_Host> {
   final controller = LauncherController();
   final custom = LauncherCustom();
   final calculator = CalculatorService();
-  Widget? content;
+  // Keep this object stable when the warm process hides or presents a window.
+  late final theme = ThemeData(
+    brightness: Brightness.dark,
+    fontFamily: 'Segoe UI',
+    colorSchemeSeed: const Color(0xffa7efcd),
+  );
+  // Only replace the ephemeral search page. Keep the navigator, theme and
+  // locale delegates intact, but discard the query on every dismissal.
+  final page = ValueNotifier<Widget?>(null);
   int version = 0;
   @override
   void initState() {
@@ -43,7 +51,7 @@ class _HostState extends State<_Host> {
       if (call.method == 'dismiss') {
         unawaited(_api.invokeMethod<Object?>('dismissed', controller.recent));
         unawaited(_api.invokeMethod<Object?>('files', ''));
-        setState(() => content = null);
+        page.value = null;
         return;
       }
       if (call.method != 'present') return;
@@ -51,22 +59,21 @@ class _HostState extends State<_Host> {
       unawaited(_api.invokeMethod<Object?>('presented'));
       if (args.length > 4 && controller.recent.isEmpty)
         controller.recent.addAll((args[4] as List).cast<String>());
-      uiLanguage = args[0] as String;
+      final language = args[0] as String;
+      if (uiLanguage != language) setState(() => uiLanguage = language);
       final colors =
           IslandColors.fromJson(Map<String, dynamic>.from(args[3] as Map)) ??
           const IslandColors();
       unawaited(custom.load());
-      setState(
-        () => content = PaletteScreen(
-          key: ValueKey(token),
-          controller: controller,
-          custom: custom,
-          calculator: calculator,
-          colors: colors,
-          agent: args[1],
-          hasTask: args[2],
-          close: () => _window.invokeMethod<void>('hide'),
-        ),
+      page.value = PaletteScreen(
+        key: ValueKey(token),
+        controller: controller,
+        custom: custom,
+        calculator: calculator,
+        colors: colors,
+        agent: args[1],
+        hasTask: args[2],
+        close: () => _window.invokeMethod<void>('hide'),
       );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && token == version) _window.invokeMethod<void>('painted');
@@ -80,6 +87,7 @@ class _HostState extends State<_Host> {
   @override
   void dispose() {
     _window.setMethodCallHandler(null);
+    page.dispose();
     controller.dispose();
     custom.dispose();
     super.dispose();
@@ -91,12 +99,11 @@ class _HostState extends State<_Host> {
     locale: Locale(uiLanguage),
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     supportedLocales: const [Locale('en'), Locale('uk'), Locale('ru')],
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      fontFamily: 'Segoe UI',
-      colorSchemeSeed: const Color(0xffa7efcd),
+    theme: theme,
+    home: ValueListenableBuilder<Widget?>(
+      valueListenable: page,
+      builder: (_, child, _) => child ?? const SizedBox.shrink(),
     ),
-    home: content ?? const SizedBox.shrink(),
   );
 }
 
@@ -135,7 +142,8 @@ class _PaletteState extends State<PaletteScreen> {
   late final math = widget.calculator;
   late final builtins = commands(widget.agent, widget.hasTask);
   Timer? delay, progressDelay;
-  bool showProgress = false;
+  bool showProgress = false, filesOnly = false;
+  static const rowHeight = 44.0;
   int? activeFiles;
   bool navigating = false;
   static final prefix = RegExp(
@@ -150,7 +158,24 @@ class _PaletteState extends State<PaletteScreen> {
       failed = false;
   String get q => text.text.trim();
   String get fileQuery => q.replaceFirst(prefix, '');
-  bool get fileMode => fileQuery != q;
+  bool get fileMode => filesOnly || fileQuery != q;
+  void scope(bool onlyFiles) {
+    if (fileMode == onlyFiles) {
+      focus();
+      return;
+    }
+    if (!onlyFiles && fileQuery != q) {
+      final stripped = fileQuery;
+      text.value = TextEditingValue(
+        text: stripped,
+        selection: TextSelection.collapsed(offset: stripped.length),
+      );
+    }
+    filesOnly = onlyFiles;
+    query(q);
+    focus();
+  }
+
   IslandColors get c => widget.colors;
   LauncherEntry? get current => items.elementAtOrNull(selected);
   @override
@@ -193,7 +218,7 @@ class _PaletteState extends State<PaletteScreen> {
   bool copyable(LauncherEntry e) => private(e) || e.id == 'calc';
   void updateItems() {
     final old = (navigating || menu) ? current?.id : null;
-    final result = math.evaluate(q);
+    final result = fileMode ? null : math.evaluate(q);
     if (result != null)
       detail['calc'] = math.ratesDate == null
           ? q
@@ -244,7 +269,7 @@ class _PaletteState extends State<PaletteScreen> {
     revealOnly.clear();
     items = [];
     setState(updateItems);
-    final rates = math.needsRates(q);
+    final rates = !fileMode && math.needsRates(q);
     final lookup =
         fileQuery.length >= 2 &&
         fileQuery.length <= 120 &&
@@ -464,11 +489,11 @@ class _PaletteState extends State<PaletteScreen> {
     scroll.jumpTo(
       p.pixels
           .clamp(
-            ((selected + 1) * 48 + 6 - p.viewportDimension).clamp(
+            ((selected + 1) * rowHeight + 4 - p.viewportDimension).clamp(
               0.0,
-              selected * 48.0,
+              selected * rowHeight,
             ),
-            selected * 48.0,
+            selected * rowHeight,
           )
           .clamp(0.0, p.maxScrollExtent),
     );
@@ -493,7 +518,12 @@ class _PaletteState extends State<PaletteScreen> {
                 k == LogicalKeyboardKey.keyK))) {
       return KeyEventResult.handled;
     }
-    if (k == LogicalKeyboardKey.escape) {
+    if (!menu &&
+        HardwareKeyboard.instance.isControlPressed &&
+        HardwareKeyboard.instance.isShiftPressed &&
+        k == LogicalKeyboardKey.keyF) {
+      if (e is! KeyRepeatEvent) scope(!fileMode);
+    } else if (k == LogicalKeyboardKey.escape) {
       if (menu) {
         toggleMenu();
       } else {
@@ -508,7 +538,7 @@ class _PaletteState extends State<PaletteScreen> {
     } else if (!menu &&
         (k == LogicalKeyboardKey.pageDown || k == LogicalKeyboardKey.pageUp)) {
       final step = scroll.hasClients
-          ? (scroll.position.viewportDimension / 48).floor().clamp(1, 20)
+          ? (scroll.position.viewportDimension / rowHeight).floor().clamp(1, 20)
           : 6;
       if (items.isNotEmpty)
         move(
@@ -531,30 +561,64 @@ class _PaletteState extends State<PaletteScreen> {
     return KeyEventResult.handled;
   }
 
-  Widget glyph(LauncherEntry e, bool active) {
-    final icon = Icon(
-      e.icon,
-      size: 20,
-      color: file(e)
-          ? const Color(0xffe9bd76)
-          : active
-          ? c.accent
-          : c.muted,
-    );
-    if (e.group == CommandGroup.app)
+  // The same icon family and tint identify a command in the list and its
+  // action menu. Use the darker variants on light custom themes.
+  Color tint(LauncherEntry e) {
+    final dark = c.panel.computeLuminance() < .4;
+    if (e.id == 'service:gmail') {
+      return dark ? const Color(0xffff9f96) : const Color(0xffb33e3a);
+    }
+    if (e.id == 'service:telegram' || e.id == 'service:calendar') {
+      return dark ? const Color(0xff8ecbff) : const Color(0xff1b65aa);
+    }
+    if (e.id == 'service:drive' ||
+        file(e) ||
+        e.id == 'files' ||
+        e.id == 'explorer') {
+      return dark ? const Color(0xffffca71) : const Color(0xff9c5704);
+    }
+    if (e.id == 'notes' || e.id.startsWith('note:')) {
+      return dark ? const Color(0xffff9f96) : const Color(0xffb33e3a);
+    }
+    if (e.id == 'latest' || e.id == 'sessions' || e.id == 'voice') {
+      return dark ? const Color(0xffc8acff) : const Color(0xff7142b0);
+    }
+    if (e.id == 'focus' || e.id.startsWith('timer')) {
+      return dark ? const Color(0xffffaacf) : const Color(0xffad2369);
+    }
+    if (e.group == CommandGroup.windows ||
+        e.id == 'clipboard' ||
+        e.id.startsWith('clip:')) {
+      return dark ? const Color(0xff8ecbff) : const Color(0xff1b65aa);
+    }
+    return c.accent;
+  }
+
+  Widget glyph(LauncherEntry e) {
+    final tone = tint(e);
+    if (e.group == CommandGroup.app) {
+      final fallback = Icon(e.icon, color: c.muted, size: 20);
       return FutureBuilder<Uint8List?>(
         key: ValueKey(e.id),
         future: host.icon(e.id),
         builder: (_, s) => s.data == null
-            ? icon
+            ? fallback
             : Image.memory(
                 s.data!,
-                width: 24,
-                height: 24,
-                errorBuilder: (_, _, _) => icon,
+                width: 25,
+                height: 25,
+                errorBuilder: (_, _, _) => fallback,
               ),
       );
-    return icon;
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: .135),
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: tone.withValues(alpha: .12)),
+      ),
+      child: Center(child: Icon(e.icon, color: tone, size: 17.5)),
+    );
   }
 
   Widget resultTitle(LauncherEntry entry) {
@@ -598,9 +662,16 @@ class _PaletteState extends State<PaletteScreen> {
   }
 
   Widget emptyResults() {
-    final loading = busy || host.loading;
-    final rates = math.needsRates(q);
-    final label = loading
+    final loading = busy || (!fileMode && host.loading);
+    final fileHint = fileMode && fileQuery.length < 2;
+    final rates = !fileMode && math.needsRates(q);
+    final label = fileHint
+        ? tr(
+            'Поиск файлов и папок',
+            'Find files and folders',
+            'Пошук файлів і папок',
+          )
+        : loading
         ? tr('Поиск…', 'Searching…', 'Пошук…')
         : rates
         ? tr('Курсы недоступны', 'Rates unavailable', 'Курси недоступні')
@@ -611,7 +682,9 @@ class _PaletteState extends State<PaletteScreen> {
         children: [
           if (!loading) ...[
             Icon(
-              rates
+              fileHint
+                  ? Icons.folder_open_rounded
+                  : rates
                   ? Icons.currency_exchange_rounded
                   : Icons.search_off_rounded,
               color: c.muted,
@@ -626,7 +699,13 @@ class _PaletteState extends State<PaletteScreen> {
           if (!loading && !rates) ...[
             const SizedBox(height: 5),
             Text(
-              fileMode
+              fileHint
+                  ? tr(
+                      'Введите хотя бы два символа',
+                      'Type at least two characters',
+                      'Введіть щонайменше два символи',
+                    )
+                  : fileMode
                   ? tr(
                       'Ищите по части имени файла или папки',
                       'Try part of a file or folder name',
@@ -646,62 +725,94 @@ class _PaletteState extends State<PaletteScreen> {
   }
 
   Widget cap(String label) => Container(
-    margin: const EdgeInsets.only(left: 5),
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    margin: const EdgeInsets.only(left: 4),
+    constraints: const BoxConstraints(minWidth: 20),
+    height: 21,
+    alignment: Alignment.center,
+    padding: const EdgeInsets.symmetric(horizontal: 5),
     decoration: BoxDecoration(
-      color: c.text.withValues(alpha: .065),
+      color: c.text.withValues(alpha: .07),
       borderRadius: BorderRadius.circular(5),
       border: Border.all(color: c.text.withValues(alpha: .075)),
     ),
-    child: Text(label, style: TextStyle(fontSize: 11, color: c.text)),
+    child: Text(
+      label,
+      style: TextStyle(fontSize: 11.5, height: 1.2, color: c.text),
+    ),
   );
+
+  String category(LauncherEntry e) {
+    if (file(e)) {
+      return e.icon == Icons.folder_rounded
+          ? tr('Папка', 'Folder', 'Папка')
+          : tr('Файл', 'File', 'Файл');
+    }
+    if (e.id == 'calc') return tr('Результат', 'Result', 'Результат');
+    if (e.id.startsWith('service:')) return tr('Веб', 'Web', 'Веб');
+    if (e.id.startsWith('note:')) return tr('Заметка', 'Note', 'Нотатка');
+    if (e.id.startsWith('clip:')) return tr('Буфер', 'Clipboard', 'Буфер');
+    if (e.id.startsWith('custom:')) {
+      return e.icon == Icons.link_rounded
+          ? tr('Ссылка', 'Quicklink', 'Посилання')
+          : tr('Команда', 'Command', 'Команда');
+    }
+    return e.label;
+  }
+
+  void showActions(int i) {
+    setState(() {
+      navigating = true;
+      selected = i;
+      menu = true;
+      action = 0;
+    });
+    focus();
+  }
+
   Widget row(LauncherEntry e, int i) {
     final active = i == selected;
     final meta = detail[e.id] ?? custom.target(e.id);
-    final label = file(e)
-        ? (e.icon == Icons.folder_rounded
-              ? tr('Папка', 'Folder', 'Папка')
-              : tr('Файл', 'File', 'Файл'))
-        : e.id == 'calc'
-        ? tr('Результат', 'Result', 'Результат')
-        : e.id.startsWith('note:')
-        ? tr('Заметка', 'Note', 'Нотатка')
-        : e.id.startsWith('clip:')
-        ? tr('Буфер', 'Clipboard', 'Буфер')
-        : e.label;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Material(
-        animationDuration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 90),
-        color: active
-            ? Color.alphaBlend(
-                c.accent.withValues(alpha: .09),
-                c.text.withValues(alpha: .04),
-              )
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => execute(e),
-          hoverColor: c.text.withValues(alpha: .055),
-          mouseCursor: SystemMouseCursors.click,
-          onSecondaryTap: () {
-            setState(() {
-              navigating = true;
-              selected = i;
-              menu = true;
-              action = 0;
-            });
-            focus();
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 13),
+    final label = category(e);
+    final radius = BorderRadius.circular(9);
+    return Semantics(
+      selected: active,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 1),
+        child: Material(
+          animationDuration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 85),
+          color: active
+              ? Color.alphaBlend(
+                  c.accent.withValues(alpha: .068),
+                  c.text.withValues(alpha: .077),
+                )
+              : Colors.transparent,
+          borderRadius: radius,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: () => execute(e),
+            hoverColor: c.text.withValues(alpha: .055),
+            mouseCursor: SystemMouseCursors.click,
+            onSecondaryTap: () => showActions(i),
             child: Row(
               children: [
-                SizedBox(width: 26, child: Center(child: glyph(e, active))),
-                const SizedBox(width: 13),
+                const SizedBox(width: 2),
+                SizedBox(
+                  width: 3,
+                  height: 17,
+                  child: active
+                      ? DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: c.accent,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 8),
+                SizedBox.square(dimension: 26, child: glyph(e)),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -713,7 +824,11 @@ class _PaletteState extends State<PaletteScreen> {
                           meta,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11.5, color: c.muted),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            height: 1.22,
+                            color: c.muted,
+                          ),
                         ),
                     ],
                   ),
@@ -721,15 +836,403 @@ class _PaletteState extends State<PaletteScreen> {
                 const SizedBox(width: 12),
                 Text(
                   label,
+                  maxLines: 1,
                   style: TextStyle(
-                    color: active ? c.accent : c.muted,
+                    color: active ? c.text : c.muted,
                     fontSize: 12,
                   ),
                 ),
+                const SizedBox(width: 14),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget calculation(LauncherEntry e) {
+    final source = math.ratesDate == null ? null : detail[e.id];
+    return InkWell(
+      onTap: () => execute(e),
+      onSecondaryTap: () => showActions(0),
+      hoverColor: c.text.withValues(alpha: .018),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                q,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: c.muted, fontSize: 19),
+              ),
+              const SizedBox(height: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  e.title,
+                  style: TextStyle(
+                    color: c.accent,
+                    height: 1.18,
+                    fontSize: 48,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -1.25,
+                  ),
+                ),
+              ),
+              if (source != null) ...[
+                const SizedBox(height: 14),
+                Text(source, style: TextStyle(color: c.muted, fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget scopeSwitch(bool narrow) {
+    final files = tr('Файлы', 'Files', 'Файли');
+    final all = tr('Всё', 'All', 'Усе');
+    final isFiles = fileMode;
+    if (narrow) {
+      return IconButton(
+        tooltip: '${isFiles ? all : files}  Ctrl+Shift+F',
+        onPressed: () => scope(!isFiles),
+        icon: Icon(
+          Icons.folder_open_rounded,
+          size: 19,
+          color: isFiles ? c.accent : c.muted,
+        ),
+      );
+    }
+    return Tooltip(
+      message: 'Ctrl+Shift+F',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(9),
+          color: c.text.withValues(alpha: .043),
+          border: Border.all(color: c.text.withValues(alpha: .065)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final onlyFiles in [false, true])
+                Semantics(
+                  selected: onlyFiles == isFiles,
+                  child: Material(
+                    color: onlyFiles == isFiles
+                        ? c.text.withValues(alpha: .108)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(6),
+                    animationDuration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 95),
+                    child: InkWell(
+                      onTap: () => scope(onlyFiles),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        child: Text(
+                          onlyFiles ? files : all,
+                          style: TextStyle(
+                            height: 1.2,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: onlyFiles == isFiles ? c.text : c.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget header(bool narrow, String manageTitle) {
+    return SizedBox(
+      height: 64,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 21, right: 10),
+        child: Row(
+          children: [
+            Icon(
+              Icons.search_rounded,
+              color: c.text.withValues(alpha: .82),
+              size: 24,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Focus(
+                onKeyEvent: key,
+                child: TextField(
+                  controller: text,
+                  focusNode: input,
+                  autofocus: true,
+                  // Blank areas and list controls should leave typing in search.
+                  onTapOutside: (_) {},
+                  onChanged: query,
+                  onSubmitted: (_) => submit(),
+                  onEditingComplete: () {},
+                  style: TextStyle(
+                    fontSize: 18.5,
+                    letterSpacing: -.2,
+                    color: c.text,
+                  ),
+                  cursorColor: c.accent,
+                  decoration: InputDecoration(
+                    hintText: fileMode
+                        ? tr(
+                            'Имя файла или папки…',
+                            'File or folder name…',
+                            'Назва файлу або папки…',
+                          )
+                        : tr(
+                            'Приложения, файлы, команды…',
+                            'Search apps, files and commands…',
+                            'Програми, файли, команди…',
+                          ),
+                    hintStyle: TextStyle(color: c.muted, letterSpacing: -.2),
+                    border: InputBorder.none,
+                  ),
+                ),
+              ),
+            ),
+            if (text.text.isNotEmpty)
+              IconButton(
+                onPressed: () {
+                  text.clear();
+                  query('');
+                  focus();
+                },
+                tooltip: tr('Очистить', 'Clear', 'Очистити'),
+                icon: Icon(Icons.cancel_rounded, size: 17, color: c.muted),
+              ),
+            const SizedBox(width: 6),
+            scopeSwitch(narrow),
+            const SizedBox(width: 3),
+            IconButton(
+              onPressed: () => manage(true),
+              tooltip: '$manageTitle  Ctrl+,',
+              icon: Icon(Icons.tune_rounded, size: 20, color: c.muted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget sectionLabel(bool narrow, bool isCalculation) {
+    final title = isCalculation
+        ? tr('Калькулятор', 'Calculator', 'Калькулятор')
+        : fileMode
+        ? tr('Файлы и папки', 'Files and folders', 'Файли й папки')
+        : q.isNotEmpty
+        ? tr('Результаты', 'Results', 'Результати')
+        : host.recent.isNotEmpty
+        ? tr('Недавние', 'Recent', 'Нещодавні')
+        : tr('Быстрый доступ', 'Quick access', 'Швидкий доступ');
+    return SizedBox(
+      height: 33,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(23, 3, 22, 0),
+        child: Row(
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 12.5,
+                color: c.muted,
+              ),
+            ),
+            const Spacer(),
+            if ((busy && showProgress) ||
+                (!fileMode && host.loading && items.isEmpty))
+              SizedBox.square(
+                dimension: 13,
+                child: CircularProgressIndicator(
+                  color: c.accent,
+                  strokeWidth: 1.6,
+                ),
+              )
+            else if (!isCalculation && items.isNotEmpty && q.isNotEmpty)
+              Text(
+                '${selected + 1} / ${items.length}',
+                style: TextStyle(color: c.muted, fontSize: 12),
+              )
+            else if (!narrow && !fileMode && q.isEmpty && items.length > 1) ...[
+              Icon(Icons.arrow_upward_rounded, size: 13, color: c.muted),
+              Icon(Icons.arrow_downward_rounded, size: 13, color: c.muted),
+              const SizedBox(width: 4),
+              Text(
+                tr('Выбрать', 'Navigate', 'Вибрати'),
+                style: TextStyle(color: c.muted, fontSize: 11.5),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget footer(LauncherEntry? entry, bool narrow, Color line) {
+    final refresh = tr(
+      'Обновить приложения',
+      'Refresh apps',
+      'Оновити програми',
+    );
+    final canSubmit = entry != null;
+    final trailing = menu
+        ? tr('Закрыть', 'Close', 'Закрити')
+        : tr('Действия', 'Actions', 'Дії');
+    return Container(
+      height: 45,
+      color: c.text.withValues(alpha: .027),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Row(
+        children: [
+          if (!narrow || !canSubmit)
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Tooltip(
+                  message: refresh,
+                  child: InkWell(
+                    onTap: () {
+                      host.refresh(force: true);
+                      focus();
+                    },
+                    borderRadius: BorderRadius.circular(7),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.refresh_rounded, size: 16, color: c.muted),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              failed
+                                  ? tr(
+                                      'Действие недоступно',
+                                      'Action unavailable',
+                                      'Дія недоступна',
+                                    )
+                                  : 'OMS Launcher',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: failed
+                                    ? const Color(0xffff997d)
+                                    : c.muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else ...[
+            IconButton(
+              onPressed: () {
+                host.refresh(force: true);
+                focus();
+              },
+              tooltip: failed
+                  ? tr(
+                      'Действие недоступно',
+                      'Action unavailable',
+                      'Дія недоступна',
+                    )
+                  : refresh,
+              icon: Icon(
+                failed ? Icons.error_outline_rounded : Icons.refresh_rounded,
+                size: 17,
+                color: failed ? const Color(0xffff997d) : c.muted,
+              ),
+            ),
+            const Spacer(),
+          ],
+          if (canSubmit) ...[
+            if (!menu && !narrow) ...[
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 210),
+                child: InkWell(
+                  onTap: submit,
+                  borderRadius: BorderRadius.circular(7),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 5,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            primary(entry),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: c.text,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        cap('Enter'),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                height: 16,
+                child: VerticalDivider(width: 15, color: line),
+              ),
+            ],
+            InkWell(
+              onTap: toggleMenu,
+              borderRadius: BorderRadius.circular(7),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      trailing,
+                      style: TextStyle(color: c.text, fontSize: 13),
+                    ),
+                    const SizedBox(width: 4),
+                    cap(menu ? 'Esc' : 'Ctrl'),
+                    if (!menu) cap('K'),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -758,7 +1261,8 @@ class _PaletteState extends State<PaletteScreen> {
           ),
         ),
       );
-    final tiny = MediaQuery.sizeOf(context).width < 540;
+    final tiny = MediaQuery.sizeOf(context).width < 515;
+    final singleCalculation = e?.id == 'calc' && items.length == 1;
     return Material(
       color: c.background,
       textStyle: TextStyle(color: c.text, fontFamily: 'Segoe UI', fontSize: 13),
@@ -767,11 +1271,11 @@ class _PaletteState extends State<PaletteScreen> {
           border: Border.all(color: c.text.withValues(alpha: .19)),
           borderRadius: BorderRadius.circular(18),
           gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
             colors: [
-              Color.alphaBlend(c.text.withValues(alpha: .045), c.panel),
-              c.background,
+              Color.alphaBlend(c.text.withValues(alpha: .021), c.panel),
+              Color.alphaBlend(c.panel.withValues(alpha: .45), c.background),
             ],
           ),
         ),
@@ -779,195 +1283,28 @@ class _PaletteState extends State<PaletteScreen> {
           children: [
             Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 11, 12, 10),
-                  child: Row(
-                    children: [
-                      Icon(Icons.search_rounded, color: c.muted, size: 26),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Focus(
-                          onKeyEvent: key,
-                          child: TextField(
-                            controller: text,
-                            focusNode: input,
-                            autofocus: true,
-                            // Tapping blank results while a search is pending must not
-                            // leave a visible query with no keyboard focus.
-                            onTapOutside: (_) {},
-                            onChanged: query,
-                            onSubmitted: (_) => submit(),
-                            onEditingComplete: () {},
-                            style: TextStyle(
-                              fontSize: 19,
-                              color: c.text,
-                              fontWeight: FontWeight.w400,
-                            ),
-                            cursorColor: c.accent,
-                            decoration: InputDecoration(
-                              hintText: tr(
-                                'Приложения, файлы, команды…',
-                                'Search apps, files and commands…',
-                                'Програми, файли, команди…',
-                              ),
-                              hintStyle: TextStyle(color: c.muted),
-                              border: InputBorder.none,
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (text.text.isNotEmpty)
-                        IconButton(
-                          onPressed: () {
-                            text.clear();
-                            query('');
-                            focus();
-                          },
-                          tooltip: tr('Очистить', 'Clear', 'Очистити'),
-                          icon: Icon(Icons.close, size: 18, color: c.muted),
-                        ),
-                      IconButton(
-                        onPressed: () => manage(true),
-                        tooltip: '$manageTitle  Ctrl+,',
-                        icon: Icon(
-                          Icons.tune_rounded,
-                          size: 21,
-                          color: c.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                header(tiny, manageTitle),
                 Divider(height: 1, color: line),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(23, 10, 18, 6),
-                  child: Row(
-                    children: [
-                      Text(
-                        q.isNotEmpty
-                            ? tr('Результаты', 'Results', 'Результати')
-                            : host.recent.isNotEmpty
-                            ? tr('Недавние', 'Recent', 'Нещодавні')
-                            : tr(
-                                'Быстрый доступ',
-                                'Quick access',
-                                'Швидкий доступ',
-                              ),
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
-                          color: c.muted,
-                        ),
-                      ),
-                      const Spacer(),
-                      if ((busy && showProgress) ||
-                          (host.loading && items.isEmpty))
-                        SizedBox.square(
-                          dimension: 13,
-                          child: CircularProgressIndicator(
-                            color: c.accent,
-                            strokeWidth: 1.6,
-                          ),
-                        )
-                      else if (q.isNotEmpty && items.isNotEmpty)
-                        Text(
-                          '${items.length}',
-                          style: TextStyle(color: c.muted, fontSize: 12),
-                        ),
-                    ],
-                  ),
-                ),
+                sectionLabel(tiny, singleCalculation),
                 Expanded(
                   child: items.isEmpty
                       ? emptyResults()
+                      : singleCalculation
+                      ? calculation(e!)
                       : ListView.builder(
                           controller: scroll,
-                          itemExtent: 48,
-                          scrollCacheExtent: const ScrollCacheExtent.pixels(96),
+                          itemExtent: rowHeight,
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(88),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
-                            vertical: 3,
+                            vertical: 2,
                           ),
                           itemCount: items.length,
                           itemBuilder: (_, i) => row(items[i], i),
                         ),
                 ),
                 Divider(height: 1, color: line),
-                SizedBox(
-                  height: 46,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 15),
-                    child: Row(
-                      children: [
-                        if (failed)
-                          Expanded(
-                            child: Text(
-                              tr(
-                                'Действие недоступно',
-                                'Action unavailable',
-                                'Дія недоступна',
-                              ),
-                              style: const TextStyle(color: Color(0xffff997d)),
-                            ),
-                          )
-                        else ...[
-                          IconButton(
-                            onPressed: () {
-                              host.refresh(force: true);
-                              focus();
-                            },
-                            tooltip: tr(
-                              'Обновить приложения',
-                              'Refresh apps',
-                              'Оновити програми',
-                            ),
-                            icon: Icon(
-                              Icons.refresh_rounded,
-                              size: 17,
-                              color: c.muted,
-                            ),
-                          ),
-                          if (!tiny)
-                            Text(
-                              'OMS Launcher',
-                              style: TextStyle(fontSize: 12, color: c.muted),
-                            ),
-                          const Spacer(),
-                        ],
-                        if (e != null) ...[
-                          if (!tiny) ...[
-                            Flexible(
-                              child: Text(
-                                primary(e),
-                                overflow: TextOverflow.ellipsis,
-                                maxLines: 1,
-                              ),
-                            ),
-                            cap('Enter'),
-                            const SizedBox(width: 18),
-                            SizedBox(
-                              height: 17,
-                              child: VerticalDivider(color: line),
-                            ),
-                          ],
-                          TextButton(
-                            onPressed: toggleMenu,
-                            child: Row(
-                              children: [
-                                Text(
-                                  tr('Действия', 'Actions', 'Дії'),
-                                  style: TextStyle(color: c.text, fontSize: 13),
-                                ),
-                                cap('Ctrl'),
-                                cap('K'),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
+                footer(e, tiny, line),
               ],
             ),
             if (menu && e != null) ...[
@@ -980,7 +1317,7 @@ class _PaletteState extends State<PaletteScreen> {
               Positioned(
                 right: 12,
                 bottom: 49,
-                width: 260,
+                width: 284,
                 child: TweenAnimationBuilder<double>(
                   duration: MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
@@ -992,7 +1329,7 @@ class _PaletteState extends State<PaletteScreen> {
                     child: Opacity(opacity: .65 + .35 * value, child: child),
                   ),
                   child: Material(
-                    elevation: 4,
+                    elevation: 9,
                     shadowColor: const Color(0x66000000),
                     color: Color.alphaBlend(
                       c.text.withValues(alpha: .045),
@@ -1010,7 +1347,7 @@ class _PaletteState extends State<PaletteScreen> {
                           Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
-                              vertical: 8,
+                              vertical: 11,
                             ),
                             child: Align(
                               alignment: Alignment.centerLeft,
@@ -1022,6 +1359,8 @@ class _PaletteState extends State<PaletteScreen> {
                               ),
                             ),
                           ),
+                          Divider(height: 1, color: line),
+                          const SizedBox(height: 5),
                           for (final (i, a) in actions(e).indexed)
                             Material(
                               color: action == i
@@ -1034,7 +1373,11 @@ class _PaletteState extends State<PaletteScreen> {
                                   padding: const EdgeInsets.all(10),
                                   child: Row(
                                     children: [
-                                      Icon(a.$3, size: 17, color: c.accent),
+                                      Icon(
+                                        a.$3,
+                                        size: 17,
+                                        color: action == i ? c.accent : c.muted,
+                                      ),
                                       const SizedBox(width: 10),
                                       Expanded(
                                         child: Text(
@@ -1045,7 +1388,12 @@ class _PaletteState extends State<PaletteScreen> {
                                           ),
                                         ),
                                       ),
-                                      if (action == i) cap('Enter'),
+                                      if (action == i)
+                                        cap('Enter')
+                                      else if (a.$1 == 'manage') ...[
+                                        cap('Ctrl'),
+                                        cap(','),
+                                      ],
                                     ],
                                   ),
                                 ),

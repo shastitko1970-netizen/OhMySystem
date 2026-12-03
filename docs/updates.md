@@ -10,7 +10,7 @@ The installer is unsigned. Compare the installer SHA-256 with the matching check
 
 ## Check from the island
 
-Open **Settings → Updates → Check for updates**. The preview option includes GitHub prereleases and starts enabled each time this panel opens. The check requests up to 100 public releases from GitHub on demand. It ignores drafts, nonnumeric tags and versions no newer than the installed release.
+Open **Settings → Updates → Check for updates**. The preview option includes GitHub prereleases and starts disabled each time this panel opens. The check requests up to 100 public releases from GitHub on demand. It ignores drafts, nonnumeric tags and versions no newer than the installed release.
 
 **Download and install** fetches the Windows x64 setup for the selected version and opens the interactive wizard after its size and SHA-256 match the GitHub asset metadata. Keep the panel open during download. Incomplete or invalid downloads are discarded. The installer may remain in a temporary Windows folder after launch. When a release lacks a verifiable setup file, the panel offers its GitHub page for manual installation. The checker never silently installs an update.
 

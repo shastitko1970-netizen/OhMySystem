@@ -145,6 +145,78 @@ class _Harness {
 }
 
 void main() {
+  testWidgets(
+    'file scope uses file names only and preserves the search field',
+    (t) async {
+      final h = _Harness(t);
+      await h.start();
+      await h.custom.setPermissions(notes: true, clipboard: true);
+      await t.tap(find.text('Files'));
+      await t.pumpAndSettle();
+      expect(find.text('Find files and folders'), findsOneWidget);
+      await h.search('paper');
+      expect(h.callsFor('files'), ['paper']);
+      expect(h.callsFor('private'), isEmpty);
+      expect(find.text('paper.txt', findRichText: true), findsOneWidget);
+      await t.tap(find.text('All'));
+      await t.pump(const Duration(milliseconds: 200));
+      await t.pumpAndSettle();
+      expect(h.callsFor('private'), ['paper']);
+      final field = t.widget<TextField>(find.byType(TextField));
+      expect(field.controller!.text, 'paper');
+      expect(field.focusNode!.hasPrimaryFocus, isTrue);
+    },
+  );
+
+  testWidgets(
+    'file scope shortcut exits a typed prefix without losing the query',
+    (t) async {
+      final h = _Harness(t);
+      await h.start();
+      await h.search('file writer');
+      expect(find.text('Example Writer', findRichText: true), findsNothing);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await h.key(LogicalKeyboardKey.keyF, ctrl: true);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await t.pump(const Duration(milliseconds: 200));
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        'writer',
+      );
+      expect(find.text('Example Writer', findRichText: true), findsOneWidget);
+      await h.key(LogicalKeyboardKey.enter);
+      expect(h.callsFor('launch'), ['app:writer']);
+    },
+  );
+
+  testWidgets(
+    'a web service result opens its registered command, without sending the query',
+    (t) async {
+      final h = _Harness(t);
+      await h.start();
+      await h.search('gmail');
+      expect(find.text('Web'), findsOneWidget);
+      expect(find.text('Open Gmail', findRichText: true), findsOneWidget);
+      await h.key(LogicalKeyboardKey.enter);
+      expect(h.callsFor('command'), ['service:gmail']);
+      expect(h.callsFor('private'), isEmpty);
+    },
+  );
+
+  testWidgets('calculator preview supports action menu and click to copy', (
+    t,
+  ) async {
+    final h = _Harness(t);
+    await h.start();
+    await h.search('42/2');
+    await h.key(LogicalKeyboardKey.keyK, ctrl: true);
+    expect(find.text('Close'), findsOneWidget);
+    await h.key(LogicalKeyboardKey.escape);
+    await t.tap(find.text('21'));
+    await t.pumpAndSettle();
+    expect(h.copies, ['21']);
+  });
+
   testWidgets('clearing a pending search cancels native work and keeps focus', (
     t,
   ) async {

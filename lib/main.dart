@@ -167,8 +167,24 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   double get focusWidth =>
       Curves.easeInOutCubic.transform(focusMotion.value) * 76;
   double get pinWidth => 36.0 * prefs.pins.length;
-  double get sideWidth =>
-      prefs.horizontal ? pinnedSideWidth(prefs.pins.length, panelWidth) : 0;
+  // Keep controls full size whenever there is room. At the smallest
+  // desktop width the activity scales as one unit so side pins stay usable.
+  double islandWidth = 500;
+  bool get hasSidePins =>
+      prefs.horizontal && prefs.pins.isNotEmpty && islandWidth >= 500;
+  double get coreWidth =>
+      (islandWidth - (hasSidePins ? 120 : 0)).clamp(380.0, 468.0);
+  double get portraitWidth => 64 + (coreWidth - 380) * (24 / 88);
+  double get sideWidth => hasSidePins
+      ? pinnedSideWidth(prefs.pins.length, islandWidth - coreWidth + 380)
+      : 0;
+  double get expandedWidth => coreWidth + sideWidth;
+  double faceX(double width) =>
+      width / 2 -
+      40 -
+      extraWidth / 2 +
+      (40 - expandedWidth / 2 + (portraitWidth + 8) / 2) * progress.value;
+  double get faceY => 34 + 76 * progress.value;
   double get pinnedHeight => prefs.pins.isEmpty || sideWidth > 0
       ? 0
       : prefs.pins.length == 3
@@ -309,7 +325,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    panelWidth = MediaQuery.sizeOf(context).width.clamp(500.0, 816.0);
+    islandWidth = MediaQuery.sizeOf(context).width.clamp(380.0, 816.0);
+    panelWidth = islandWidth.clamp(500.0, 816.0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) resize();
     });
@@ -1215,7 +1232,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     final stretch = 4 * d * (1 - d);
     final normal =
         (156 +
-        (224 + sideWidth) * progress.value -
+        (expandedWidth - 156) * progress.value -
         (prefs.dropInfo ? 12 : 110) * squeeze +
         extraWidth * (1 - squeeze));
     final shape = (
@@ -1341,6 +1358,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           signal: mascotSignal,
           accent: accent,
           excited: expanded || unread || busy || timer.done,
+          expanded: expanded,
         ),
       ),
     ),
@@ -2234,8 +2252,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       children: [
         Row(
           children: [
-            const SizedBox(width: 42, height: 40),
-            const SizedBox(width: 1),
+            const SizedBox(height: 40),
             IslandTabs(
               agentName: agentName,
               selected: media
@@ -2560,13 +2577,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         panelActivity();
         if (sleep.value > 0) wakeFromPointer();
         gaze.value = Offset(
-          (e.localPosition.dx -
-                  (width / 2 -
-                      40 -
-                      (114 + sideWidth / 2) * progress.value -
-                      extraWidth / 2)) /
-              65,
-          (e.localPosition.dy - 34) / 35,
+          (e.localPosition.dx - faceX(width)) / 65,
+          (e.localPosition.dy - faceY) / 35,
         );
       },
       child: Listener(
@@ -2583,6 +2595,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               final t = progress.value;
               final d = drop;
               final y = 10 * (1 - d);
+              final faceWidth = 44 + (portraitWidth - 48) * t;
+              final faceHeight = faceWidth * 40 / 48;
               final small =
                   (1 - t / 0.48).clamp(0.0, 1.0) * (1 - d * 3).clamp(0.0, 1.0);
               final large = const Interval(
@@ -2625,7 +2639,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     if (large > 0)
                       Positioned(
                         top: y,
-                        width: 380 + sideWidth,
+                        width: expandedWidth,
                         height: 200 + shelfHeight + pinnedHeight,
                         child: IgnorePointer(
                           ignoring: t < 0.85,
@@ -2639,17 +2653,28 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                               child: RepaintBoundary(
                                 child: Row(
                                   children: [
+                                    SizedBox(width: portraitWidth),
                                     SizedBox(
-                                      width: 380,
-                                      child: Column(
-                                        children: [
-                                          SizedBox(
-                                            height: 200,
-                                            child: details(),
+                                      width: coreWidth - portraitWidth,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: SizedBox(
+                                          width: 380,
+                                          height:
+                                              200 + shelfHeight + pinnedHeight,
+                                          child: Column(
+                                            children: [
+                                              SizedBox(
+                                                height: 200,
+                                                child: details(),
+                                              ),
+                                              if (shelfHeight > 0)
+                                                activityShelf(),
+                                              if (pinnedHeight > 0) pinnedRow(),
+                                            ],
                                           ),
-                                          if (shelfHeight > 0) activityShelf(),
-                                          if (pinnedHeight > 0) pinnedRow(),
-                                        ],
+                                        ),
                                       ),
                                     ),
                                     if (sideWidth > 0)
@@ -2676,29 +2701,43 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                           ),
                         ),
                       ),
+                    if (large > 0)
+                      Positioned(
+                        top: faceY + faceHeight / 2 + 3,
+                        left: faceX(width) - faceWidth * .4,
+                        width: faceWidth * .8,
+                        height: 5,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: ink.withValues(alpha: .065 * large),
+                              borderRadius: const BorderRadius.all(
+                                Radius.elliptical(34, 2.5),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     if (visible > 0)
                       Positioned(
                         key: const ValueKey('moving-face'),
-                        left:
-                            width / 2 -
-                            64 -
-                            (114 + sideWidth / 2) * t +
-                            40 * d -
-                            extraWidth / 2,
-                        top: y + (4 + 3 * t) * (1 - d) - 10 * d,
-                        width: 48,
-                        height: 40,
+                        left: faceX(width) - faceWidth / 2 + 40 * d,
+                        top: faceY - faceHeight / 2 - 24 * d,
+                        width: faceWidth,
+                        height: faceHeight,
                         child: Opacity(
                           opacity: visible,
                           child: Transform.scale(
                             scale: 1 - d * 0.78,
-                            child: Semantics(
-                              button: true,
-                              label: tr(
-                                'Поиграть с Little One',
-                                'Play with Little One',
+                            child: FittedBox(
+                              child: Semantics(
+                                button: true,
+                                label: tr(
+                                  'Поиграть с Little One',
+                                  'Play with Little One',
+                                ),
+                                child: child,
                               ),
-                              child: child,
                             ),
                           ),
                         ),

@@ -72,7 +72,7 @@ const ukrainianLabels = <String, String>{
       'Перевірте Client ID у Spotify Dashboard.',
   'Check your internet connection.': 'Перевірте з’єднання з інтернетом.',
   'Checking GitHub…': 'Перевіряю GitHub…',
-  'Checks GitHub only on request. Include previews for 0.5.x releases.': 'Перевіряє GitHub лише за запитом. Для випусків 0.5.x увімкніть попередні версії.',
+  'Checks GitHub only on request. Stable releases are shown by default.': 'Перевіряє GitHub лише за запитом. За замовчуванням відображаються стабільні версії.',
   'Choose a local image up to 24 MB': 'Виберіть локальне зображення до 24 МБ',
   'Choose device': 'Вибрати пристрій',
   'Choose files and a ZIP name': 'Виберіть файли й назву ZIP-архіву',
