@@ -94,6 +94,7 @@ class IslandPreferences {
     this.agent = Assistant.codex,
     this.idleSeconds = 60,
     this.desktopStatus = true,
+    this.startWithoutRepeat = false,
     this.clipboardEnabled = false,
     this.tiles = starterTiles,
     this.pins = const [],
@@ -110,6 +111,7 @@ class IslandPreferences {
   final Assistant agent;
   final int idleSeconds;
   final bool desktopStatus;
+  final bool startWithoutRepeat;
   final bool clipboardEnabled;
   final List<TileSpec> tiles;
   final List<TileKind> pins;
@@ -145,6 +147,7 @@ class IslandPreferences {
     Assistant? agent,
     int? idleSeconds,
     bool? desktopStatus,
+    bool? startWithoutRepeat,
     bool? clipboardEnabled,
     List<TileSpec>? tiles,
     List<TileKind>? pins,
@@ -172,6 +175,7 @@ class IslandPreferences {
     accent: resetColors ? 'mint' : accent ?? this.accent,
     idleSeconds: idleSeconds ?? this.idleSeconds,
     desktopStatus: desktopStatus ?? this.desktopStatus,
+    startWithoutRepeat: startWithoutRepeat ?? this.startWithoutRepeat,
     clipboardEnabled: clipboardEnabled ?? this.clipboardEnabled,
     tiles: tiles ?? this.tiles,
     pins: pins ?? this.pins,
@@ -232,6 +236,7 @@ class IslandPreferences {
         voice: VoiceOptions.read(data['voice']),
         agent: Assistant.read(data['agent']),
         desktopStatus: data['desktopStatus'] != false,
+        startWithoutRepeat: data['startWithoutRepeat'] == true,
         clipboardEnabled: data['clipboardEnabled'] == true,
         tiles: readTiles(data['tiles']),
         events: EventPreferences.read(data['events']),
@@ -292,6 +297,7 @@ class IslandPreferences {
           'voice': voice.toJson(),
           'agent': agent.name,
           'desktopStatus': desktopStatus,
+          'startWithoutRepeat': startWithoutRepeat,
           'clipboardEnabled': clipboardEnabled,
           'tiles': tiles.map((e) => e.toJson()).toList(),
           'events': events.toJson(),

@@ -21,6 +21,7 @@ void main() {
     final prefs = await IslandPreferences.load(directory: directory);
     expect(prefs.accent, 'mint');
     expect(prefs.idleSeconds, 60);
+    expect(prefs.startWithoutRepeat, isFalse);
   }
 
   test('a missing profile uses defaults without creating files', () async {
@@ -80,7 +81,33 @@ void main() {
     expect(prefs.colors.panel, const Color(0xff202126));
     expect(prefs.idleSeconds, 180);
     expect(prefs.desktopStatus, isFalse);
+    expect(prefs.startWithoutRepeat, isFalse);
   });
+
+  test(
+    'starting Spotify lists without repeat is opt-in and persists',
+    () async {
+      await directory.create();
+      await file.writeAsString(
+        '{"accent":"rose","idleSeconds":15,"startWithoutRepeat":"true"}',
+      );
+      final prefs = await IslandPreferences.load(directory: directory);
+      expect(prefs.startWithoutRepeat, isFalse);
+      await prefs
+          .copyWith(startWithoutRepeat: true)
+          .copyWith(language: 'uk')
+          .save(directory: directory);
+      final enabled = await IslandPreferences.load(directory: directory);
+      expect(enabled.startWithoutRepeat, isTrue);
+      expect(enabled.accent, 'rose');
+      await enabled
+          .copyWith(startWithoutRepeat: false)
+          .save(directory: directory);
+      final disabled = await IslandPreferences.load(directory: directory);
+      expect(disabled.startWithoutRepeat, isFalse);
+      expect(disabled.language, 'uk');
+    },
+  );
 
   test(
     'all five custom colors persist when editing unrelated settings',

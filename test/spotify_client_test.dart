@@ -1,4 +1,5 @@
 import 'package:island_bot/l10n.dart' show uiLanguage;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -161,7 +162,7 @@ void main() {
             .queryParameters['limit'],
         '10',
       );
-      expect((await client.liked()).single['id'], 'a');
+      expect((await client.liked()).first['id'], 'a');
       await client.playlist('abc');
       expect(requests.last.url.path, '/v1/playlists/abc/items');
       expect(await client.isSaved('spotify:track:a'), true);
@@ -171,6 +172,63 @@ void main() {
       expect(launches, isEmpty);
     },
   );
+
+  test('liked pagination counts missing and unavailable Spotify rows', () async {
+    respond = (_) => http.Response(
+      '{"items":[null,{"track":null},{"track":{"id":"x","is_playable":false}},'
+      '{"track":{"id":"b"}},{}]}',
+      200,
+    );
+    final page = await client.liked(offset: 50, limit: 5);
+    expect(page.map((row) => row['id']), [null, null, 'x', 'b', null]);
+    expect(page[2]['is_playable'], isFalse);
+    await client.liked(offset: 50 + page.length, limit: 5);
+    expect(requests.last.url.queryParameters, {'offset': '55', 'limit': '5'});
+  });
+
+  test(
+    'playTracks sends one ordered snapshot with duplicates and no offset',
+    () async {
+      final uris = ['spotify:track:b', 'spotify:track:c', 'spotify:track:b'];
+      final original = [...uris];
+      final playing = client.playTracks(uris);
+      uris.clear();
+      await playing;
+      final play = requests
+          .where((r) => r.url.host == 'api.spotify.com')
+          .single;
+      expect(play.method, 'PUT');
+      expect(play.url.path, '/v1/me/player/play');
+      expect(jsonDecode(play.body), {'uris': original});
+      expect(launches, isEmpty);
+    },
+  );
+
+  test('playTracks supports the first and last valid batch sizes', () async {
+    for (final count in [1, 100]) {
+      final uris = List.generate(count, (i) => 'spotify:track:t$i');
+      await client.playTracks(uris);
+      expect(jsonDecode(requests.last.body), {'uris': uris});
+    }
+  });
+
+  test('invalid lists fail before any Spotify request', () async {
+    for (final uris in <List<String>>[
+      [],
+      List.filled(101, 'spotify:track:b'),
+      ['spotify:track:b', 'spotify:album:c'],
+      ['spotify:episode:c'],
+      ['spotify:track:'],
+      ['spotify:track:x?query'],
+      ['spotify:local:a:b:c:1'],
+    ]) {
+      await expectLater(
+        client.playTracks(uris),
+        throwsA(isA<SpotifyException>()),
+      );
+    }
+    expect(requests, isEmpty);
+  });
 
   test(
     'inactive playback never opens the app, polls devices or repeats play',

@@ -1,4 +1,5 @@
 import 'package:island_bot/l10n.dart' show uiLanguage;
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -95,6 +96,60 @@ class _Fake implements SpotifyClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Sequence extends _Fake {
+  String mode = 'off';
+  List<Json> tracks = [
+    for (final id in ['A', 'B', 'C'])
+      {...song, 'uri': 'spotify:track:$id', 'name': id},
+  ];
+  @override
+  Future<Json> current() async => {
+    ...await super.current(),
+    'repeat_state': mode,
+  };
+  @override
+  Future<void> repeat(String value) async {
+    mode = value;
+    calls.add('repeat $value');
+  }
+
+  @override
+  Future<List<Json>> liked({int offset = 0, int limit = 50}) async =>
+      tracks.skip(offset).take(limit).toList();
+  @override
+  Future<List<Json>> playlists({int offset = 0, int limit = 50}) async => [
+    {'type': 'playlist', 'name': 'Mix', 'id': 'p', 'uri': 'spotify:playlist:p'},
+  ];
+  @override
+  Future<Json> playlist(String id, {int offset = 0, int limit = 50}) async => {
+    'items': {
+      'items': [
+        null,
+        for (final track in tracks) {'item': track},
+      ],
+    },
+  };
+  @override
+  Future<Json> album(String id, {int offset = 0, int limit = 50}) async => {
+    'tracks': {'items': tracks},
+  };
+  @override
+  Future<Json> queue() async => {'queue': tracks};
+  @override
+  Future<Json> search(String query, {int offset = 0, int limit = 10}) async => {
+    'tracks': {'items': tracks},
+    'albums': {
+      'items': [
+        {'type': 'album', 'name': 'LP', 'id': 'a', 'uri': 'spotify:album:a'},
+      ],
+    },
+  };
+  @override
+  Future<void> playTracks(List<String> uris) async => calls.add(uris.join(','));
+  @override
+  Future<void> next() async => calls.add('next');
+}
+
 class _Slow extends _Fake {
   final profile = Completer<Json>();
   final playlistsPage = Completer<List<Json>>();
@@ -144,6 +199,8 @@ Future<void> mount(
   _Fake api, {
   VoidCallback? onClose,
   IslandPreferences? preferences,
+  bool reset = false,
+  ValueChanged<bool>? onReset,
 }) async {
   await t.pumpWidget(
     MaterialApp(
@@ -157,6 +214,8 @@ Future<void> mount(
             codexStatus: 'Codex · 00:05',
             onClose: onClose ?? () {},
             preferences: preferences,
+            startWithoutRepeat: reset,
+            onStartWithoutRepeat: onReset,
           ),
         ),
       ),
@@ -174,6 +233,140 @@ Future<void> tap(WidgetTester t, Finder f) async {
 
 void main() {
   setUp(() => uiLanguage = 'ru');
+  testWidgets(
+    'repeat list wraps from the last row instead of looping one song',
+    (t) async {
+      final api = _Sequence()..mode = 'context';
+      await mount(t, api);
+      await tap(t, find.text('Любимые'));
+      await tap(t, find.text('C'));
+      expect(api.calls, ['spotify:track:C,spotify:track:A,spotify:track:B']);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  for (final mode in ['off', 'context', 'track']) {
+    for (final source in [
+      'Любимые',
+      'Поиск',
+      'Плейлисты',
+      'Альбомы',
+      'Очередь',
+    ]) {
+      testWidgets('$source / $mode preserves selection and honours repeat', (
+        t,
+      ) async {
+        final api = _Sequence()..mode = mode;
+        await mount(t, api);
+        if (source == 'Поиск' || source == 'Альбомы') {
+          await t.enterText(find.byType(TextField), 'song');
+          await tap(t, find.byTooltip('Найти'));
+          if (source == 'Альбомы') {
+            await tap(t, find.text('Альбомы'));
+            await tap(t, find.text('LP'));
+          }
+        } else {
+          await tap(t, find.text(source));
+          if (source == 'Плейлисты') await tap(t, find.text('Mix'));
+        }
+        await tap(t, find.text('B'));
+        if (mode == 'track' || source == 'Очередь') {
+          expect(api.calls, isEmpty);
+          await tap(
+            t,
+            find.text(mode == 'track' ? 'Без повтора' : 'Начать список'),
+          );
+        }
+        expect(api.calls, [
+          if (mode == 'track') 'repeat off',
+          switch (source) {
+            'Плейлисты' => 'play spotify:track:B spotify:playlist:p 2',
+            'Альбомы' => 'play spotify:track:B spotify:album:a 1',
+            'Любимые' || 'Поиск' when mode == 'context' =>
+              'spotify:track:B,spotify:track:C,spotify:track:A',
+            _ => 'spotify:track:B,spotify:track:C',
+          },
+        ]);
+        await t.pumpWidget(const SizedBox());
+      });
+    }
+  }
+  testWidgets('queue cancellation and next preserve Connect queue', (t) async {
+    final api = _Sequence();
+    await mount(t, api);
+    await tap(t, find.text('Очередь'));
+    await tap(t, find.text('B'));
+    await tap(t, find.text('Отмена'));
+    expect(api.calls, isEmpty);
+    await tap(t, find.text('A'));
+    expect(api.calls, ['next']);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('linked setting only resets repeat for a new list, never pause', (
+    t,
+  ) async {
+    final api = _Sequence()..mode = 'track';
+    await mount(t, api, reset: true);
+    await tap(t, find.byTooltip('Пауза'));
+    expect(api.calls, ['pause']);
+    await tap(t, find.text('Любимые'));
+    await tap(t, find.text('B'));
+    expect(api.calls, [
+      'pause',
+      'repeat off',
+      'spotify:track:B,spotify:track:C',
+    ]);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('repeat controls and deliberate repeat one', (t) async {
+    final api = _Sequence();
+    bool checked = false;
+    await mount(t, api, onReset: (v) => checked = v);
+    await tap(t, find.byTooltip('Настроить повтор'));
+    await tap(t, find.text('Начинать новый список без повтора'));
+    expect(checked, isTrue);
+    await tap(t, find.text('Один трек'));
+    await tap(t, find.text('Любимые'));
+    await tap(t, find.text('B'));
+    await tap(t, find.text('С повтором'));
+    await tap(t, find.byIcon(Icons.repeat_one_rounded));
+    expect(api.calls, [
+      'repeat track',
+      'spotify:track:B,spotify:track:C',
+      'repeat off',
+    ]);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'page edge loads the next playable songs without dropping duplicates',
+    (t) async {
+      final api = _Sequence();
+      api.tracks = [
+        for (int i = 0; i < 49; i++) <String, dynamic>{},
+        api.tracks[1],
+        {...song, 'is_local': true},
+        {...song, 'is_playable': false},
+        api.tracks[1],
+        api.tracks[2],
+      ];
+      await mount(t, api);
+      await tap(t, find.text('Любимые'));
+      await tap(t, find.text('B'));
+      expect(api.calls, ['spotify:track:B,spotify:track:B,spotify:track:C']);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'Liked starts at the selected row and plays the remaining list once',
+    (t) async {
+      final api = _Sequence();
+      await mount(t, api);
+      await tap(t, find.text('Любимые'));
+      await tap(t, find.text('B'));
+      await t.pump(const Duration(seconds: 13));
+      expect(api.calls, ['spotify:track:B,spotify:track:C']);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'slow profile and playlists do not stall tabs or open the desktop app',
     (t) async {

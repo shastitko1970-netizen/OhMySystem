@@ -256,6 +256,8 @@ The local reader shows public progress messages and available final answers only
 
 ## Spotify
 
+**0.6.1 Experimental** · Liked songs and search now start a list at the selected row (up to 100 available tracks). Open the arrow next to Repeat to choose Off, List or One track, or turn on **Start new lists without repeat**. Tap the active repeat icon to turn it off. Choosing a later queue entry asks before starting a new list. See [preview releases](https://github.com/shastitko1970-netizen/OhMySystem/releases) for the experimental build.
+
 Windows media controls work independently. The Spotify panel adds search, playlists, liked tracks, a queue and device selection. You need Spotify Premium for playback control, your own Spotify app registration and a Spotify Connect player. Follow the [connection guide](docs/spotify.md). Sign-in uses a browser and PKCE. The refresh token is stored in Windows Credential Manager.
 
 ## Build from source

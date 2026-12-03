@@ -2466,6 +2466,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                               )
                             : SpotifyPanel(
                                 preferences: prefs,
+                                startWithoutRepeat: prefs.startWithoutRepeat,
+                                onStartWithoutRepeat: (enabled) => configure(
+                                  prefs.copyWith(startWithoutRepeat: enabled),
+                                ),
                                 accent: accent,
                                 codexStatus: busy
                                     ? '$agentName · $elapsed'

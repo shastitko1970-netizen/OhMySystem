@@ -32,7 +32,11 @@ class SpotifyPanel extends StatefulWidget {
     this.client,
     this.codexStatus,
     this.preferences,
+    this.startWithoutRepeat = false,
+    this.onStartWithoutRepeat,
   });
+  final bool startWithoutRepeat;
+  final ValueChanged<bool>? onStartWithoutRepeat;
   final Color accent;
   final VoidCallback onClose;
   final SpotifyClient? client;
@@ -141,8 +145,19 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
   void _update(_Json data) {
     final previous = track['uri'];
     player = data;
+    _stateRead = DateTime.now();
     received = DateTime.now();
     final uri = track['uri'];
+    if (_pending != null && _pendingDevice != device['id']) {
+      _pending = null;
+      _say(
+        tr(
+          'Устройство изменилось. Выберите трек снова.',
+          'Device changed. Select the track again.',
+          'Пристрій змінився. Виберіть трек знову.',
+        ),
+      );
+    }
     if (uri != previous) {
       saved = null;
       if (mounted && uri is String && track['type'] == 'track') {
@@ -242,6 +257,9 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
     _fetches.clear();
     account = lastQuery = '';
     player = {};
+    _showRepeat = false;
+    _pending = null;
+    _stateRead = null;
     search = {};
     saved = null;
     collection = null;
@@ -459,6 +477,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                 : await _firstPage(next);
             count = data.length;
             hasMore = count == 50;
+            data = data.where((x) => x.isNotEmpty).toList();
           case _Tab.queue:
             data = _items((await api.queue())['queue']);
           case _Tab.devices:
@@ -727,13 +746,307 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
     ),
   );
 
-  Widget _row(_Json item) {
+  bool _showRepeat = false;
+  String? _pendingDevice;
+  ({Future<void> Function() play, bool replace, bool askRepeat, String title})?
+  _pending;
+  DateTime? _stateRead;
+
+  String _modeLabel(Object? mode) => switch (mode) {
+    'off' => tr('Выкл.', 'Off', 'Вимк.'),
+    'context' => tr('Список', 'List', 'Список'),
+    'track' => tr('Один трек', 'One track', 'Один трек'),
+    _ => '—',
+  };
+
+  void _repeat(String mode) {
+    setState(() => _showRepeat = false);
+    _command(
+      () => api.repeat(mode),
+      key: 'repeat',
+      patch: {'repeat_state': mode},
+    );
+  }
+
+  Widget _repeatOptions() => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(child: _label(tr('Повтор', 'Repeat'), bold: true)),
+            _button(
+              Icons.close_rounded,
+              tr('Назад', 'Back'),
+              () => setState(() => _showRepeat = false),
+            ),
+          ],
+        ),
+        SizedBox(
+          height: 36,
+          child: Row(
+            children: [
+              for (final mode in ['off', 'context', 'track'])
+                _pill(
+                  _modeLabel(mode),
+                  player['repeat_state'] == mode,
+                  () => _repeat(mode),
+                ),
+            ],
+          ),
+        ),
+        if (widget.onStartWithoutRepeat != null)
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            activeThumbColor: accent,
+            title: Text(
+              tr(
+                'Начинать новый список без повтора',
+                'Start new lists without repeat',
+                'Починати новий список без повтору',
+              ),
+              style: TextStyle(color: _text, fontSize: 13),
+            ),
+            value: widget.startWithoutRepeat,
+            onChanged: widget.onStartWithoutRepeat,
+          ),
+      ],
+    ),
+  );
+
+  void _start(
+    String title,
+    Future<void> Function() play, {
+    bool replace = false,
+    bool loneTrack = false,
+  }) {
+    if (_pending != null) return;
+    if (sending) {
+      _say(tr('Дождитесь ответа плеера', 'Wait for the player'));
+      return;
+    }
+    _command(() async {
+      // Connect can also be controlled by a phone or another desktop.
+      if (_stateRead == null ||
+          DateTime.now().difference(_stateRead!) > const Duration(seconds: 6)) {
+        final state = await api.current();
+        if (!mounted || !connected) return;
+        setState(() => _update(state));
+      }
+      final repeat = player['repeat_state'];
+      final askRepeat =
+          (repeat == 'track' || (loneTrack && repeat == 'context')) &&
+          !widget.startWithoutRepeat;
+      if (replace || askRepeat) {
+        _pendingDevice = device['id'] as String?;
+        setState(
+          () => _pending = (
+            play: play,
+            replace: replace,
+            askRepeat: askRepeat,
+            title: title,
+          ),
+        );
+        return;
+      }
+      await _playSelection(play, widget.startWithoutRepeat);
+    }, key: 'start');
+  }
+
+  Future<void> _playSelection(Future<void> Function() play, bool clear) async {
+    if (clear &&
+        (player['repeat_state'] == 'track' ||
+            player['repeat_state'] == 'context')) {
+      await api.repeat('off');
+      if (!mounted || !connected) return;
+      setState(() => player = {...player, 'repeat_state': 'off'});
+    }
+    await play();
+    if (mounted) _stateRead = null;
+  }
+
+  Widget _confirmPlay() {
+    final request = _pending!;
+    void proceed(bool clear) {
+      setState(() => _pending = null);
+      _command(() => _playSelection(request.play, clear), key: 'start');
+    }
+
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _label(request.title, bold: true, size: 16),
+            const SizedBox(height: 8),
+            if (request.replace)
+              Text(
+                tr(
+                  'Начать новый список с этого трека? Текущая очередь Spotify может измениться.',
+                  'Start a new list here? This may change your Spotify queue.',
+                  'Почати новий список із цього треку? Черга Spotify може змінитися.',
+                ),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: _quiet, fontSize: 13),
+              ),
+            if (request.askRepeat)
+              Text(
+                tr(
+                  'Эта песня будет повторяться.',
+                  'This song will repeat.',
+                  'Ця пісня повторюватиметься.',
+                ),
+                style: TextStyle(color: _text, fontSize: 13),
+              ),
+            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              children: [
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: _onAccent,
+                  ),
+                  onPressed: () =>
+                      proceed(request.askRepeat || widget.startWithoutRepeat),
+                  child: Text(
+                    request.askRepeat
+                        ? tr(
+                            'Без повтора',
+                            'Play without repeat',
+                            'Без повтору',
+                          )
+                        : tr('Начать список', 'Start list', 'Почати список'),
+                  ),
+                ),
+                if (request.askRepeat)
+                  TextButton(
+                    onPressed: () => proceed(false),
+                    child: _label(
+                      tr('С повтором', 'Keep repeat', 'З повтором'),
+                    ),
+                  ),
+                TextButton(
+                  onPressed: () => setState(() => _pending = null),
+                  child: _label(tr('Отмена', 'Cancel')),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static final _trackPattern = RegExp(r'^spotify:track:[A-Za-z0-9]+$');
+  static Iterable<String> _playable(Iterable<_Json> items) sync* {
+    for (final item in items) {
+      final uri = item['uri'];
+      if (item['is_playable'] != false &&
+          item['is_local'] != true &&
+          uri is String &&
+          _trackPattern.hasMatch(uri))
+        yield uri;
+    }
+  }
+
+  void _playRow(List<_Json> list, int index, bool canLoad) {
+    final item = list[index];
+    final uri = item['uri'] as String;
+    final title = item['name'] as String? ?? tr('Слушать', 'Play');
+    final parent = collection?['uri'] as String?;
+    if (parent != null ||
+        item['type'] == 'album' ||
+        item['type'] == 'playlist') {
+      _start(
+        title,
+        () => api.play(uri, contextUri: parent, offset: item['_index']),
+      );
+      return;
+    }
+    final source = tab;
+    if (source == _Tab.queue && index == 0) {
+      _command(() async {
+        final latest = _items((await api.queue())['queue']);
+        if (!mounted || !connected) return;
+        if (latest.isEmpty || latest.first['uri'] != uri) {
+          _say(
+            tr(
+              'Очередь изменилась. Выберите трек снова.',
+              'Queue changed. Select the track again.',
+              'Черга змінилася. Виберіть трек знову.',
+            ),
+          );
+        } else {
+          await api.next();
+        }
+        if (mounted && tab == _Tab.queue) await _browse(_Tab.queue);
+      }, key: 'start');
+      return;
+    }
+    final start = offset;
+    final q = lastQuery;
+    final uris = _playable(list.skip(index))
+        .take(SpotifyClient.maxPlaybackTracks)
+        .toList();
+    if (uris.isEmpty || uris.first != uri) return;
+    // For a repeating list wrap back to its first row, including when
+    // playback starts at the last row. Never append skipped queue entries.
+    final prefix = source == _Tab.queue
+        ? const <String>[]
+        : _playable(list.take(index))
+              .take(SpotifyClient.maxPlaybackTracks)
+              .toList();
+    _start(
+      title,
+      () async {
+        if (canLoad && uris.length < 3) {
+          final page = source == _Tab.liked
+              ? await api.liked(offset: start)
+              : _items(
+                  _map((await api.search(q, offset: start))['tracks'])['items'],
+                );
+          if (!mounted || !connected) return;
+          uris.addAll(
+            _playable(page).take(SpotifyClient.maxPlaybackTracks - uris.length),
+          );
+        }
+        if (player['repeat_state'] == 'context' && !widget.startWithoutRepeat) {
+          uris.addAll(
+            prefix.take(SpotifyClient.maxPlaybackTracks - uris.length),
+          );
+        }
+        await api.playTracks(uris);
+        final count = uris.length;
+        _say(
+          tr(
+            'В списке воспроизведения: $count',
+            'Playback list: $count',
+            'У списку відтворення: $count',
+          ),
+        );
+        if (mounted && tab == _Tab.queue) await _browse(_Tab.queue);
+      },
+      replace: source == _Tab.queue,
+      loneTrack: uris.length == 1 && prefix.isEmpty,
+    );
+  }
+
+  Widget _row(List<_Json> list, int index, bool canLoad) {
+    final item = list[index];
     final isDevice = tab == _Tab.devices;
     final type = item['type'];
     final group = type == 'album' || type == 'playlist';
     final uri = item['uri'] as String?;
     final enabled =
-        uri != null && item['is_playable'] != false && item['is_local'] != true;
+        uri != null &&
+        (group ||
+            collection != null ||
+            (tab == _Tab.queue && index == 0) ||
+            _trackPattern.hasMatch(uri)) &&
+        item['is_playable'] != false &&
+        item['is_local'] != true;
     final active =
         item['is_active'] == true ||
         (device['id'] != null && item['id'] == device['id']);
@@ -744,10 +1057,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
         : type == 'playlist'
         ? _map(item['owner'])['display_name'] ?? tr('Плейлист', 'Playlist')
         : _artists(item);
-    final parentUri = collection?['uri'] as String?;
-    void play() => _command(
-      () => api.play(uri!, contextUri: parentUri, offset: item['_index']),
-    );
+    void play() => _playRow(list, index, canLoad);
     void open() => _browse(tab, parent: item);
     final canOpen = group && item['id'] != null;
     final transfer =
@@ -761,7 +1071,10 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
           ? null
           : isDevice
           ? transfer
-                ? () => _command(() => api.transfer(item['id']))
+                ? () => _command(() async {
+                    await api.transfer(item['id']);
+                    _stateRead = null;
+                  })
                 : null
           : canOpen
           ? open
@@ -917,7 +1230,10 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                 _button(
                   Icons.play_arrow_rounded,
                   tr('Слушать всё', 'Play all'),
-                  () => _command(() => api.play(collectionUri)),
+                  () => _start(
+                    collection?['name'] ?? tr('Слушать всё', 'Play all'),
+                    () => api.play(collectionUri),
+                  ),
                   primary: true,
                 ),
             ],
@@ -1032,7 +1348,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                                   ),
                             child: Text(tr('Показать ещё', 'Show more')),
                           )
-                        : _row(list[i]),
+                        : _row(list, i, canLoad),
                   ),
           ),
         ),
@@ -1092,11 +1408,6 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
     }
     final random = player['shuffle_state'] == true;
     final repeat = player['repeat_state'];
-    final nextRepeat = repeat == 'off'
-        ? 'context'
-        : repeat == 'context'
-        ? 'track'
-        : 'off';
     final volume = device['volume_percent'] as int?;
     final uri = track['uri'] as String?;
     final progress = dragging?.round() ?? elapsed;
@@ -1226,14 +1537,18 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               repeat == 'track'
                   ? Icons.repeat_one_rounded
                   : Icons.repeat_rounded,
-              tr('Повтор', 'Repeat'),
-              () => _command(
-                () => api.repeat(nextRepeat),
-                key: 'repeat',
-                patch: {'repeat_state': nextRepeat},
-              ),
+              "${tr('Повтор', 'Repeat')} · ${_modeLabel(repeat)}",
+              repeat == 'track' || repeat == 'context'
+                  ? () => _repeat('off')
+                  : () => setState(() => _showRepeat = !_showRepeat),
               transport: true,
               selected: repeat == 'track' || repeat == 'context',
+            ),
+            _button(
+              Icons.expand_more_rounded,
+              tr('Настроить повтор', 'Repeat settings', 'Налаштувати повтор'),
+              () => setState(() => _showRepeat = !_showRepeat),
+              selected: _showRepeat,
             ),
           ],
         ),
@@ -1425,10 +1740,14 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               child: confirmingLogout
                   ? _confirmation()
                   : connected
-                  ? _library()
+                  ? _pending != null
+                        ? _confirmPlay()
+                        : _showRepeat
+                        ? _repeatOptions()
+                        : _library()
                   : _setup(),
             ),
-            if (connected && !confirmingLogout) ...[
+            if (connected && !confirmingLogout && _pending == null) ...[
               Divider(height: 13, color: _text.withValues(alpha: 0.14)),
               _transport(),
             ],

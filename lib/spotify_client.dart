@@ -393,11 +393,20 @@ class SpotifyClient {
       });
   Future<List<_Json>> playlists({int offset = 0, int limit = 50}) async =>
       _list((await _get('me/playlists', _page(offset, limit)))['items']);
-  Future<List<_Json>> liked({int offset = 0, int limit = 50}) async =>
-      _list((await _get('me/tracks', _page(offset, limit)))['items'])
-          .map((e) => e['track'])
-          .whereType<_Json>()
-          .toList();
+  // Spotify counts missing tracks towards the offset. Keep an empty slot
+  // until the consumer has calculated the next page's position.
+  Future<List<_Json>> liked({int offset = 0, int limit = 50}) async {
+    final items = (await _get('me/tracks', _page(offset, limit)))['items'];
+    if (items is! List) return [];
+    return [
+      for (final item in items)
+        if (item case {'track': _Json track})
+          track
+        else
+          const <String, dynamic>{},
+    ];
+  }
+
   Future<_Json> album(String id, {int offset = 0, int limit = 50}) async {
     _validateUri('spotify:album:$id');
     return {'tracks': await _get('albums/$id/tracks', _page(offset, limit))};
@@ -469,6 +478,27 @@ class SpotifyClient {
       method: saved ? 'PUT' : 'DELETE',
       query: {'uris': uri},
     );
+  }
+
+  static const maxPlaybackTracks = 100;
+  static final _trackUri = RegExp(r'^spotify:track:[A-Za-z0-9]+$');
+
+  Future<void> playTracks(List<String> uris) async {
+    if (uris.isEmpty || uris.length > maxPlaybackTracks) {
+      throw SpotifyException(
+        tr(
+          'Выберите от 1 до $maxPlaybackTracks треков.',
+          'Choose between 1 and $maxPlaybackTracks tracks.',
+          'Виберіть від 1 до $maxPlaybackTracks треків.',
+        ),
+      );
+    }
+    if (!uris.every(_trackUri.hasMatch)) {
+      throw SpotifyException(
+        tr('Некорректная ссылка Spotify.', 'Invalid Spotify link.'),
+      );
+    }
+    await _play({'uris': List<String>.of(uris)});
   }
 
   Future<void> play(String uri, {String? contextUri, int? offset}) async {
