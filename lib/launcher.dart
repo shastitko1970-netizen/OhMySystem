@@ -461,6 +461,8 @@ List<LauncherEntry> _rank(
   bool retry,
 ) {
   final words = query.split(_wordBreak);
+  final single = words.length == 1;
+
   // Keep catalog order within each score. Sort only the distinct scores,
   // even when a single letter matches thousands of installed applications.
   final matches = <int, List<LauncherEntry>>{};
@@ -473,7 +475,7 @@ List<LauncherEntry> _rank(
       } else if (offset > 0) {
         score = 70;
       } else {
-        if (words.length == 1 && e._terms == null) continue;
+        if (single && e._terms == null) continue;
         var found = true;
         for (final word in words) {
           if (!e.terms.contains(word)) {

@@ -306,7 +306,14 @@ void main() {
       await animate(tester);
       await animate(tester);
       expect(shapes.last, [156.0, 48.0]);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is CustomPaint &&
+              w.painter?.runtimeType.toString() == '_SpinPaint',
+        ),
+        findsOneWidget,
+      );
       await tester.pump(const Duration(seconds: 17));
       await animate(tester);
       expect(shapes.last, [156.0, 48.0]);

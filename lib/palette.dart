@@ -16,6 +16,9 @@ MethodChannel get _api => LauncherController.channel;
 
 void startPalette() {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache
+    ..maximumSizeBytes = 6 * 1024 * 1024
+    ..maximumSize = 128;
   runApp(const _Host());
 }
 
@@ -204,7 +207,9 @@ class _PaletteState extends State<PaletteScreen> {
     super.dispose();
   }
 
+  List<LauncherEntry>? _catalog, _ranking;
   void updated() {
+    _catalog = _ranking = null;
     if (!mounted) return;
     personal.removeWhere(
       (e) => e.id.startsWith('clip:') ? !custom.clipboard : !custom.notes,
@@ -225,8 +230,8 @@ class _PaletteState extends State<PaletteScreen> {
           : '${math.ratesSource} · ${math.ratesDate}';
     final ranked = fileMode
         ? <LauncherEntry>[]
-        : rankCommands(
-            [...custom.entries, ...builtins, ...host.apps],
+        : _ranking ??= rankCommands(
+            _catalog ??= [...custom.entries, ...builtins, ...host.apps],
             q,
             host.recent,
           );
@@ -249,6 +254,7 @@ class _PaletteState extends State<PaletteScreen> {
   }
 
   void query(String _) {
+    _ranking = null;
     final token = ++generation;
     delay?.cancel();
     progressDelay?.cancel();

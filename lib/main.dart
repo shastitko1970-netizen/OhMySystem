@@ -46,6 +46,9 @@ void launcherMain() => startPalette();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache
+    ..maximumSizeBytes = 24 * 1024 * 1024
+    ..maximumSize = 128;
   await IslandStorage.instance.initialize();
   final preferences = await IslandPreferences.load();
   runApp(
@@ -2987,21 +2990,34 @@ class _AgentSpinState extends State<_AgentSpin> {
 
   @override
   Widget build(BuildContext context) {
-    final ring = CircularProgressIndicator(
-      value: .68,
-      strokeWidth: 2,
-      color: widget.color,
-      strokeCap: StrokeCap.round,
-    );
-    if (!watch.isRunning) return ring;
-    return ListenableBuilder(
-      listenable: islandAmbientFrames,
-      child: ring,
-      builder: (_, child) => Transform.rotate(
-        angle:
-            (watch.elapsedMicroseconds % 1080000) * 6.283185307179586 / 1080000,
-        child: child,
-      ),
+    return CustomPaint(
+      painter: _SpinPaint(widget.color, watch, watch.isRunning),
     );
   }
+}
+
+class _SpinPaint extends CustomPainter {
+  _SpinPaint(this.color, this.watch, this.running)
+    : super(repaint: running ? islandAmbientFrames : null);
+  final Color color;
+  final Stopwatch watch;
+  final bool running;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawArc(
+      (Offset.zero & size).deflate(1),
+      (watch.elapsedMicroseconds % 1080000) * 6.283185307179586 / 1080000,
+      4.27256,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 2
+        ..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SpinPaint old) =>
+      old.color != color || old.running != running;
 }
