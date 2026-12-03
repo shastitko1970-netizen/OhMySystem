@@ -137,6 +137,16 @@ void main() {
   });
 
   test(
+    'accepts non-JSON player acknowledgements but still validates reads',
+    () async {
+      respond = (r) => http.Response('OK', 200);
+      await client.repeat('off');
+      await client.playTracks(['spotify:track:a', 'spotify:track:b']);
+      await expectLater(client.current(), throwsA(isA<SpotifyException>()));
+    },
+  );
+
+  test(
     'shares refresh, uses current library routes and search limit',
     () async {
       respond = (r) => switch (r.url.path) {

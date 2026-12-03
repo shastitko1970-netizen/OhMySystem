@@ -310,7 +310,12 @@ class SpotifyClient {
       final response = await _send(request);
       if (epoch != _generation) throw _signIn;
       final status = response.statusCode;
-      if (status >= 200 && status < 300) return _decode(response);
+      if (status >= 200 && status < 300) {
+        // Player writes have no response model. Acknowledgements need not
+        // be JSON, so reconcile with the next playback state read instead.
+        if (method != 'GET' && path.startsWith('me/player/')) return null;
+        return _decode(response);
+      }
       if (status == 401) {
         if (_access == token) _access = null;
         continue;
