@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Windows-x64-91caff?style=flat-square)](#get-started)
 [![License](https://img.shields.io/badge/license-GPL--3.0-c7adff?style=flat-square)](LICENSE)
 
-[Download Windows x64 · 0.5.2](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.2/IslandBot-0.5.2-windows-x64.zip) · [Releases](https://github.com/shastitko1970-netizen/IslandBot/releases) · [Руководство на русском](docs/guide.ru.md) · [Spotify setup](docs/spotify.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
+[Download Windows x64 · 0.5.3](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.3/IslandBot-0.5.3-windows-x64.zip) · [Releases](https://github.com/shastitko1970-netizen/IslandBot/releases) · [Руководство на русском](docs/guide.ru.md) · [Spotify setup](docs/spotify.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
 
 </div>
 
@@ -25,6 +25,14 @@ IslandBot sits above your work on the primary display. A new Codex update briefl
 <img src="docs/palette.png" alt="Palette editor with a live preview and contrast check" width="380">
 </td></tr>
 </table>
+
+## Meet the little companion
+
+<img src="docs/mascot.gif" alt="Twelve in-app reactions including a high five, a head rub, dancing and celebrating a completed task" width="640">
+
+Tap the face to wave, tap twice for a giggle or three times quickly for a dizzy spin. Try a high five on either hand, pull a paw, rub the forehead or hold the face for a hug. The character also looks around, stretches and dozes off between activities.
+
+While the island is visible, Windows reports a coarse direction when the pointer is nearby. IslandBot stores no cursor history. Turning off animation effects in Windows stops animated gestures and idle routines.
 
 ## Get started
 
@@ -79,12 +87,12 @@ flutter test --no-test-assets
 flutter build windows --release
 ```
 
-The complete bundle is in `build/windows/x64/runner/Release`. Releases are manual. Build and test locally, ZIP the contents of the release directory and upload the archive and its SHA-256 checksum directly to GitHub Releases. No GitHub Actions workflow publishes builds. Increment only the patch number for the next release, from `0.5.2` to `0.5.3`.
+The complete bundle is in `build/windows/x64/runner/Release`. Releases are manual. Build and test locally, ZIP the contents of the release directory and upload the archive and its SHA-256 checksum directly to GitHub Releases. No GitHub Actions workflow publishes builds. Increment only the patch number for the next release, from `0.5.3` to `0.5.4`.
 
-To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.2/IslandBot-0.5.2-windows-x64.zip.sha256).
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.3/IslandBot-0.5.3-windows-x64.zip.sha256).
 
 ```powershell
-$zip = "IslandBot-0.5.2-windows-x64.zip"
+$zip = "IslandBot-0.5.3-windows-x64.zip"
 $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```

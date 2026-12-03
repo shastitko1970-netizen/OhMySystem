@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:island_bot/desktop.dart';
 import 'package:island_bot/main.dart';
 import 'package:island_bot/codex_events.dart';
 import 'package:island_bot/mascot.dart';
+import 'package:island_bot/pocket.dart';
 import 'package:island_bot/preferences.dart';
 
 void main() {
@@ -57,6 +59,85 @@ void main() {
     await tester.pump(const Duration(milliseconds: 950));
   }
 
+  IslandMascot mascot(WidgetTester tester) =>
+      tester.widget<IslandMascot>(find.byType(IslandMascot));
+
+  testWidgets('nearby cursor updates only the gaze and never wakes a droplet', (
+    tester,
+  ) async {
+    await launch(tester);
+    Future<void> nearby(int x, int y) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        Desktop.channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall('nearby', [x, y]),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    await nearby(-8, 12);
+    expect(mascot(tester).gazeX, -.5);
+    expect(mascot(tester).gazeY, .75);
+    await tester.pump(const Duration(seconds: 16));
+    await animate(tester);
+    await nearby(15, 1);
+    await animate(tester);
+    expect(shapes.last, [46.0, 14.0, 1.0]);
+    expect(find.byType(IslandMascot), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('mascot reacts once to each visible Codex milestone', (
+    tester,
+  ) async {
+    await launch(tester);
+    Future<MascotSignal?> emit(CodexEvent event) async {
+      events.add(event);
+      await tester.pump();
+      await tester.pump();
+      return mascot(tester).signal;
+    }
+
+    const start = CodexEvent('first', CodexPhase.started);
+    final started = await emit(start);
+    expect(started?.event, MascotEvent.started);
+    expect(await emit(start), same(started));
+    const comment = CodexEvent(
+      'first',
+      CodexPhase.progress,
+      '',
+      null,
+      true,
+      'Demo',
+      'Красим фон',
+      null,
+      true,
+    );
+    final progress = await emit(comment);
+    expect(progress?.event, MascotEvent.progress);
+    expect(await emit(comment), same(progress));
+    await tester.pump(const Duration(seconds: 2));
+    expect(mascot(tester).signal, same(progress));
+    await tester.tapAt(const Offset(215, 32));
+    await animate(tester);
+    final done = await emit(
+      const CodexEvent('first', CodexPhase.completed, 'ok'),
+    );
+    expect(done?.event, MascotEvent.completed);
+    expect(
+      await emit(const CodexEvent('first', CodexPhase.completed)),
+      same(done),
+    );
+    await emit(const CodexEvent('second', CodexPhase.started));
+    final stopped = await emit(
+      const CodexEvent('second', CodexPhase.interrupted),
+    );
+    expect(stopped?.event, MascotEvent.interrupted);
+    await finish(tester);
+  });
+
   testWidgets('focus, Codex and media coexist in pill and expanded island', (
     tester,
   ) async {
@@ -86,6 +167,12 @@ void main() {
     await animate(tester);
     await animate(tester);
     expect(shapes.last, [260.0, 48.0]);
+    expect(mascot(tester).playing, isTrue);
+    final track = mascot(tester).signal;
+    expect(track?.event, MascotEvent.track);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(mascot(tester).signal, same(track));
     final miniToggle = find.byKey(const ValueKey('mini-toggle'));
     final miniNext = find.byKey(const ValueKey('mini-next'));
     final focus = find.byKey(const ValueKey('live-focus'));
@@ -93,11 +180,15 @@ void main() {
     await tester.tap(miniToggle);
     await animate(tester);
     expect(actions, ['toggle']);
+    expect(mascot(tester).playing, isFalse);
+    expect(mascot(tester).signal?.event, MascotEvent.pause);
     await tester.tap(find.byIcon(Icons.expand_more_rounded));
     await animate(tester);
     expect(shapes.last, [380.0, 244.0]);
     await tester.tap(find.text('Пуск'));
     await tester.pump();
+    expect(mascot(tester).focusing, isTrue);
+    expect(mascot(tester).signal?.event, MascotEvent.focusStart);
     events.add(const CodexEvent('live', CodexPhase.started));
     await animate(tester);
     expect(task, findsOneWidget);
@@ -177,11 +268,21 @@ void main() {
       expect(find.textContaining('IslandBot  #'), findsOneWidget);
       await dispatch('filesDropped', <String>[]);
       expect(find.text('Перетащите файлы сюда'), findsOneWidget);
+      final pocket = tester
+          .widget<PocketPanel>(find.byType(PocketPanel))
+          .pocket;
+      await tester.runAsync(
+        () => pocket.add([File('pubspec.yaml').absolute.path]),
+      );
+      await tester.pump();
+      expect(find.text('pubspec.yaml'), findsOneWidget);
       await tester.tap(find.text('Сессии'));
       await animate(tester);
       expect(find.textContaining('IslandBot  #'), findsOneWidget);
       await tester.tap(find.text('К островку'));
       await animate(tester);
+      await tester.pump();
+      expect(mascot(tester).signal?.event, MascotEvent.file);
       expect(shapes.last, [380.0, 200.0]);
       expect(find.byIcon(Icons.grid_view_rounded), findsOneWidget);
       await finish(tester);
@@ -254,7 +355,8 @@ void main() {
         var last = tester.getCenter(face).dx;
         await tester.tap(face);
         await tester.pump();
-        expect(tester.widget<IslandMascot>(face).poke, opening ? 1 : 2);
+        expect(tester.state(face), same(original));
+        expect(find.bySemanticsLabel('Поиграть с кругляшом'), findsOneWidget);
         expect(tester.getCenter(face).dx, last);
         if (opening) {
           await tester.tapAt(const Offset(200, 34));
@@ -288,6 +390,7 @@ void main() {
     await mouse.moveTo(const Offset(190, 6));
     await animate(tester);
     expect(shapes.last, [156.0, 48.0]);
+    expect(mascot(tester).signal?.event, MascotEvent.wake);
     await tester.pump(const Duration(seconds: 20));
     expect(shapes.last, [156.0, 48.0]);
     await mouse.moveTo(const Offset(-5, -5));
@@ -423,6 +526,8 @@ void main() {
       expect(shapes.last, [500.0, 490.0]);
       await tester.tap(find.text('К островку'));
       await animate(tester);
+      await tester.pump();
+      expect(mascot(tester).signal?.event, MascotEvent.started);
       expect(shapes.last, [380.0, 200.0]);
       await finish(tester);
     },

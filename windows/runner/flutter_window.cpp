@@ -16,6 +16,7 @@
 namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kMenuMessage = WM_APP + 2;
+constexpr UINT_PTR kNearbyCursor = WM_APP + 4;
 constexpr UINT_PTR kRetryTray = WM_APP + 3;
 constexpr UINT kToggle = 1;
 constexpr UINT kExit = 2;
@@ -102,6 +103,30 @@ void FlutterWindow::ClipIsland() {
   }
   clip_bounds_ = bounds;
   clip_drop_ = drop_;
+}
+
+// Send only a quantized direction near the face. No global input hook,
+// coordinates outside the vicinity, history or wake-up from the droplet.
+void FlutterWindow::LookNearby() {
+  if (!channel_ || !IsWindowVisible(GetHandle()) || drop_ > 0 ||
+      height_ > 250 || IsIconic(GetHandle())) {
+    gaze_x_ = gaze_y_ = 0;
+    return;
+  }
+  POINT point{};
+  if (!GetCursorPos(&point) || !ScreenToClient(GetHandle(), &point)) return;
+  const double dx = (point.x - clip_bounds_.left) / scale_ - 38.0;
+  const double dy = point.y / scale_ - 35.0;
+  const double distance = std::hypot(dx, dy);
+  const double weight = std::clamp((275.0 - distance) / 85.0, 0.0, 1.0);
+  const int x = static_cast<int>(std::lround(16 * weight * dx / std::max(distance, 65.0)));
+  const int y = static_cast<int>(std::lround(16 * weight * dy / std::max(distance, 35.0)));
+  if (x == gaze_x_ && y == gaze_y_) return;
+  gaze_x_ = x;
+  gaze_y_ = y;
+  using Value = flutter::EncodableValue;
+  channel_->InvokeMethod("nearby", std::make_unique<Value>(
+      flutter::EncodableList{Value(x), Value(y)}));
 }
 
 void FlutterWindow::AddTrayIcon() {
@@ -243,6 +268,7 @@ bool FlutterWindow::OnCreate() {
 
   flutter_controller_->engine()->SetNextFrameCallback([this]() {
     AddTrayIcon();
+    SetTimer(GetHandle(), kNearbyCursor, 65, nullptr);
     this->Show();
   });
 
@@ -255,6 +281,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  KillTimer(GetHandle(), kNearbyCursor);
   workspace_.reset();
   if (spotify_storage_) {
     spotify_storage_->SetMethodCallHandler(nullptr);
@@ -296,6 +323,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (workspace_ && workspace_->busy()) return 0;
       break;
     case WM_TIMER:
+      if (wparam == kNearbyCursor) {
+        LookNearby();
+        return 0;
+      }
       if (wparam == kRetryTray) {
         if (flutter_controller_) AddTrayIcon();
         return 0;

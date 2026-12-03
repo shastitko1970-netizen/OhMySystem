@@ -35,6 +35,9 @@ class FlutterWindow : public Win32Window {
  private:
   void PositionIsland();
   void ClipIsland();
+  void LookNearby();
+  int gaze_x_ = 0;
+  int gaze_y_ = 0;
   void AddTrayIcon();
   void ToggleVisibility();
   void OpenWorkspace();

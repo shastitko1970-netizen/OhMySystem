@@ -1,10 +1,31 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
-/// Coordinates follow the cursor, with (0, 0) looking straight ahead.
-/// The parent owns hit testing. Increment [poke] once per tap on the face.
+part 'mascot_pose.dart';
+part 'mascot_painter.dart';
+
+enum MascotEvent {
+  wake,
+  started,
+  progress,
+  completed,
+  interrupted,
+  focusStart,
+  focusDone,
+  track,
+  pause,
+  file,
+}
+
+/// A new identity denotes a new event, even for consecutive identical events.
+class MascotSignal {
+  MascotSignal(this.event);
+  final MascotEvent event;
+}
+
 class IslandMascot extends StatefulWidget {
   const IslandMascot({
     super.key,
@@ -13,30 +34,48 @@ class IslandMascot extends StatefulWidget {
     required this.excited,
     this.working = false,
     this.fresh = false,
-    this.poke = 0,
+    this.playing = false,
+    this.focusing = false,
+    this.signal,
+    this.accent = const Color(0xffc7adff),
+    this.seed,
   });
-
-  final double gazeX;
-  final double gazeY;
-  final bool excited;
-  final bool working;
-  final bool fresh;
-  final int poke;
+  final double gazeX, gazeY;
+  final bool excited, working, fresh, playing, focusing;
+  final MascotSignal? signal;
+  final Color accent;
+  final int? seed;
 
   @override
   State<IslandMascot> createState() => _IslandMascotState();
 }
 
 enum _Beat {
-  blink(190),
-  glance(1320),
-  peek(1240),
-  nod(590),
-  wave(1130),
-  giggle(830),
-  shy(1150),
-  type(1280),
-  cheer(1190);
+  breathe(2340),
+  glance(1590),
+  peek(1910),
+  stretch(1950),
+  doze(3520),
+  wave(1340),
+  type(1520),
+  think(1820),
+  point(1250),
+  celebrate(1740),
+  listen(1370),
+  dance(2250),
+  sigh(1710),
+  focus(1720),
+  file(1440),
+  press(230),
+  cuddle(1800),
+  pet(1760),
+  slap(1030),
+  giggle(1160),
+  dizzy(2480),
+  spring(990),
+  curious(840),
+  tug(230),
+  clap(1420);
 
   const _Beat(this.ms);
   final int ms;
@@ -44,23 +83,35 @@ enum _Beat {
 
 class _IslandMascotState extends State<IslandMascot>
     with TickerProviderStateMixin {
-  final _rng = math.Random();
+  late final _rng = math.Random(widget.seed);
   late final _motion = AnimationController(vsync: this)
-    ..addStatusListener((s) {
-      if (s == AnimationStatus.completed) _schedule();
-    });
+    ..addStatusListener(_ended);
   late final _eyes = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 130),
     value: 1,
+    duration: const Duration(milliseconds: 135),
   );
-  late final _repaint = Listenable.merge([_motion, _eyes]);
+  late final _blink =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 165),
+      )..addStatusListener((s) {
+        if (s == AnimationStatus.completed) _nextBlink();
+      });
+  late final _repaint = Listenable.merge([_motion, _eyes, _blink]);
+  Offset get _target =>
+      Offset(widget.gazeX.clamp(-1.0, 1.0), widget.gazeY.clamp(-1.0, 1.0));
   late Tween<Offset> _look = Tween(begin: _target, end: _target);
-  Offset get _target => Offset(widget.gazeX, widget.gazeY);
-  Timer? _next;
-  bool _animate = false;
-  _Beat _beat = _Beat.blink;
-  double _side = 1;
+  Timer? _idle, _blinking, _hold, _combo, _cooldown, _hoverReset;
+  bool _enabled = false, _personal = false, _held = false, _hover = false;
+  int? _pointer;
+  int _taps = 0, _rests = 0;
+  double _side = 1, _hand = 0, _travel = 0, _stroke = 0;
+  Offset _down = Offset.zero, _last = Offset.zero, _pull = Offset.zero;
+  _Beat _beat = _Beat.breathe;
+  _Pose _from = const _Pose();
+  MascotEvent? _pending;
+  final _bag = <_Beat>[];
 
   @override
   void didChangeDependencies() {
@@ -68,51 +119,164 @@ class _IslandMascotState extends State<IslandMascot>
     final enabled =
         TickerMode.valuesOf(context).enabled &&
         !MediaQuery.disableAnimationsOf(context);
-    if (_animate == enabled) return;
-    _animate = enabled;
-    if (enabled) {
-      if (widget.fresh || widget.working) {
-        _play(widget.fresh ? _Beat.cheer : _Beat.type);
-      } else {
-        _schedule();
-      }
-    } else {
-      _next?.cancel();
-      _eyes.value = 1;
+    if (enabled == _enabled) return;
+    _enabled = enabled;
+    if (!enabled) {
+      _cancelTimers();
+      _pointer = null;
+      _personal = false;
+      _pending = null;
+      _taps = 0;
+      _hover = false;
       _motion.reset();
+      _eyes.value = 1;
+      _blink.reset();
+      _from = const _Pose();
+      return;
+    }
+    _nextBlink();
+    if (widget.signal != null) {
+      _react(widget.signal!.event);
+    } else if (widget.fresh) {
+      _play(_Beat.celebrate);
+    } else if (widget.working) {
+      _play(_Beat.type);
+    } else if (widget.playing) {
+      _play(_Beat.dance);
+    } else {
+      _schedule();
     }
   }
 
-  void _play(_Beat beat) {
-    _next?.cancel();
+  void _cancelTimers() {
+    for (final timer in [
+      _idle,
+      _blinking,
+      _hold,
+      _combo,
+      _cooldown,
+      _hoverReset,
+    ]) {
+      timer?.cancel();
+    }
+  }
+
+  void _nextBlink() {
+    _blinking?.cancel();
+    if (!_enabled) return;
+    _blinking = Timer(
+      Duration(milliseconds: 2050 + _rng.nextInt(2400)),
+      () => _blink.forward(from: 0),
+    );
+  }
+
+  void _ended(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !_enabled || _pointer != null)
+      return;
+    _personal = false;
+    final event = _pending;
+    _pending = null;
+    if (event != null) {
+      _react(event);
+    } else {
+      _schedule();
+    }
+  }
+
+  // A shuffled bag keeps the little routines varied and guarantees a rest.
+  void _schedule() {
+    _idle?.cancel();
+    final delay = widget.working
+        ? 360
+        : widget.playing
+        ? 460
+        : 850;
+    _idle = Timer(Duration(milliseconds: delay + _rng.nextInt(720)), () {
+      if (!_enabled || _pointer != null) return;
+      if (_bag.isEmpty) {
+        _bag.addAll(
+          widget.working
+              ? [_Beat.type, _Beat.think, _Beat.type, _Beat.glance]
+              : widget.playing
+              ? [_Beat.dance, _Beat.listen, _Beat.dance, _Beat.breathe]
+              : widget.focusing
+              ? [_Beat.think, _Beat.breathe, _Beat.focus, _Beat.glance]
+              : [
+                  _Beat.peek,
+                  _Beat.breathe,
+                  _Beat.glance,
+                  _Beat.stretch,
+                  _Beat.clap,
+                ],
+        );
+        _bag.shuffle(_rng);
+      }
+      if (_bag.last == _beat && _bag.length > 1) {
+        _bag.insert(0, _bag.removeLast());
+      }
+      final sleepy =
+          !widget.working &&
+          !widget.playing &&
+          !widget.focusing &&
+          !_hover &&
+          ++_rests >= 4;
+      final next = sleepy ? _Beat.doze : _bag.removeLast();
+      if (sleepy) _rests = 0;
+      _play(next);
+    });
+  }
+
+  _Pose _sample() {
+    if (!_enabled) return const _Pose();
+    final t = _motion.value;
+    final dest = _pose(_beat, t, _side, _pull, _hand);
+    final mix = Curves.easeOutCubic.transform(
+      (t * _beat.ms / 115).clamp(0.0, 1.0),
+    );
+    return mix >= 1 ? dest : _Pose.mix(_from, dest, mix);
+  }
+
+  void _play(_Beat beat, {double? side, bool personal = false}) {
+    if (!_enabled) return;
+    _idle?.cancel();
+    _from = _sample();
+    _personal = personal;
     _beat = beat;
-    _side = _rng.nextBool() ? 1 : -1;
+    _side = side ?? (_rng.nextBool() ? 1 : -1);
     _motion.duration = Duration(milliseconds: beat.ms);
     _motion.forward(from: 0);
   }
 
-  // Short performances separated by real pauses. No vsync is requested while
-  // waiting, even if Codex is running a long task in the background.
-  void _schedule() {
-    _next?.cancel();
-    final delay = widget.working && !widget.fresh
-        ? 600 + _rng.nextInt(700)
-        : 1750 + _rng.nextInt(1900);
-    _next = Timer(Duration(milliseconds: delay), () {
-      const idle = [
-        _Beat.glance,
-        _Beat.peek,
-        _Beat.nod,
-        _Beat.blink,
-        _Beat.blink,
-      ];
-      final beat = widget.fresh
-          ? (_beat == _Beat.wave ? _Beat.blink : _Beat.wave)
-          : widget.working
-          ? _Beat.type
-          : idle[_rng.nextInt(idle.length)];
-      setState(() => _play(beat));
-    });
+  void _react(MascotEvent event) {
+    if (!_enabled) return;
+    final important =
+        event == MascotEvent.completed ||
+        event == MascotEvent.interrupted ||
+        event == MascotEvent.focusDone;
+    if (_pointer != null || _personal) {
+      if (important) _pending = event;
+      return;
+    }
+    if (event == MascotEvent.progress) {
+      if (_cooldown?.isActive == true ||
+          (_motion.isAnimating &&
+              [_Beat.celebrate, _Beat.sigh, _Beat.clap].contains(_beat)))
+        return;
+      _cooldown = Timer(const Duration(seconds: 4), () {});
+    }
+    _rests = 0;
+    _play(switch (event) {
+      MascotEvent.wake => _Beat.wave,
+      MascotEvent.started => _Beat.type,
+      MascotEvent.progress => _Beat.point,
+      MascotEvent.completed => _Beat.celebrate,
+      MascotEvent.interrupted => _Beat.sigh,
+      MascotEvent.focusStart => _Beat.focus,
+      MascotEvent.focusDone => _Beat.clap,
+      MascotEvent.track => _Beat.dance,
+      MascotEvent.pause => _Beat.listen,
+      MascotEvent.file => _Beat.file,
+    }, side: event == MascotEvent.progress ? 1 : null);
   }
 
   @override
@@ -120,213 +284,150 @@ class _IslandMascotState extends State<IslandMascot>
     super.didUpdateWidget(oldWidget);
     if (_look.end != _target) {
       _look = Tween(begin: _look.evaluate(_eyes), end: _target);
-      if (_animate) _eyes.forward(from: 0);
+      if (_enabled) _eyes.forward(from: 0);
     }
-    if (!_animate) return;
-    if (widget.poke != oldWidget.poke) {
-      const taps = [_Beat.wave, _Beat.giggle, _Beat.shy, _Beat.peek];
-      _play(taps[(widget.poke - 1) % taps.length]);
+    if (!_enabled) return;
+    if (oldWidget.working != widget.working ||
+        oldWidget.playing != widget.playing ||
+        oldWidget.focusing != widget.focusing) {
+      _bag.clear();
+      _rests = 0;
+    }
+    if (widget.signal != null && widget.signal != oldWidget.signal) {
+      _react(widget.signal!.event);
     } else if (widget.fresh && !oldWidget.fresh) {
-      _play(_Beat.cheer);
+      _react(MascotEvent.completed);
     } else if (widget.working && !oldWidget.working) {
-      _play(_Beat.type);
-    } else if (widget.excited != oldWidget.excited ||
-        widget.working != oldWidget.working ||
-        widget.fresh != oldWidget.fresh) {
-      _play(_Beat.nod);
+      _react(MascotEvent.started);
+    }
+  }
+
+  void _tap() {
+    if (!_enabled) return;
+    _combo?.cancel();
+    _taps++;
+    _combo = Timer(const Duration(milliseconds: 720), () => _taps = 0);
+    _play(
+      _taps >= 3
+          ? _Beat.dizzy
+          : _taps == 2
+          ? _Beat.giggle
+          : _Beat.wave,
+      personal: true,
+    );
+    if (_taps >= 3) _taps = 0;
+  }
+
+  void _press(PointerDownEvent e) {
+    if (!_enabled || _pointer != null || e.buttons != kPrimaryButton) return;
+    _pointer = e.pointer;
+    _down = _last = e.localPosition;
+    _pull = Offset.zero;
+    _travel = 0;
+    _held = false;
+    _rests = 0;
+    final pose = _sample();
+    _hand = (_down - pose.left).distance <= 8
+        ? -1
+        : (_down - pose.right).distance <= 8
+        ? 1
+        : 0;
+    _play(_Beat.press, side: _hand == 0 ? 1 : _hand, personal: true);
+    _hold = Timer(const Duration(milliseconds: 470), () {
+      if (_pointer == null || _travel > 6) return;
+      _held = true;
+      _play(
+        _hand == 0 ? _Beat.cuddle : _Beat.slap,
+        side: _hand == 0 ? 1 : _hand,
+        personal: true,
+      );
+    });
+  }
+
+  void _move(PointerMoveEvent e) {
+    if (_pointer != e.pointer) return;
+    _travel += (e.localPosition - _last).distance;
+    _last = e.localPosition;
+    if (_travel < 4) return;
+    _hold?.cancel();
+    final delta = e.localPosition - _down;
+    _pull = Offset(delta.dx.clamp(-22.0, 22.0), delta.dy.clamp(-23.0, 12.0));
+    if (_beat != _Beat.tug) {
+      _play(_Beat.tug, side: _hand == 0 ? 1 : _hand, personal: true);
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _release(PointerEvent e) {
+    if (e.pointer != _pointer) return;
+    _pointer = null;
+    _hold?.cancel();
+    if (e is PointerCancelEvent) {
+      _play(_Beat.spring);
+      return;
+    }
+    if (_hand != 0) {
+      _play(_Beat.slap, side: _hand, personal: true);
+    } else if (_travel >= 12 && _pull.dy.abs() < 10) {
+      _play(_Beat.pet, personal: true);
+    } else if (_travel >= 4 || _held) {
+      _play(_Beat.spring, personal: true);
+    } else {
+      _tap();
+    }
+  }
+
+  void _over(PointerHoverEvent e) {
+    if (!_enabled || _pointer != null || e.localPosition.dy > 24) return;
+    _stroke += e.delta.dx.abs().clamp(0.0, 10.0);
+    _hoverReset?.cancel();
+    _hoverReset = Timer(const Duration(milliseconds: 650), () => _stroke = 0);
+    if (_stroke >= 48 && !_personal) {
+      _stroke = 0;
+      _play(_Beat.pet, personal: true);
     }
   }
 
   @override
   void dispose() {
-    _next?.cancel();
-    _eyes.dispose();
+    _cancelTimers();
     _motion.dispose();
+    _eyes.dispose();
+    _blink.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
-    child: CustomPaint(
-      size: const Size(48, 40),
-      painter: _Face(
-        mascot: widget,
-        beat: _beat,
-        side: _side,
-        motion: _motion,
-        gaze: _look.animate(_eyes),
-        repaint: _repaint,
+  Widget build(BuildContext context) => Semantics(
+    onTap: _tap,
+    textDirection: TextDirection.ltr,
+    hint: 'Коснитесь ладошки, погладьте или зажмите кругляша',
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) {
+        _hover = true;
+        _rests = 0;
+        if (!_personal && !_motion.isAnimating) _play(_Beat.curious);
+      },
+      onExit: (_) {
+        _hover = false;
+        _stroke = 0;
+      },
+      onHover: _over,
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: _press,
+        onPointerMove: _move,
+        onPointerUp: _release,
+        onPointerCancel: _release,
+        child: RepaintBoundary(
+          child: CustomPaint(
+            size: const Size(48, 40),
+            painter: _Face(this, _repaint),
+          ),
+        ),
       ),
     ),
   );
-}
-
-// Ease into a held pose, then let go. Each hand can start or land separately.
-double _hold(double t, double start, double end, [double ramp = 0.2]) {
-  final phase = (math.min(t - start, end - t) / ramp).clamp(0.0, 1.0);
-  return phase * phase * (3 - 2 * phase);
-}
-
-class _Face extends CustomPainter {
-  _Face({
-    required this.mascot,
-    required this.beat,
-    required this.side,
-    required this.motion,
-    required this.gaze,
-    required Listenable repaint,
-  }) : super(repaint: repaint);
-
-  final IslandMascot mascot;
-  final _Beat beat;
-  final double side;
-  final Animation<double> motion;
-  final Animation<Offset> gaze;
-
-  static const _porcelain = RadialGradient(
-    center: Alignment(-0.26, -0.44),
-    radius: 0.76,
-    colors: [Color(0xFFFFFEFB), Color(0xFFFFF6E6), Color(0xFFDCC9BA)],
-    stops: [0, 0.68, 1],
-  );
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final scale = math.min(size.width / 48, size.height / 40);
-    canvas.save();
-    canvas.translate(
-      (size.width - 48 * scale) / 2,
-      (size.height - 40 * scale) / 2,
-    );
-    canvas.scale(scale);
-    final t = motion.value;
-    final pulse = _hold(t, 0, 1);
-    final cycle = t * 2 * math.pi;
-    final scan = beat == _Beat.glance ? pulse * side : 0.0;
-    final peek = beat == _Beat.peek ? _hold(t, 0, .77, .29) : 0.0;
-    final wave = beat == _Beat.wave ? pulse : 0.0;
-    final cheer = beat == _Beat.cheer ? pulse : 0.0;
-    final typing = beat == _Beat.type ? pulse : 0.0;
-    final shy = beat == _Beat.shy ? pulse : 0.0;
-    final laugh = beat == _Beat.giggle ? pulse : 0.0;
-    final nod = beat == _Beat.nod ? math.sin(cycle) * pulse : 0.0;
-    final bob = math.sin(cycle * 2.5);
-    final hop = (cheer + laugh) * (1.8 + 1.4 * bob);
-    final squash = .08 * nod + .09 * laugh * bob + .07 * shy;
-    final look = gaze.value;
-    final gx = (look.dx + scan * .94 + typing * math.sin(cycle) * .68).clamp(
-      -1.0,
-      1.0,
-    );
-    final gy = (look.dy - peek + typing * .9 + shy * .7).clamp(-1.0, 1.0);
-    final lean = gx * 1.6 + side * (peek * 3.1 - wave * 2.5 + shy * 2);
-    final y =
-        21.0 -
-        (mascot.excited ? .8 : 0) +
-        11.5 * peek +
-        2.7 * nod +
-        2.3 * shy +
-        typing * (.8 + .8 * bob) -
-        hop;
-    final angle = .043 * lean + .1 * laugh * bob + .07 * scan;
-    canvas.save();
-    canvas.clipRect(const Rect.fromLTRB(0, 0, 48, 33), doAntiAlias: true);
-    canvas.translate(24 + lean, y);
-    canvas.rotate(angle);
-    canvas.scale(1 + squash, 1 - squash);
-    const head = Rect.fromLTWH(-16, -16, 32, 32);
-    final fill = Paint()..shader = _porcelain.createShader(head);
-    canvas.drawOval(head, fill);
-    canvas.translate(gx * 3.4, gy * 2.4);
-    final blink = beat == _Beat.blink ? _hold(t, 0, 1, .45) : 0.0;
-    final blush = Paint()
-      ..color = Color.lerp(
-        mascot.excited ? const Color(0xFFFFB8A3) : const Color(0xFFFFD1BA),
-        const Color(0xFFFF8B80),
-        shy + laugh + cheer,
-      )!;
-    final ink = Paint()..color = const Color(0xFF252027);
-    final shine = Paint()..color = const Color(0xEEFFFFFF);
-    for (final s in [-1.0, 1.0]) {
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(8.6 * s, 4),
-          width: 4.6 + shy,
-          height: 2.6,
-        ),
-        blush,
-      );
-      final x = s * 5.1;
-      if (laugh + cheer > .45 || (wave > .55 && s == side)) {
-        final smile = Path()
-          ..moveTo(x - 2.4, .8)
-          ..quadraticBezierTo(x, -3.3, x + 2.4, .8);
-        canvas.drawPath(
-          smile,
-          Paint()
-            ..color = ink.color
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.1
-            ..strokeCap = StrokeCap.round,
-        );
-      } else {
-        final height =
-            (mascot.fresh
-                ? 8.9
-                : mascot.working
-                ? 5.7
-                : 7.7) +
-            peek * 1.3 -
-            shy * 3.3;
-        final h = height * (1 - .83 * blink);
-        canvas.drawOval(
-          Rect.fromCenter(
-            center: Offset(x, 0),
-            width: 4.7 - gx * s * .6,
-            height: h,
-          ),
-          ink,
-        );
-        if (h > 4) canvas.drawCircle(Offset(x - .55, -h * .21), .73, shine);
-      }
-    }
-    canvas.restore();
-
-    final rim = Paint()..color = const Color(0xC4282020);
-    for (final s in [-1.0, 1.0]) {
-      final raised = s == side ? wave : 0.0;
-      final drum = typing * (1 + s * math.sin(4 * cycle)) * 2.6;
-      final reach = cheer * (11 + 3 * s * bob) + raised * (15 + 3.1 * bob);
-      final hand = Offset(
-        24 +
-            s *
-                (12.4 +
-                    raised * (2.9 + 1.9 * math.cos(2.5 * cycle)) +
-                    3.2 * cheer -
-                    5 * shy -
-                    2 * typing -
-                    3.5 * laugh),
-        32.5 -
-            reach -
-            drum -
-            shy * (s == side ? 10 : 7) -
-            laugh * (4.2 + 2.7 * s * bob) -
-            peek * (1.4 + s * side),
-      );
-      final bounds = Rect.fromCircle(center: hand, radius: 5.5);
-      canvas.drawCircle(hand, 6.5, rim);
-      canvas.drawOval(bounds, fill..shader = _porcelain.createShader(bounds));
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_Face oldDelegate) =>
-      oldDelegate.mascot.excited != mascot.excited ||
-      oldDelegate.mascot.working != mascot.working ||
-      oldDelegate.mascot.fresh != mascot.fresh ||
-      oldDelegate.mascot.gazeX != mascot.gazeX ||
-      oldDelegate.mascot.gazeY != mascot.gazeY ||
-      oldDelegate.beat != beat ||
-      oldDelegate.side != side;
 }

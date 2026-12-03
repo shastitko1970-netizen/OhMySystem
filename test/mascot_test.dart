@@ -5,7 +5,8 @@ import 'package:island_bot/mascot.dart';
 void main() {
   Future<void> show(
     WidgetTester tester, {
-    int poke = 0,
+    MascotSignal? signal,
+    bool playing = false,
     bool working = false,
     bool fresh = false,
     bool reduced = false,
@@ -21,7 +22,9 @@ void main() {
             gazeY: 0,
             working: working,
             fresh: fresh,
-            poke: poke,
+            seed: 53,
+            signal: signal,
+            playing: playing,
           ),
         ),
       ),
@@ -46,16 +49,18 @@ void main() {
     expect(tester.getSize(find.byType(IslandMascot)), const Size(48, 40));
     final rest = hands(tester);
     expect(rest, hasLength(2));
-    await show(tester, poke: 1);
+    await tester.tap(find.byType(IslandMascot));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
     final wave = hands(tester);
     expect(wave.where((hand) => hand.dy < 22), hasLength(1));
     expect(wave.where(rest.contains), hasLength(1));
 
-    await show(tester, poke: 2);
+    await tester.tap(find.byType(IslandMascot));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(hands(tester).every((hand) => hand.dy < 32), isTrue);
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 820));
     expect(hands(tester), rest);
     expect(tester.binding.transientCallbackCount, 0);
     await tester.pumpWidget(const SizedBox());
@@ -79,12 +84,105 @@ void main() {
   ) async {
     await show(tester);
     final rest = hands(tester);
-    await show(tester, poke: 1, gaze: 1);
+    await show(tester, gaze: 1);
+    await tester.tap(find.byType(IslandMascot));
     await tester.pump(const Duration(milliseconds: 80));
-    await show(tester, reduced: true, working: true, poke: 2, gaze: -1);
+    await show(tester, reduced: true, working: true, gaze: -1);
     await tester.pump(const Duration(seconds: 12));
     expect(hands(tester), rest);
     expect(tester.binding.transientCallbackCount, 0);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('each palm has its own high five and tracks a held drag', (
+    tester,
+  ) async {
+    await show(tester);
+    final origin = tester.getTopLeft(find.byType(IslandMascot));
+    for (final side in [0, 1]) {
+      final start = origin + hands(tester)[side];
+      final gesture = await tester.startGesture(start);
+      await gesture.moveBy(Offset(side == 0 ? 7 : -7, -17));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(hands(tester)[side].dy, lessThan(18));
+      expect(hands(tester)[1 - side].dy, greaterThan(31));
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(hands(tester)[side].dy, lessThan(18));
+      await tester.pump(const Duration(seconds: 1));
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'hold and stroke protect contact, then play a queued completion',
+    (tester) async {
+      await show(tester);
+      final center = tester.getCenter(find.byType(IslandMascot));
+      final gesture = await tester.startGesture(center);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 460));
+      expect(hands(tester).every((h) => h.dy < 28), isTrue);
+      final signal = MascotSignal(MascotEvent.completed);
+      await show(tester, signal: signal);
+      await gesture.moveBy(const Offset(16, 0));
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 640));
+      expect(hands(tester).every((h) => h.dy > 21 && h.dy < 29), isTrue);
+      await tester.pump(const Duration(milliseconds: 1250));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(hands(tester).every((h) => h.dy < 21), isTrue);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('rapid taps produce a dizzy sway instead of repeated waves', (
+    tester,
+  ) async {
+    await show(tester);
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byType(IslandMascot));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 140));
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    final pose = hands(tester);
+    expect(pose.every((h) => h.dy < 28), isTrue);
+    expect(pose.last.dx - pose.first.dx, greaterThan(27));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'new event identities react once, all palms stay inside the viewport',
+    (tester) async {
+      for (final event in MascotEvent.values) {
+        final signal = MascotSignal(event);
+        await show(tester, signal: signal);
+        for (int step = 0; step < 25; step++) {
+          await show(tester, signal: signal);
+          await tester.pump(const Duration(milliseconds: 100));
+          for (final h in hands(tester)) {
+            expect(h.dx, inInclusiveRange(6.3, 41.7));
+            expect(h.dy, inInclusiveRange(6.3, 33.7));
+          }
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('autonomous routine changes even with no input', (tester) async {
+    await show(tester);
+    final poses = <Offset>{};
+    for (var i = 0; i < 80; i++) {
+      await tester.pump(const Duration(milliseconds: 120));
+      poses.add(hands(tester).first);
+    }
+    expect(poses.length, greaterThan(10));
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.binding.transientCallbackCount, 0);
   });
 }

@@ -167,16 +167,24 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     });
   }
 
-  String? lastTrack;
+  (Object?, Object?, Object?)? lastTrack;
+  bool get playing => playback.track?['playing'] == true;
   void playbackChanged() {
     if (!mounted) return;
     final track = playback.track;
-    final title = track != null && track['playing'] == true
-        ? track['title']?.toString()
+    final current = track != null && playing
+        ? (track['sessionId'], track['artist'], track['title'])
         : null;
     changeActivities(() {
-      if (!expanded && title != null && title != lastTrack) wake();
-      lastTrack = title;
+      // Position, artwork and an occasional failed poll are not new songs.
+      if (playback.error || current == lastTrack) return;
+      if (current != null) {
+        if (!expanded) wake();
+        react(MascotEvent.track);
+      } else if (track != null) {
+        react(MascotEvent.pause);
+      }
+      lastTrack = current;
     });
   }
 
@@ -242,7 +250,43 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   Future<void> writes = Future.value();
   Timer? idle;
   bool autoCollapsed = false, media = false, spotify = false;
-  int poke = 0;
+  MascotSignal? mascotSignal;
+  MascotEvent? deferredReaction;
+  int pocketCount = 0;
+
+  // Transient sheets hide the face. Keep one salient reaction for the return
+  // transition rather than replaying a queue of stale gestures.
+  void react(MascotEvent event) {
+    if (!editor) {
+      mascotSignal = MascotSignal(event);
+      return;
+    }
+    int priority(MascotEvent e) => switch (e) {
+      MascotEvent.completed ||
+      MascotEvent.interrupted ||
+      MascotEvent.focusDone => 3,
+      MascotEvent.file => 2,
+      _ => 1,
+    };
+    if (deferredReaction == null ||
+        priority(event) >= priority(deferredReaction!)) {
+      deferredReaction = event;
+    }
+  }
+
+  void pocketChanged() {
+    final next = pocket.items.length;
+    if (next > pocketCount) setState(() => react(MascotEvent.file));
+    pocketCount = next;
+  }
+
+  void wakeFromPointer() {
+    if (sleep.value > 0 && sleep.status != AnimationStatus.reverse) {
+      setState(() => react(MascotEvent.wake));
+    }
+    wake();
+  }
+
   StreamSubscription<CodexEvent>? activity;
   final metadataIds = <String>{}, hooks = <String>{}, finished = <String>{};
   bool statusOnly = false;
@@ -275,6 +319,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     if (open) {
       idle?.cancel();
       setState(() {
+        mascotSignal = null;
         deskOpen = workspace;
         spotify = !appearance && !workspace;
         settings = appearance;
@@ -310,6 +355,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       settings = false;
       deskOpen = false;
       spotify = false;
+      if (deferredReaction case final event?) {
+        react(event);
+        deferredReaction = null;
+      }
     });
     resize();
     if (preview) {
@@ -388,7 +437,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   late final StreamSubscription<CodexEvent> subscription;
   late final Timer tick;
   DateTime now = DateTime.now();
-  Offset gaze = Offset.zero;
+  final gaze = ValueNotifier<Offset>(Offset.zero);
   bool expanded = false, codex = false, unread = false;
   String? reply;
   final active = <String, DateTime>{};
@@ -436,10 +485,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             steps.add(event);
             if (steps.length > 24) steps.removeAt(0);
             if (event.comment &&
-                !expanded &&
                 (event.at == null ||
-                    DateTime.now().difference(event.at!).inSeconds < 10))
-              showComment(message);
+                    DateTime.now().difference(event.at!).inSeconds < 10)) {
+              react(MascotEvent.progress);
+              if (!expanded) showComment(message);
+            }
           }
         });
       return;
@@ -469,6 +519,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         case CodexPhase.progress:
           return;
         case CodexPhase.started:
+          react(MascotEvent.started);
           if (!busy) {
             completedId = null;
             unread = false;
@@ -480,11 +531,13 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           active[id] = event.at ?? now;
           statusOnly = false;
         case CodexPhase.interrupted:
+          react(MascotEvent.interrupted);
           active.remove(event.id);
           interrupted = true;
           receivedAt = now;
           unread = !expanded || !codex || editor || media;
         case CodexPhase.completed:
+          react(MascotEvent.completed);
           active.remove(event.id);
           interrupted = false;
           receivedAt = now;
@@ -508,6 +561,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     super.initState();
     movement.addListener(resize);
     playback.addListener(playbackChanged);
+    pocket.addListener(pocketChanged);
     sheet.addListener(resize);
     motion.addStatusListener((status) {
       if (status == AnimationStatus.dismissed && !settling && !expanded) arm();
@@ -522,9 +576,23 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       }
     });
     Desktop.channel.setMethodCallHandler((call) async {
+      if (mounted &&
+          call.method == 'nearby' &&
+          !hovering &&
+          !editor &&
+          sleep.value == 0 &&
+          !reduced) {
+        final args = call.arguments;
+        if (args is List &&
+            args.length == 2 &&
+            args[0] is int &&
+            args[1] is int) {
+          gaze.value = Offset(args[0] / 16, args[1] / 16);
+        }
+      }
       if (mounted && call.method == 'wake') {
         hovering = false;
-        wake();
+        wakeFromPointer();
       }
     });
     arm();
@@ -568,6 +636,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           }
         }
         if (timer.update(now)) {
+          react(MascotEvent.focusDone);
           wake();
           if (!busy && !unread && !expanded) {
             codex = false;
@@ -623,6 +692,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void dispose() {
     idle?.cancel();
     workspaceChannel.setMethodCallHandler(null);
+    pocket.removeListener(pocketChanged);
     pocket.dispose();
     journal.dispose();
     section.dispose();
@@ -631,6 +701,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     movement.removeListener(resize);
     playback.removeListener(playbackChanged);
     playback.dispose();
+    gaze.dispose();
     musicMotion.dispose();
     focusMotion.dispose();
     shelfMotion.dispose();
@@ -670,13 +741,22 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   Widget face() => SizedBox(
     width: 48,
     height: 40,
-    child: IslandMascot(
-      gazeX: gaze.dx,
-      gazeY: gaze.dy,
-      working: busy,
-      fresh: unread,
-      poke: poke,
-      excited: expanded || unread || busy || timer.done,
+    child: TickerMode(
+      enabled: !editor,
+      child: ValueListenableBuilder<Offset>(
+        valueListenable: gaze,
+        builder: (_, look, _) => IslandMascot(
+          gazeX: look.dx,
+          gazeY: look.dy,
+          working: busy,
+          fresh: unread && !interrupted,
+          playing: playing,
+          focusing: timer.running,
+          signal: mascotSignal,
+          accent: accent,
+          excited: expanded || unread || busy || timer.done,
+        ),
+      ),
     ),
   );
 
@@ -907,7 +987,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           const SizedBox(width: 6),
           touch(
             timer.running ? 'Пауза' : 'Пуск',
-            () => changeActivities(() => timer.toggle(DateTime.now())),
+            () => changeActivities(() {
+              timer.toggle(DateTime.now());
+              if (timer.running) react(MascotEvent.focusStart);
+              if (timer.done) react(MascotEvent.focusDone);
+            }),
             SizedBox(
               width: 93,
               height: 38,
@@ -1340,23 +1424,21 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     child: MouseRegion(
       onEnter: (_) {
         hovering = true;
-        wake();
+        wakeFromPointer();
       },
       onExit: (_) {
         hovering = false;
         if (!settling && !expanded) arm();
-        setState(() => gaze = Offset.zero);
+        gaze.value = Offset.zero;
       },
       onHover: (e) {
         panelActivity();
-        if (sleep.value > 0) wake();
-        setState(
-          () => gaze = Offset(
-            (e.localPosition.dx -
-                    (width / 2 - 40 - 114 * progress.value - extraWidth / 2)) /
-                65,
-            (e.localPosition.dy - 34) / 35,
-          ),
+        if (sleep.value > 0) wakeFromPointer();
+        gaze.value = Offset(
+          (e.localPosition.dx -
+                  (width / 2 - 40 - 114 * progress.value - extraWidth / 2)) /
+              65,
+          (e.localPosition.dy - 34) / 35,
         );
       },
       child: Listener(
@@ -1449,14 +1531,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                           opacity: visible,
                           child: Transform.scale(
                             scale: 1 - d * 0.78,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () => setState(() => poke++),
-                              child: Semantics(
-                                button: true,
-                                label: 'Поиграть с кругляшом',
-                                child: child,
-                              ),
+                            child: Semantics(
+                              button: true,
+                              label: 'Поиграть с кругляшом',
+                              child: child,
                             ),
                           ),
                         ),
