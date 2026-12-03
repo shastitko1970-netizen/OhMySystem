@@ -9,7 +9,7 @@ import 'package:crypto/crypto.dart';
 import 'codex_events.dart';
 
 // Read lifecycle and item prefixes at JSONL boundaries. Only public assistant
-// commentary from the IslandBot project is eligible for a text preview.
+// commentary and final answers from the trusted project may leave the scanner.
 final _marker = RegExp(
   r'(?:^|\n)\{"timestamp":"([^"]{10,40})",(?:"ordinal":\d+,)?"type":"event_msg","payload":\{"type":"(task_started|task_complete|turn_aborted)"[^\n]{0,450}?"turn_id":"([a-f0-9-]{32,36})"',
 );
@@ -70,26 +70,32 @@ String? _directory(String header) {
   }
 }
 
-String? _preview(String block) {
+({bool finalAnswer, String text})? _message(String block) {
   try {
     final line = utf8.decode(latin1.encode(block));
     final item = jsonDecode(line)['payload']['item'];
     if (item is! Map ||
         item['type'] != 'AgentMessage' ||
-        item['phase'] != 'commentary' ||
+        (item['phase'] != 'commentary' && item['phase'] != 'final_answer') ||
         item['content'] is! List)
       return null;
     final text = (item['content'] as List)
         .whereType<Map>()
         .where((v) => v['type'] == 'Text' && v['text'] is String)
         .map((v) => v['text'])
-        .join(' ')
-        .replaceAll(RegExp(r'\s+'), ' ')
+        .join('\n')
         .trim();
     if (text.isEmpty) return null;
-    return text.length <= 240
-        ? text
-        : String.fromCharCodes(text.runes.take(236)) + '…';
+    if (item['phase'] == 'final_answer') {
+      return (finalAnswer: true, text: text);
+    }
+    final compact = text.replaceAll(RegExp(r'\s+'), ' ');
+    return (
+      finalAnswer: false,
+      text: compact.length <= 240
+          ? compact
+          : String.fromCharCodes(compact.runes.take(236)) + '…',
+    );
   } on FormatException {
     return null;
   }
@@ -98,6 +104,7 @@ String? _preview(String block) {
 // Read complete lines backwards, retaining at most a prefix of a large tool
 // response. Keep byte offsets in latin1 and decode only eligible public text.
 Iterable<String> _tail(RandomAccessFile file, int floor, int end) sync* {
+  const limit = 256 * 1024;
   String suffix = '';
   while (end > floor) {
     final start = max(floor, end - 256 * 1024);
@@ -107,10 +114,10 @@ Iterable<String> _tail(RandomAccessFile file, int floor, int end) sync* {
     while (right > 0) {
       final boundary = block.lastIndexOf('\n', right - 1);
       final left = boundary + 1;
-      final prefix = block.substring(left, min(left + 16384, right));
+      final prefix = block.substring(left, min(left + limit, right));
       final line =
           prefix +
-          suffix.substring(0, min(suffix.length, 16384 - prefix.length));
+          suffix.substring(0, min(suffix.length, limit - prefix.length));
       if (boundary < 0) {
         suffix = line;
         break;
@@ -147,14 +154,17 @@ class ActivityScanner {
   final _consumed = <String, int>{};
   final _details = <String, CodexEvent>{};
   final _live = <String, CodexEvent>{};
+  final _answers = <String, String>{};
   final _ignored = <String>{};
   final _updates = <String>{};
   DateTime? _scan;
+  DateTime? _since;
   void changed(String path) {
     if (path.endsWith('.jsonl')) _updates.add(path);
   }
 
   List<CodexEvent> poll(DateTime now) {
+    _since ??= now;
     final events = <CodexEvent>[];
     if (_scan == null ||
         now.difference(_scan!) >= const Duration(seconds: 20)) {
@@ -212,7 +222,9 @@ class ActivityScanner {
           final complete = _completeEnd(handle, floor, length);
           final updates = <CodexEvent>[];
           int comments = 0;
-          bool hasAction = false;
+          int actions = 0;
+          CodexEvent? terminal;
+          String? lastAnswer;
           String? turn;
           String key(String value) => sha256
               .convert(utf8.encode('$session/$value'))
@@ -221,7 +233,6 @@ class ActivityScanner {
           for (final line in _tail(handle, floor, complete)) {
             final marker = _marker.matchAsPrefix(line);
             if (marker == null) {
-              if (hasAction && (!local || comments == 24)) continue;
               final item = _item.matchAsPrefix(line);
               if (item == null || (turn != null && turn != item[2])) continue;
               final at = DateTime.tryParse(item[1]!);
@@ -229,7 +240,20 @@ class ActivityScanner {
                 continue;
               final type = item[3];
               final comment = local && type == 'AgentMessage';
-              if (comment ? comments == 24 : hasAction) continue;
+              if (!comment && actions >= 72) continue;
+              if (!local && type == 'AgentMessage' && actions > 0) continue;
+              String? preview;
+              if (comment) {
+                final message = _message(line);
+                if (message == null) continue;
+                if (message.finalAnswer) {
+                  turn = item[2]!;
+                  lastAnswer ??= message.text;
+                  continue;
+                }
+                if (comments >= 24) continue;
+                preview = message.text;
+              }
               final action = switch (type) {
                 'CommandExecution' => 'Выполнена команда',
                 'McpToolCall' => 'Получены данные инструмента',
@@ -238,13 +262,12 @@ class ActivityScanner {
                 'SubAgentActivity' => 'Работа с помощниками',
                 _ => 'Обновлён ход задачи',
               };
-              final text = comment ? _preview(line) : action;
-              if (text == null) continue;
+              final text = preview ?? action;
               turn = item[2]!;
               if (comment) {
                 comments++;
               } else {
-                hasAction = true;
+                actions++;
               }
               updates.add(
                 CodexEvent(
@@ -263,11 +286,14 @@ class ActivityScanner {
             }
             final at = DateTime.tryParse(marker[1]!);
             final id = key(marker[3]!);
+            if (terminal != null &&
+                (terminal.id != id || marker[2] != 'task_started'))
+              break;
             final newest = updates.isNotEmpty && updates.first.id == id
                 ? updates.first.at
                 : null;
             if (at == null ||
-                now.difference(newest ?? at) > _limit ||
+                (terminal == null && now.difference(newest ?? at) > _limit) ||
                 at.isAfter(now.add(const Duration(minutes: 1))))
               break;
             final phase = switch (marker[2]) {
@@ -276,6 +302,19 @@ class ActivityScanner {
               _ => CodexPhase.interrupted,
             };
             final old = _live[path];
+            if (phase != CodexPhase.started) {
+              // Scan back to the start boundary for the same turn. The final
+              // public item and task_complete often arrive in one write.
+              if (old?.id == id ||
+                  at.isAfter(_since!) ||
+                  (previous != null &&
+                      now.difference(at) < const Duration(seconds: 10))) {
+                terminal = CodexEvent(id, phase, '', at, true, project);
+                turn = marker[3]!;
+                continue;
+              }
+              break;
+            }
             if (old != null && old.id != id) {
               _live.remove(path);
               events.add(
@@ -283,19 +322,19 @@ class ActivityScanner {
               );
             }
             final event = CodexEvent(id, phase, '', at, true, project);
-            if (phase == CodexPhase.started) {
-              if (old?.id != id) {
-                _live[path] = event;
-                events.add(event);
-              }
-            } else if (_live.remove(path) != null ||
-                (previous != null &&
-                    now.difference(at) < const Duration(seconds: 10))) {
+            if (old?.id != id) {
+              _live[path] = event;
               events.add(event);
             }
             break;
           }
-          final current = _live[path];
+          final current = _live[path] ?? terminal;
+          if (local &&
+              lastAnswer != null &&
+              turn != null &&
+              key(turn) == current?.id) {
+            _answers[key(turn)] = lastAnswer;
+          }
           if (current != null) {
             for (final update in updates.reversed) {
               if (update.id != current.id || update.at!.isBefore(current.at!))
@@ -303,6 +342,22 @@ class ActivityScanner {
               _details[current.id] = update;
               events.add(update);
             }
+          }
+          if (terminal != null) {
+            final value = _answers.remove(terminal.id);
+            if (_live[path]?.id == terminal.id) _live.remove(path);
+            events.add(
+              CodexEvent(
+                terminal.id,
+                terminal.phase,
+                local && terminal.phase == CodexPhase.completed
+                    ? value ?? ''
+                    : '',
+                terminal.at,
+                true,
+                project,
+              ),
+            );
           }
           _consumed[path] = complete;
           _sizes[path] = length;
@@ -318,6 +373,7 @@ class ActivityScanner {
     );
     final currentIds = _live.values.map((e) => e.id).toSet();
     _details.removeWhere((id, _) => !currentIds.contains(id));
+    _answers.removeWhere((id, _) => !currentIds.contains(id));
     return events;
   }
 }

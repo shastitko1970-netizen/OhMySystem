@@ -11,6 +11,7 @@
 #include "win32_window.h"
 
 class MediaBridge;
+class WorkspaceBridge;
 
 // Windows shell for the Flutter island.
 class FlutterWindow : public Win32Window {
@@ -36,6 +37,7 @@ class FlutterWindow : public Win32Window {
   void ClipIsland();
   void AddTrayIcon();
   void ToggleVisibility();
+  void OpenWorkspace();
   void ShowMenu();
 
   double width_ = 156;
@@ -55,6 +57,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> spotify_storage_;
   std::unique_ptr<MediaBridge> media_;
+  std::unique_ptr<WorkspaceBridge> workspace_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

@@ -254,6 +254,74 @@ void main() {
     expect(scanner.poll(now).single.progress, 'Неполная строка');
   });
 
+  test('a final answer is released on completion only, with no tool or prompt text', () {
+    final file = rollout(sessionA, [event('task_started')]);
+    scanner.poll(now);
+    const answer = 'Результат\n\nСписок\n• первый\n• второй';
+    append(
+      file,
+      [
+        item('AgentMessage', 'analysis', privateText),
+        item('CommandExecution', '', privateText),
+        item('WebSearch', '', privateText),
+        item('AgentMessage', 'commentary', 'Проверяю'),
+        item('AgentMessage', 'final_answer', answer),
+        event('task_complete'),
+        '',
+      ].join('\n'),
+    );
+    final batch = scanner.poll(now);
+    expect(batch.map((e) => e.progress), [
+      'Выполнена команда',
+      'Завершён поиск',
+      'Проверяю',
+      null,
+    ]);
+    expect(batch.last.phase, CodexPhase.completed);
+    expect(batch.last.text, answer);
+    expect(batch.last.metadata, isTrue);
+    expect(
+      batch
+          .where((e) => e.phase == CodexPhase.progress)
+          .every((e) => e.text.isEmpty),
+      isTrue,
+    );
+    expect(scanner.poll(now), isEmpty);
+  });
+
+  test('only trusted local finals survive separate writes and stop metadata has no text', () {
+    final local = rollout(sessionA, [event('task_started')]);
+    final foreign = rollout(sessionB, [event('task_started')], cwd: root.path);
+    scanner.poll(now);
+    for (final file in [local, foreign]) {
+      append(
+        file,
+        item('AgentMessage', 'final_answer', 'Ответ\nс переносом') + '\n',
+      );
+    }
+    expect(scanner.poll(now).every((e) => e.text.isEmpty), isTrue);
+    for (final file in [local, foreign]) {
+      append(file, event('task_complete') + '\n');
+    }
+    final finished = scanner.poll(now);
+    expect(
+      finished.singleWhere((e) => e.id == id(sessionA)).text,
+      'Ответ\nс переносом',
+    );
+    expect(finished.singleWhere((e) => e.id == id(sessionB)).text, isEmpty);
+  });
+
+  test('a cancelled turn discards pending final text', () {
+    final file = rollout(sessionA, [event('task_started')]);
+    scanner.poll(now);
+    append(file, item('AgentMessage', 'final_answer', privateText) + '\n');
+    expect(scanner.poll(now), isEmpty);
+    append(file, event('turn_aborted') + '\n');
+    final cancelled = scanner.poll(now).single;
+    expect(cancelled.phase, CodexPhase.interrupted);
+    expect(cancelled.text, isEmpty);
+  });
+
   test('a standalone build with no trusted directory emits no free text', () {
     final bare = ActivityScanner(root);
     rollout(sessionA, [

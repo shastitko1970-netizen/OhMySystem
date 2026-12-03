@@ -4,12 +4,12 @@
 
 # IslandBot
 
-**Codex updates, music and a focus timer at the top of your Windows desktop.**
+**Follow Codex tasks, collect files and jot down notes without leaving your Windows desktop.**
 
 [![Platform](https://img.shields.io/badge/Windows-x64-91caff?style=flat-square)](#get-started)
 [![License](https://img.shields.io/badge/license-GPL--3.0-c7adff?style=flat-square)](LICENSE)
 
-[Download Windows x64 · 0.5.0](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.0/IslandBot-0.5.0-windows-x64.zip) · [Releases](https://github.com/shastitko1970-netizen/IslandBot/releases) · [Руководство на русском](docs/guide.ru.md) · [Spotify setup](docs/spotify.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
+[Download Windows x64 · 0.5.1](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.1/IslandBot-0.5.1-windows-x64.zip) · [Releases](https://github.com/shastitko1970-netizen/IslandBot/releases) · [Руководство на русском](docs/guide.ru.md) · [Spotify setup](docs/spotify.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
 
 </div>
 
@@ -33,17 +33,28 @@ This is a Windows x64 preview with a Russian interface. Extract the entire relea
 | To do this | Use |
 | --- | --- |
 | Show a hidden island | Click its tray icon or launch the executable again |
+| Open the workspace | Press **Ctrl+Alt+I**, click the grid next to the palette, or right-click the island or tray icon and select **Рабочая панель** |
+| Switch workspace tabs | **Ctrl+1** for sessions, **Ctrl+2** for files, **Ctrl+3** for notes |
+| Return to the island | Click **К островку** or press **Esc** |
 | Review a task | Select Codex, use the step arrows and click the counter to follow the latest update |
 | Control the current Windows player | Select the music note |
 | Browse Spotify | Select the music note, then Spotify. Use **К островку** or **Esc** to go back without signing out |
 | Change the look | Open the palette. Pick a theme or edit five colors with RGB or HEX |
 | Adjust idle behavior | Pick 15 seconds, 1 minute, 3 minutes or never. The main panel collapses after 20 idle seconds |
 
+### Workspace
+
+**Сессии · Sessions.** Search by project, task number, reply or step. Select a task to review its timestamped activity and copy an available answer. Pin tasks you want to keep at the top. Clearing history preserves pinned and running tasks. The journal holds up to 64 tasks, including up to 16 pins, with up to 96 steps and 65,536 characters of reply per task. It lives in memory until you quit. After 30 minutes of silence, a task is marked as having no updates.
+
+**Файлы · Files.** Drop files onto the island or click **Добавить**. The pocket holds up to 100 local file references until you quit. Drag a file out to copy it, reveal it in Explorer or copy its path. Select files to create a ZIP, or leave everything unselected to archive the whole pocket. Use a new ZIP filename. Duplicate names get numbered inside the archive. Removing a reference leaves the original intact. Folders, network paths and reparse points are unsupported.
+
+**Заметки · Notes.** Save a note or HTTP(S) link with **Ctrl+Enter**. Search, edit, pin, copy or undo a deletion. Links open in your default browser on request. Saved entries persist in plain text in `%LOCALAPPDATA%\IslandBot\notebook.json`. Keep sensitive information out of notes.
+
 ### Codex and privacy
 
-By default the app reads recent local Codex Desktop session files to show activity, project folder names and general actions. Select **Все проекты** in the Codex card to switch to hooks only. The local file format can change across Codex versions.
+By default the app reads recent local Codex Desktop session files to show activity, project folder names and general actions. Select **Все проекты** in the Codex card to switch to hooks only. **Switching off local monitoring clears the entire in-memory journal, including pins.** Click **Только хук** to resume monitoring. The local file format can change across Codex versions.
 
-Public progress messages are shown only for a matching project folder. The app detects an enclosing IslandBot checkout or uses the folder you explicitly set in `ISLANDBOT_PROJECT_ROOT`. A standalone build outside a checkout shows general actions by default. Up to 24 recent steps are held in memory. These previews can be visible during screen sharing.
+The local reader shows public progress messages and available final answers only for a matching project folder. It looks for an IslandBot checkout above the executable or uses the folder you explicitly set in `ISLANDBOT_PROJECT_ROOT`. A standalone build outside a checkout shows general actions by default. The compact card keeps up to 24 recent steps. Previews and replies can be visible during screen sharing.
 
 [Optional project hooks](tools/README.md) can also deliver the final response via a short-lived local file. No hooks are installed automatically.
 
@@ -62,12 +73,12 @@ flutter test --no-test-assets
 flutter build windows --release
 ```
 
-The complete bundle is in `build/windows/x64/runner/Release`. Release ZIPs are built and tested locally, then uploaded directly to GitHub Releases with a SHA-256 checksum.
+The complete bundle is in `build/windows/x64/runner/Release`. Releases are manual. Build and test locally, ZIP the contents of the release directory and upload the archive and its SHA-256 checksum directly to GitHub Releases. No GitHub Actions workflow publishes builds. Increment only the patch number for the next release, from `0.5.1` to `0.5.2`.
 
-To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.0/IslandBot-0.5.0-windows-x64.zip.sha256).
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.1/IslandBot-0.5.1-windows-x64.zip.sha256).
 
 ```powershell
-$zip = "IslandBot-0.5.0-windows-x64.zip"
+$zip = "IslandBot-0.5.1-windows-x64.zip"
 $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```
@@ -75,13 +86,14 @@ $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 ## Limitations and contributions
 
 - The primary monitor is the only supported display. Focus sessions reset when the app exits.
+- If another program owns **Ctrl+Alt+I**, use the grid or the context menu. The menu displays the shortcut only when Windows registered it successfully.
 - Flutter on Windows can crash while an accessibility client reads a changing interface. See [Flutter issue 195399](https://github.com/flutter/flutter/issues/195399). Relaunch IslandBot if it disappears.
 - Please include Windows version, scaling and reproduction steps in bug reports. Remove private messages, account names, local paths and credentials. For UI changes, include a screenshot and a reduced-motion check.
 
 ## Inspiration
 
 - [LaunchMe Notch](https://launchmeapp.com/notch/) inspired the expandable widgets and compact activities.
-- [Coucou](https://github.com/Louis-CFM/coucou) inspired the event-driven character and its reactions.
+- [Coucou](https://github.com/Louis-CFM/coucou) inspired the event-driven character, its reactions and the session board.
 - [Sileo](https://github.com/hiaaryan/sileo) informed the timing of shape and content transitions.
 - [Nusa](https://rama2555.github.io/nusa/) is a reference for compact Windows interactions.
 - [Grok](https://x.ai/grok) inspired the round silhouette and hands.

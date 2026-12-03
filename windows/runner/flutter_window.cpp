@@ -10,6 +10,7 @@
 #include "flutter/generated_plugin_registrant.h"
 #include "media_bridge.h"
 #include "spotify_storage.h"
+#include "workspace_bridge.h"
 #include "resource.h"
 
 namespace {
@@ -18,6 +19,7 @@ constexpr UINT kMenuMessage = WM_APP + 2;
 constexpr UINT_PTR kRetryTray = WM_APP + 3;
 constexpr UINT kToggle = 1;
 constexpr UINT kExit = 2;
+constexpr UINT kWorkspace = 3;
 constexpr int kTopGap = 10;
 
 // Blend the horizontal outline at each row. The inverse cosine describes
@@ -142,11 +144,22 @@ void FlutterWindow::ToggleVisibility() {
   }
 }
 
+void FlutterWindow::OpenWorkspace() {
+  if (!workspace_ || workspace_->busy()) return;
+  RestoreIsland();
+  workspace_->Open();
+}
+
 void FlutterWindow::ShowMenu() {
   POINT cursor{};
   GetCursorPos(&cursor);
   HMENU menu = CreatePopupMenu();
   if (!menu) return;
+  AppendMenuW(menu, MF_STRING, kWorkspace,
+              workspace_ && workspace_->hotkey_ready()
+                  ? L"Рабочая панель\tCtrl+Alt+I"
+                  : L"Рабочая панель");
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (tray_.hWnd ? MF_ENABLED : MF_GRAYED), kToggle,
               IsWindowVisible(GetHandle()) ? L"Скрыть" : L"Показать");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -156,6 +169,7 @@ void FlutterWindow::ShowMenu() {
       cursor.y, GetHandle(), nullptr);
   DestroyMenu(menu);
   PostMessage(GetHandle(), WM_NULL, 0, 0);
+  if (selection == kWorkspace) OpenWorkspace();
   if (selection == kToggle) ToggleVisibility();
   if (selection == kExit) PostMessage(GetHandle(), WM_CLOSE, 0, 0);
 }
@@ -178,6 +192,9 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  workspace_ = std::make_unique<WorkspaceBridge>(
+      flutter_controller_->engine()->messenger(), GetHandle(),
+      flutter_controller_->view()->GetNativeWindow());
   media_ = std::make_unique<MediaBridge>(flutter_controller_->engine()->messenger());
   spotify_storage_ = std::make_unique<flutter::MethodChannel<>>(
       flutter_controller_->engine()->messenger(), "island/spotify-storage",
@@ -238,6 +255,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  workspace_.reset();
   if (spotify_storage_) {
     spotify_storage_->SetMethodCallHandler(nullptr);
     spotify_storage_.reset();
@@ -268,6 +286,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
   switch (message) {
+    case WM_HOTKEY:
+      if (wparam == WorkspaceBridge::kHotkey) {
+        OpenWorkspace();
+        return 0;
+      }
+      break;
+    case WM_CLOSE:
+      if (workspace_ && workspace_->busy()) return 0;
+      break;
     case WM_TIMER:
       if (wparam == kRetryTray) {
         if (flutter_controller_) AddTrayIcon();

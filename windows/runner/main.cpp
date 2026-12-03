@@ -1,6 +1,7 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
+#include <ole2.h>
 
 #include "flutter_window.h"
 #include "utils.h"
@@ -45,9 +46,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
-  // Initialize COM, so that it is available for use in the library and/or
-  // plugins.
-  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  // RegisterDragDrop requires OLE on the UI thread, not just an STA.
+  if (FAILED(OleInitialize(nullptr))) {
+    CloseHandle(restore);
+    return EXIT_FAILURE;
+  }
 
   flutter::DartProject project(L"data");
 
@@ -60,7 +63,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!window.Create(L"IslandBot", {0, 0},
                      {FlutterWindow::kWidth, FlutterWindow::kHeight})) {
     CloseHandle(restore);
-    ::CoUninitialize();
+    OleUninitialize();
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
@@ -72,6 +75,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   const int status = RunWindowLoop(window, restore);
   if (SUCCEEDED(restart)) UnregisterApplicationRestart();
   CloseHandle(restore);
-  ::CoUninitialize();
+  OleUninitialize();
   return status;
 }

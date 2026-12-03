@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'spotify_panel.dart';
+import 'workspace.dart';
+import 'session_board.dart';
+import 'pocket.dart';
 import 'codex_activity.dart';
 import 'activity_card.dart';
 import 'island_tabs.dart';
@@ -143,7 +146,21 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   Color get ink => prefs.colors.text;
   Color get onAccent =>
       accent.computeLuminance() > 0.179 ? Colors.black : Colors.white;
-  bool get editor => spotify || settings;
+  final journal = SessionJournal();
+  final pocket = Pocket();
+  final section = ValueNotifier<int>(0);
+  bool deskOpen = false;
+  String? completedId;
+  bool get editor => spotify || settings || deskOpen;
+  void openWorkspace() {
+    if (!expanded) toggle();
+    if (!deskOpen || sheet.status == AnimationStatus.reverse) {
+      showSheet(true, workspace: true);
+    } else {
+      unawaited(Desktop.interactive(true));
+    }
+  }
+
   bool settings = false, hovering = false, settling = false;
   Future<void> writes = Future.value();
   Timer? idle;
@@ -162,6 +179,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         (id, _) => metadataIds.contains(id) && !hooks.contains(id),
       );
       metadataIds.clear();
+      journal.clear();
       summaries.clear();
       history.clear();
       lastSteps = [];
@@ -170,16 +188,18 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     }
   }
 
-  Future<void> musicWindow(
+  Future<void> showSheet(
     bool open, {
     bool appearance = false,
+    bool workspace = false,
     bool preview = false,
   }) async {
     FocusManager.instance.primaryFocus?.unfocus();
     if (open) {
       idle?.cancel();
       setState(() {
-        spotify = !appearance;
+        deskOpen = workspace;
+        spotify = !appearance && !workspace;
         settings = appearance;
       });
       unawaited(Desktop.interactive(true));
@@ -192,7 +212,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     }
     if (sheet.status == AnimationStatus.reverse) return;
     unawaited(Desktop.interactive(false));
-    if (!appearance) {
+    if (spotify) {
       setState(() {
         media = false;
         codex = busy || unread;
@@ -211,6 +231,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     if (!mounted) return;
     setState(() {
       settings = false;
+      deskOpen = false;
       spotify = false;
     });
     resize();
@@ -308,9 +329,21 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void onCodex(CodexEvent event) {
     if (!mounted || (event.metadata && !prefs.desktopStatus)) return;
     final id = event.id;
-    if (finished.contains(id) &&
-        (event.metadata || event.phase == CodexPhase.started))
+    journal.record(event);
+    if (finished.contains(id)) {
+      if (completedId == id &&
+          event.phase == CodexPhase.completed &&
+          event.text.trim().isNotEmpty &&
+          (!event.metadata ||
+              reply == null ||
+              reply == 'Codex завершил ответ. Текст недоступен.')) {
+        setState(() {
+          reply = event.text;
+          statusOnly = false;
+        });
+      }
       return;
+    }
     if (event.phase == CodexPhase.progress) {
       if (active.containsKey(id))
         setState(() {
@@ -343,7 +376,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       }
     } else {
       final steps = history.remove(id);
-      if (steps != null) lastSteps = steps;
+      lastSteps = steps ?? [];
+      completedId = id;
       clearNotice();
       summaries.remove(id);
       hooks.remove(id);
@@ -359,6 +393,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           return;
         case CodexPhase.started:
           if (!busy) {
+            completedId = null;
             unread = false;
             interrupted = false;
             reply = null;
@@ -371,17 +406,16 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           active.remove(event.id);
           interrupted = true;
           receivedAt = now;
-          unread = !expanded || !codex || settings || media;
+          unread = !expanded || !codex || editor || media;
         case CodexPhase.completed:
           active.remove(event.id);
           interrupted = false;
           receivedAt = now;
+          reply = event.text.trim().isEmpty ? null : event.text;
           statusOnly = event.metadata && reply == null;
           if (!event.metadata)
-            reply = event.text.trim().isEmpty
-                ? 'Codex завершил ответ. Текст недоступен.'
-                : event.text;
-          unread = !expanded || !codex || settings || media;
+            reply ??= 'Codex завершил ответ. Текст недоступен.';
+          unread = !expanded || !codex || editor || media;
       }
       wake();
       if (!expanded) {
@@ -399,6 +433,15 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     sheet.addListener(resize);
     motion.addStatusListener((status) {
       if (status == AnimationStatus.dismissed && !settling && !expanded) arm();
+    });
+    workspaceChannel.setMethodCallHandler((call) async {
+      if (!mounted) return;
+      if (call.method == 'openWorkspace') openWorkspace();
+      if (call.method == 'filesDropped' && call.arguments is List) {
+        section.value = 1;
+        openWorkspace();
+        await pocket.add((call.arguments as List).whereType<String>());
+      }
     });
     Desktop.channel.setMethodCallHandler((call) async {
       if (mounted && call.method == 'wake') {
@@ -431,6 +474,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             if (now.difference(summaries[id]?.at ?? start) <
                 const Duration(minutes: 30))
               return false;
+            journal.expire(id);
             history.remove(id);
             metadataIds.remove(id);
             summaries.remove(id);
@@ -454,18 +498,16 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   void resize() {
-    if (editor) {
-      Desktop.shape(380 + 120 * sheetT, 200 + 290 * sheetT);
-      return;
-    }
+    final t = editor ? sheetT : 0.0;
     final d = drop;
     // Draw in the sides first, then let the bead settle against the edge.
     final squeeze = Curves.easeOut.transform(d);
     final stretch = 4 * d * (1 - d);
     Desktop.shape(
-      156 + 224 * progress.value - 110 * squeeze + 204 * banner,
-      48 + 152 * progress.value - 34 * d + stretch * 3,
-      drop: d,
+      (156 + 224 * progress.value - 110 * squeeze + 204 * banner) * (1 - t) +
+          500 * t,
+      (48 + 152 * progress.value - 34 * d + stretch * 3) * (1 - t) + 490 * t,
+      drop: d * (1 - t),
     );
   }
 
@@ -493,6 +535,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   @override
   void dispose() {
     idle?.cancel();
+    workspaceChannel.setMethodCallHandler(null);
+    pocket.dispose();
+    journal.dispose();
+    section.dispose();
     Desktop.channel.setMethodCallHandler(null);
     hideComment?.cancel();
     movement.removeListener(resize);
@@ -921,7 +967,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             const Spacer(),
             touch(
               'Оформление',
-              () => musicWindow(true, appearance: true),
+              () => showSheet(true, appearance: true),
               SizedBox.square(
                 dimension: 34,
                 child: Icon(Icons.palette_outlined, color: accent, size: 19),
@@ -929,11 +975,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               color: settings ? accent.withValues(alpha: 0.13) : null,
             ),
             touch(
-              'Меню',
-              Desktop.menu,
+              'Рабочая панель',
+              openWorkspace,
               SizedBox.square(
                 dimension: 34,
-                child: Icon(Icons.more_horiz_rounded, color: muted, size: 20),
+                child: Icon(Icons.grid_view_rounded, color: muted, size: 20),
               ),
             ),
             touch(
@@ -992,7 +1038,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                       ? MediaPanel(
                           accent: accent,
                           colors: prefs.colors,
-                          openSpotify: () => musicWindow(true),
+                          openSpotify: () => showSheet(true),
                         )
                       : codex
                       ? codexPanel()
@@ -1022,23 +1068,30 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                   child: CallbackShortcuts(
                     bindings: {
                       const SingleActivator(LogicalKeyboardKey.escape): () =>
-                          musicWindow(false, appearance: settings),
+                          showSheet(false, appearance: settings),
                     },
                     child: Focus(
                       autofocus: true,
-                      child: settings
+                      child: deskOpen
+                          ? WorkspacePanel(
+                              colors: prefs.colors,
+                              journal: journal,
+                              pocket: pocket,
+                              section: section,
+                              onClose: () => showSheet(false),
+                            )
+                          : settings
                           ? Appearance(
                               preferences: prefs,
                               change: configure,
                               preview: () {
-                                musicWindow(
+                                showSheet(
                                   false,
                                   appearance: true,
                                   preview: true,
                                 );
                               },
-                              onClose: () =>
-                                  musicWindow(false, appearance: true),
+                              onClose: () => showSheet(false, appearance: true),
                             )
                           : SpotifyPanel(
                               preferences: prefs,
@@ -1048,7 +1101,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                                   : unread
                                   ? 'Codex · готово'
                                   : null,
-                              onClose: () => musicWindow(false),
+                              onClose: () => showSheet(false),
                             ),
                     ),
                   ),

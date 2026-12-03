@@ -50,6 +50,43 @@ void main() {
   }
 
   testWidgets(
+    'workspace opens from the bead, receives drops and returns to island',
+    (tester) async {
+      await launch(tester);
+      tester.view.physicalSize = const Size(500, 500);
+      await tester.pump(const Duration(seconds: 16));
+      await animate(tester);
+      expect(shapes.last, [46.0, 14.0, 1.0]);
+      Future<void> dispatch(String name, [Object? args]) async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'island/workspace',
+          const StandardMethodCodec().encodeMethodCall(MethodCall(name, args)),
+          (_) {},
+        );
+        await animate(tester);
+      }
+
+      await dispatch('openWorkspace');
+      expect(shapes.last, [500.0, 490.0]);
+      expect(find.text('К островку'), findsOneWidget);
+      events.add(const CodexEvent('workspace-turn', CodexPhase.started));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('IslandBot  #'), findsOneWidget);
+      await dispatch('filesDropped', <String>[]);
+      expect(find.text('Перетащите файлы сюда'), findsOneWidget);
+      await tester.tap(find.text('Сессии'));
+      await animate(tester);
+      expect(find.textContaining('IslandBot  #'), findsOneWidget);
+      await tester.tap(find.text('К островку'));
+      await animate(tester);
+      expect(shapes.last, [380.0, 200.0]);
+      expect(find.byIcon(Icons.grid_view_rounded), findsOneWidget);
+      await finish(tester);
+    },
+  );
+
+  testWidgets(
     'Codex progress wakes the island and keeps parallel turns separate',
     (tester) async {
       await launch(tester);
