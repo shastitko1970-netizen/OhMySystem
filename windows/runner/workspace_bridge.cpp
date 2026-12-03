@@ -1,4 +1,5 @@
 #include "workspace_bridge.h"
+#include "codex_paste.h"
 
 #include <flutter/standard_method_codec.h>
 #include <ole2.h>
@@ -8,6 +9,7 @@
 #include <wrl/client.h>
 #include <wrl/implements.h>
 
+#include <cstring>
 #include <string>
 
 namespace {
@@ -111,14 +113,89 @@ bool Reveal(const std::wstring& path) {
   return SUCCEEDED(result);
 }
 
-bool DragOut(HWND window, const std::wstring& path) {
-  if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return false;
-  ComPtr<IShellItem> item;
+// Ownership passes to the clipboard or shell only on successful publication.
+class TransferBlock {
+ public:
+  TransferBlock(CLIPFORMAT format, const void* bytes, size_t length)
+      : format_(format) {
+    const size_t prefix = format == CF_HDROP ? sizeof(DROPFILES) : 0;
+    handle_ = GlobalAlloc(GHND, prefix + length);
+    if (!handle_) return;
+    auto* buffer = static_cast<BYTE*>(GlobalLock(handle_));
+    if (!buffer) {
+      GlobalFree(handle_);
+      handle_ = nullptr;
+      return;
+    }
+    if (format == CF_HDROP) {
+      auto* drop = reinterpret_cast<DROPFILES*>(buffer);
+      drop->pFiles = sizeof(DROPFILES);
+      drop->fWide = TRUE;
+    }
+    std::memcpy(buffer + prefix, bytes, length);
+    GlobalUnlock(handle_);
+  }
+  TransferBlock(const TransferBlock&) = delete;
+  TransferBlock& operator=(const TransferBlock&) = delete;
+  ~TransferBlock() {
+    if (handle_) GlobalFree(handle_);
+  }
+  bool ready() const { return format_ && handle_; }
+  bool Publish() {
+    if (!SetClipboardData(format_, handle_)) return false;
+    handle_ = nullptr;
+    return true;
+  }
+  bool Attach(IDataObject* data) {
+    STGMEDIUM medium{};
+    medium.tymed = TYMED_HGLOBAL;
+    medium.hGlobal = handle_;
+    FORMATETC descriptor{format_, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    if (FAILED(data->SetData(&descriptor, &medium, TRUE))) return false;
+    handle_ = nullptr;
+    return true;
+  }
+
+ private:
+  CLIPFORMAT format_;
+  HGLOBAL handle_ = nullptr;
+};
+
+bool TransferFiles(HWND window, const Files* files, DWORD* clipboard_sequence) {
+  if (!files || files->empty() || files->size() > 100) return false;
+  if (!clipboard_sequence && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return false;
+
+  // CF_HDROP carries absolute paths, including selections from different
+  // folders. Each name ends with a NUL, followed by an extra list terminator.
+  std::wstring names;
+  for (const auto& value : *files) {
+    const auto* file = std::get_if<std::string>(&value);
+    if (!file || file->empty() || file->size() > 32767 * 4) return false;
+    const std::wstring path(winrt::to_hstring(*file));
+    if (path.size() > 32767 || !LocalFile(path)) return false;
+    names.append(path);
+    names.push_back(L'\0');
+  }
+  const auto preferred = static_cast<CLIPFORMAT>(
+      RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT));
+  const DWORD desired = DROPEFFECT_COPY;
+  TransferBlock paths(CF_HDROP, names.c_str(), (names.size() + 1) * sizeof(wchar_t));
+  TransferBlock action(preferred, &desired, sizeof(desired));
+  if (!paths.ready() || !action.ready()) return false;
+  if (clipboard_sequence) {
+    // Prepare both blocks before touching the clipboard. Keep file paste
+    // unambiguous for editors that would otherwise prefer plain text.
+    if (!OpenClipboard(window)) return false;
+    const bool copied = EmptyClipboard() && paths.Publish() && action.Publish();
+    if (copied) *clipboard_sequence = GetClipboardSequenceNumber();
+    return CloseClipboard() && copied;
+  }
   ComPtr<IDataObject> data;
-  if (FAILED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item))) ||
-      FAILED(item->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data)))) {
+  if (FAILED(SHCreateDataObject(nullptr, 0, nullptr, nullptr, IID_PPV_ARGS(&data))) ||
+      !paths.Attach(data.Get()) || !action.Attach(data.Get())) {
     return false;
   }
+  if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return false;
   DWORD effect = DROPEFFECT_NONE;
   const HRESULT result = SHDoDragDrop(window, data.Get(), nullptr,
                                       DROPEFFECT_COPY, &effect);
@@ -215,11 +292,24 @@ WorkspaceBridge::WorkspaceBridge(flutter::BinaryMessenger* messenger, HWND owner
         result->Success(Value(PickFiles(owner_)));
       } else if (method == "saveZip") {
         result->Success(SaveZip(owner_));
-      } else if (method == "reveal" || method == "dragFile") {
+      } else if (method == "copyFiles" || method == "dragFiles" ||
+                 method == "pasteToCodex") {
+        DWORD sequence = 0;
+        const bool ok = TransferFiles(owner_, std::get_if<Files>(call.arguments()),
+                                      method == "dragFiles" ? nullptr : &sequence);
+        if (method == "pasteToCodex") {
+          const bool pasted = ok && sequence && PasteIntoCodex(owner_, sequence);
+          result->Success(Value(std::string(!ok ? "failed" : pasted ? "pasted" : "copied")));
+        } else {
+          result->Success(Value(ok));
+        }
+      } else if (method == "dragFile") {
+        const Files single{call.arguments() ? *call.arguments() : Value()};
+        result->Success(Value(TransferFiles(owner_, &single, nullptr)));
+      } else if (method == "reveal") {
         const auto* arg = std::get_if<std::string>(call.arguments());
         const std::wstring path = arg ? std::wstring(winrt::to_hstring(*arg)) : L"";
-        result->Success(Value(LocalFile(path) &&
-            (method == "reveal" ? Reveal(path) : DragOut(owner_, path))));
+        result->Success(Value(LocalFile(path) && Reveal(path)));
       } else {
         result->NotImplemented();
       }

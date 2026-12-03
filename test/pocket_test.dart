@@ -42,6 +42,56 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test(
+    'Codex uses one file or an explicit selection, never an unselected batch',
+    () async {
+      final calls = <String>[];
+      final batches = <List<String>>[];
+      messenger.setMockMethodCallHandler(workspaceChannel, (call) async {
+        calls.add(call.method);
+        batches.add((call.arguments as List).cast<String>());
+        return call.method == 'pasteToCodex'
+            ? (calls.length == 1 ? 'copied' : 'pasted')
+            : true;
+      });
+      await pocket.add([first.path]);
+      await pocket.transfer(codex: true);
+      expect(pocket.message, contains('Ctrl+V'));
+      await pocket.add([second.path]);
+      await pocket.transfer(codex: true);
+      expect(calls, hasLength(1));
+      pocket.choose(second.path);
+      await pocket.transfer(codex: true);
+      expect(pocket.message, contains('без отправки'));
+      await pocket.transfer(dragPath: first.path);
+      pocket.choose(first.path);
+      await pocket.transfer(dragPath: second.path);
+      await pocket.transfer();
+      expect(calls, [
+        'pasteToCodex',
+        'pasteToCodex',
+        'dragFiles',
+        'dragFiles',
+        'copyFiles',
+      ]);
+      expect(batches, [
+        [first.path],
+        [second.path],
+        [first.path],
+        [second.path, first.path],
+        [second.path, first.path],
+      ]);
+    },
+  );
+
+  test('failed native transfer does not claim a successful paste', () async {
+    await pocket.add([first.path]);
+    messenger.setMockMethodCallHandler(workspaceChannel, (_) async => 'failed');
+    await pocket.transfer(codex: true);
+    expect(pocket.message, contains('Не удалось'));
+    expect(pocket.transferring, isFalse);
+    expect(pocket.items.single.path, first.path);
+  });
   group('Pocket ZIP', () {
     test('flat case-insensitive collision handling preserves every byte and extension', () async {
       final reserved = await make('gamma/Отчёт (2).txt', [99]);

@@ -172,6 +172,60 @@ class Pocket extends ChangeNotifier {
     }
   }
 
+  bool transferring = false;
+  List<String> get transferSelection => _items
+      .where((f) => selected.contains(f.path) || _items.length == 1)
+      .map((f) => f.path)
+      .toList();
+
+  Future<void> transfer({String? dragPath, bool codex = false}) async {
+    if (transferring) return;
+    final files = dragPath == null || selected.contains(dragPath)
+        ? transferSelection
+        : [dragPath];
+    if (files.isEmpty) {
+      message = 'Выберите файлы для вставки';
+      _change();
+      return;
+    }
+    transferring = true;
+    message = null;
+    _change();
+    try {
+      if (dragPath != null) {
+        final dropped = await workspaceChannel.invokeMethod<bool>(
+          'dragFiles',
+          files,
+        );
+        if (dropped != true)
+          message = 'Перенос отменён. Можно скопировать файлы.';
+      } else if (codex) {
+        final result = await workspaceChannel.invokeMethod<String>(
+          'pasteToCodex',
+          files,
+        );
+        message = switch (result) {
+          'pasted' => 'Проверьте черновик Codex · без отправки',
+          'copied' => 'Файлы скопированы. В чате Codex нажмите Ctrl+V',
+          _ => 'Не удалось скопировать. Проверьте доступ к файлам.',
+        };
+      } else {
+        final copied = await workspaceChannel.invokeMethod<bool>(
+          'copyFiles',
+          files,
+        );
+        message = copied == true
+            ? 'Файлы скопированы · вставьте через Ctrl+V'
+            : 'Не удалось скопировать. Проверьте доступ к файлам.';
+      }
+    } on Exception {
+      message = 'Не удалось передать файлы. Попробуйте снова.';
+    } finally {
+      transferring = false;
+      _change();
+    }
+  }
+
   Future<void> archive() async {
     if (busy || _items.isEmpty) return;
     final files = _items
@@ -275,7 +329,7 @@ class PocketPanel extends StatelessWidget {
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onPanStart: (_) => pocket.use('dragFile', f.path),
+              onPanStart: (_) => pocket.transfer(dragPath: f.path),
               child: InkWell(
                 onTap: () => pocket.choose(f.path),
                 borderRadius: BorderRadius.circular(14),
@@ -401,7 +455,7 @@ class PocketPanel extends StatelessWidget {
                 Icons.add_rounded,
                 'Добавить',
                 pocket.pick,
-                primary: true,
+                primary: files.isEmpty,
               ),
             ],
           ),
@@ -444,7 +498,7 @@ class PocketPanel extends StatelessWidget {
                         ),
                         const SizedBox(height: 7),
                         Text(
-                          'Можно бросить прямо на таблетку,\nа затем забрать в другое окно.',
+                          'Бросьте файл на таблетку и нажмите «В Codex»,\nчтобы вставить его в открытый чат.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: colors.muted,
@@ -461,6 +515,44 @@ class PocketPanel extends StatelessWidget {
                     itemCount: files.length,
                   ),
           ),
+          if (files.isNotEmpty) ...[
+            const SizedBox(height: 9),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    pocket.transferSelection.isEmpty
+                        ? 'Выберите файлы для чата'
+                        : 'В черновик · ${pocket.transferSelection.length}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colors.muted, fontSize: 12),
+                  ),
+                ),
+                Tooltip(
+                  message: 'Скопировать файлы в буфер обмена',
+                  child: _action(
+                    Icons.content_copy_rounded,
+                    'Копировать',
+                    pocket.transferring ? null : () => pocket.transfer(),
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Tooltip(
+                  message:
+                      'Вставить через буфер обмена в открытый чат без отправки',
+                  child: _action(
+                    Icons.terminal_rounded,
+                    'В Codex',
+                    pocket.transferring
+                        ? null
+                        : () => pocket.transfer(codex: true),
+                    primary: true,
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 6),
           SizedBox(
             height: 33,

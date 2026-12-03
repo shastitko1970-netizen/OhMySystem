@@ -7,46 +7,59 @@ import 'package:material_ui/material_ui.dart';
 
 const _channel = MethodChannel('island/media');
 
-class MediaPanel extends StatefulWidget {
-  const MediaPanel({
-    super.key,
-    required this.accent,
-    this.openSpotify,
-    this.colors = const IslandColors(),
-  });
-  final VoidCallback? openSpotify;
-  final IslandColors colors;
-  final Color accent;
-
-  @override
-  State<MediaPanel> createState() => _MediaPanelState();
-}
-
-class _MediaPanelState extends State<MediaPanel> {
+/// A single poller is shared by the pill, the activity strip and the full player.
+class MediaController extends ChangeNotifier {
   Timer? _refresh;
   Map<String, Object?>? _track;
-  bool _visible = false, _busy = false, _loading = true, _error = false;
+  bool _running = false, _busy = false, _loading = true, _error = false;
+  bool _disposed = false;
+  bool _polling = false;
+  String? _queued;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final visible = TickerMode.valuesOf(context).enabled;
-    if (_visible == visible) return;
-    _visible = visible;
-    _refresh?.cancel();
-    if (_visible) unawaited(_request());
+  Map<String, Object?>? get track => _track;
+  bool get busy => _busy;
+  bool get loading => _loading;
+  bool get error => _error;
+
+  void start() {
+    if (_running || _disposed) return;
+    _running = true;
+    unawaited(request());
   }
 
-  Future<void> _request([String method = 'current']) async {
-    if (!_visible || _busy) return;
+  void stop() {
+    _running = false;
+    _queued = null;
+    _refresh?.cancel();
+  }
+
+  Future<void> request([String method = 'current']) async {
+    if (!_running) return;
+    if (_busy) {
+      if (_polling && method != 'current' && _track != null) _queued ??= method;
+      return;
+    }
     _refresh?.cancel();
     _busy = true;
+    _polling = method == 'current';
+    final previous = _track;
+    final known = previous != null && previous['artwork'] is Uint8List
+        ? previous['artworkId']
+        : null;
     Map<String, Object?>? result;
     var failed = false;
     try {
-      result = await _channel
-          .invokeMapMethod<String, Object?>(method)
+      final reply = await _channel
+          .invokeMapMethod<String, Object?>(method, known)
           .timeout(const Duration(seconds: 5));
+      if (reply != null) {
+        result = Map.of(reply);
+        if (known != null &&
+            reply['artworkId'] == known &&
+            reply['artwork'] == null) {
+          result['artwork'] = previous!['artwork'];
+        }
+      }
     } on PlatformException {
       failed = true;
     } on MissingPluginException {
@@ -55,22 +68,141 @@ class _MediaPanelState extends State<MediaPanel> {
       failed = true;
     }
     _busy = false;
-    if (!mounted || !_visible) return;
-    setState(() {
-      _track = result;
-      _loading = false;
-      _error = failed;
-    });
+    _polling = false;
+    final queued = _queued;
+    _queued = null;
+    if (!_running) return;
+    _track = result;
+    _loading = false;
+    _error = failed;
     // Only repeat reads. A failed playback command must not be retried.
     _refresh = Timer(
       Duration(seconds: result?['playing'] == true ? 1 : 3),
-      _request,
+      request,
     );
+    notifyListeners();
+    // Keep one tap across a periodic read, but never redirect it to a new
+    // player or reverse a play/pause change made elsewhere during that read.
+    if (queued != null &&
+        previous != null &&
+        result != null &&
+        previous['sessionId'] != null &&
+        previous['sessionId'] == result['sessionId'] &&
+        previous['title'] == result['title'] &&
+        previous['artist'] == result['artist'] &&
+        (queued != 'toggle' || previous['playing'] == result['playing'])) {
+      await request(queued);
+    }
   }
 
   @override
   void dispose() {
-    _refresh?.cancel();
+    stop();
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+class MediaArtwork extends StatelessWidget {
+  const MediaArtwork({
+    super.key,
+    required this.track,
+    required this.accent,
+    this.size = 42,
+  });
+  final Map<String, Object?>? track;
+  final Color accent;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = track?['artwork'];
+    final placeholder = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            accent.withValues(alpha: .26),
+            accent.withValues(alpha: .06),
+          ],
+        ),
+      ),
+      child: Center(
+        child: Icon(Icons.music_note_rounded, size: size * .62, color: accent),
+      ),
+    );
+    return SizedBox.square(
+      dimension: size,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * .28),
+        child:
+            bytes is Uint8List &&
+                bytes.isNotEmpty &&
+                bytes.length <= 2 * 1024 * 1024
+            ? Image.memory(
+                bytes,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                cacheWidth: 144,
+                cacheHeight: 144,
+                errorBuilder: (_, _, _) => placeholder,
+              )
+            : placeholder,
+      ),
+    );
+  }
+}
+
+class MediaPanel extends StatefulWidget {
+  const MediaPanel({
+    super.key,
+    required this.accent,
+    this.openSpotify,
+    this.controller,
+    this.colors = const IslandColors(),
+  });
+  final VoidCallback? openSpotify;
+  final MediaController? controller;
+  final IslandColors colors;
+  final Color accent;
+
+  @override
+  State<MediaPanel> createState() => _MediaPanelState();
+}
+
+class _MediaPanelState extends State<MediaPanel> {
+  MediaController? _owned;
+  MediaController get _controller =>
+      widget.controller ?? (_owned ??= MediaController());
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncVisibility();
+  }
+
+  @override
+  void didUpdateWidget(covariant MediaPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller == oldWidget.controller) return;
+    _owned?.dispose();
+    _owned = null;
+    _syncVisibility();
+  }
+
+  void _syncVisibility() {
+    if (widget.controller != null) return;
+    if (TickerMode.valuesOf(context).enabled) {
+      _controller.start();
+    } else {
+      _owned?.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _owned?.dispose();
     super.dispose();
   }
 
@@ -79,26 +211,7 @@ class _MediaPanelState extends State<MediaPanel> {
         maxScaleFactor: 1.5,
         child: Row(
           children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    widget.accent.withValues(alpha: 0.26),
-                    widget.accent.withValues(alpha: 0.06),
-                  ],
-                ),
-              ),
-              child: Icon(
-                Icons.music_note_rounded,
-                size: 26,
-                color: widget.accent,
-              ),
-            ),
+            MediaArtwork(track: _controller.track, accent: widget.accent),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -188,7 +301,7 @@ class _MediaPanelState extends State<MediaPanel> {
             : Colors.transparent,
         child: InkWell(
           customBorder: const CircleBorder(),
-          onTap: enabled ? () => _request(method) : null,
+          onTap: enabled ? () => _controller.request(method) : null,
           child: SizedBox.square(
             dimension: 38,
             child: Icon(
@@ -232,19 +345,24 @@ class _MediaPanelState extends State<MediaPanel> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final track = _track;
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: _controller, builder: (_, _) => _content());
+
+  Widget _content() {
+    final track = _controller.track;
+    final loading = _controller.loading;
+    final error = _controller.error;
     if (track == null) {
       return Center(
         child: _heading(
-          _loading
+          loading
               ? 'Ищу плеер…'
-              : _error
+              : error
               ? 'Плеер недоступен'
               : 'Нет активного плеера',
-          _loading
+          loading
               ? 'Мультимедиа Windows'
-              : _error
+              : error
               ? 'Повторю через пару секунд'
               : 'Включите музыку или видео',
         ),

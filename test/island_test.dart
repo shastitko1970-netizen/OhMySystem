@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:island_bot/desktop.dart';
@@ -34,6 +35,10 @@ void main() {
           if (call.method == 'shape') shapes.add(call.arguments as List);
           return null;
         },
+      );
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('island/media'),
+        (_) async => null,
       );
       await tester.pumpWidget(IslandApp(events: events.stream));
       expect(shapes.last, [156.0, 48.0]);

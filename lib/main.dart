@@ -18,6 +18,7 @@ import 'desktop.dart';
 import 'focus_timer.dart';
 import 'mascot.dart';
 import 'media_panel.dart';
+import 'live_activities.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -102,7 +103,83 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     duration: const Duration(milliseconds: 460),
     reverseDuration: const Duration(milliseconds: 360),
   );
-  late final movement = Listenable.merge([progress, sleep, notice]);
+  AnimationController _liveMotion() => AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 300),
+  );
+  late final musicMotion = _liveMotion();
+  late final focusMotion = _liveMotion();
+  late final shelfMotion = _liveMotion();
+  late final movement = Listenable.merge([
+    progress,
+    sleep,
+    notice,
+    musicMotion,
+    focusMotion,
+    shelfMotion,
+  ]);
+  final playback = MediaController();
+  bool get focusLive =>
+      timer.running || timer.remaining != Duration(minutes: timer.minutes);
+  bool get showFocus => (codex || media) && focusLive;
+  bool get showMusic => !media && playback.track != null;
+  bool get showTask =>
+      !codex && (busy || unread) && (media || focusLive || showMusic);
+  double get musicWidth =>
+      Curves.easeInOutCubic.transform(musicMotion.value) * 104;
+  double get focusWidth =>
+      Curves.easeInOutCubic.transform(focusMotion.value) * 76;
+  double get messageWidth => (344 - musicWidth - focusWidth).clamp(0.0, 204.0);
+  double get extraWidth =>
+      (musicWidth + focusWidth) * (1 - progress.value) + messageWidth * banner;
+  double get shelfHeight =>
+      Curves.easeInOutCubic.transform(shelfMotion.value) * 44;
+
+  void syncActivities() {
+    void target(AnimationController c, bool visible) {
+      if (reduced) {
+        if (c.value != (visible ? 1 : 0)) c.value = visible ? 1 : 0;
+      } else if (visible != c.isForwardOrCompleted) {
+        if (visible) {
+          c.forward();
+        } else {
+          c.reverse();
+        }
+      }
+    }
+
+    target(musicMotion, playback.track != null);
+    target(focusMotion, (busy || unread) && focusLive);
+    target(shelfMotion, showFocus || showMusic || showTask);
+  }
+
+  void changeActivities(VoidCallback update) {
+    setState(update);
+    syncActivities();
+  }
+
+  void selectActivity(int i) {
+    if (!expanded) toggle();
+    changeActivities(() {
+      media = i == 2;
+      codex = i == 1;
+      if (codex) unread = false;
+    });
+  }
+
+  String? lastTrack;
+  void playbackChanged() {
+    if (!mounted) return;
+    final track = playback.track;
+    final title = track != null && track['playing'] == true
+        ? track['title']?.toString()
+        : null;
+    changeActivities(() {
+      if (!expanded && title != null && title != lastTrack) wake();
+      lastTrack = title;
+    });
+  }
+
   double get sheetT => Curves.easeInOutCubicEmphasized.transform(sheet.value);
   double get banner =>
       Curves.easeInOutCubicEmphasized.transform(notice.value) *
@@ -213,7 +290,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     if (sheet.status == AnimationStatus.reverse) return;
     unawaited(Desktop.interactive(false));
     if (spotify) {
-      setState(() {
+      changeActivities(() {
         media = false;
         codex = busy || unread;
         unread = false;
@@ -385,7 +462,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       finished.add(id);
       if (finished.length > 512) finished.remove(finished.first);
     }
-    setState(() {
+    changeActivities(() {
       now = DateTime.now();
       stale = false;
       switch (event.phase) {
@@ -430,6 +507,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     movement.addListener(resize);
+    playback.addListener(playbackChanged);
     sheet.addListener(resize);
     motion.addStatusListener((status) {
       if (status == AnimationStatus.dismissed && !settling && !expanded) arm();
@@ -451,7 +529,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     });
     arm();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) resize();
+      if (mounted) {
+        resize();
+        playback.start();
+      }
     });
     monitor();
     subscription = widget.events.listen(
@@ -467,7 +548,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           next.minute == now.minute &&
           next.hour == now.hour)
         return;
-      setState(() {
+      changeActivities(() {
         now = next;
         if (busy) {
           active.removeWhere((id, start) {
@@ -504,16 +585,22 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     final squeeze = Curves.easeOut.transform(d);
     final stretch = 4 * d * (1 - d);
     Desktop.shape(
-      (156 + 224 * progress.value - 110 * squeeze + 204 * banner) * (1 - t) +
+      (156 +
+                  224 * progress.value -
+                  110 * squeeze +
+                  extraWidth * (1 - squeeze)) *
+              (1 - t) +
           500 * t,
-      (48 + 152 * progress.value - 34 * d + stretch * 3) * (1 - t) + 490 * t,
+      (48 + (152 + shelfHeight) * progress.value - 34 * d + stretch * 3) *
+              (1 - t) +
+          490 * t,
       drop: d * (1 - t),
     );
   }
 
   void toggle({bool automatic = false}) {
     autoCollapsed = automatic;
-    setState(() {
+    changeActivities(() {
       if (!expanded) settings = false;
       expanded = !expanded;
       if (expanded && (unread || busy)) {
@@ -542,6 +629,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     Desktop.channel.setMethodCallHandler(null);
     hideComment?.cancel();
     movement.removeListener(resize);
+    playback.removeListener(playbackChanged);
+    playback.dispose();
+    musicMotion.dispose();
+    focusMotion.dispose();
+    shelfMotion.dispose();
     sheet.removeListener(resize);
     sheet.dispose();
     notice.dispose();
@@ -585,6 +677,91 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       fresh: unread,
       poke: poke,
       excited: expanded || unread || busy || timer.done,
+    ),
+  );
+
+  Widget focusChip() => ActivityChip(
+    key: const ValueKey('live-focus'),
+    colors: prefs.colors,
+    label: 'Перейти к таймеру',
+    text: timer.done ? 'Готово' : timer.label,
+    icon: timer.done
+        ? Icons.check_rounded
+        : timer.running
+        ? Icons.timer_outlined
+        : Icons.pause_rounded,
+    onTap: () => selectActivity(0),
+  );
+  Widget miniPlayer(bool compact) => MiniPlayer(
+    controller: playback,
+    colors: prefs.colors,
+    compact: compact,
+    onOpen: () => selectActivity(2),
+  );
+
+  Widget slot(double width, double full, Widget child) => SizedBox(
+    width: width,
+    height: 32,
+    child: ClipRect(
+      child: OverflowBox(
+        alignment: Alignment.centerLeft,
+        minWidth: full,
+        maxWidth: full,
+        child: IgnorePointer(
+          ignoring: width < full * .9,
+          child: Opacity(
+            opacity: width / full,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget activityShelf() => SizedBox(
+    height: shelfHeight,
+    child: ClipRect(
+      child: OverflowBox(
+        minHeight: 44,
+        maxHeight: 44,
+        alignment: Alignment.topCenter,
+        child: Opacity(
+          opacity: shelfHeight / 44,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: Row(
+              children: [
+                if (showTask) ...[
+                  SizedBox(
+                    width: showMusic ? 86 : 116,
+                    child: ActivityChip(
+                      key: const ValueKey('live-codex'),
+                      colors: prefs.colors,
+                      label: 'Перейти к Codex',
+                      text: busy
+                          ? (showMusic ? elapsed : 'Codex · $elapsed')
+                          : 'Ответ',
+                      icon: unread
+                          ? Icons.mark_chat_unread_rounded
+                          : Icons.terminal_rounded,
+                      onTap: () => selectActivity(1),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (showFocus) ...[
+                  SizedBox(width: 86, child: focusChip()),
+                  const SizedBox(width: 8),
+                ],
+                if (showMusic) Expanded(child: miniPlayer(false)),
+              ],
+            ),
+          ),
+        ),
+      ),
     ),
   );
 
@@ -660,13 +837,15 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               ),
             ),
           ),
+        if (focusWidth > 0) slot(focusWidth, 76, focusChip()),
+        if (musicWidth > 0) slot(musicWidth, 104, miniPlayer(true)),
         if (banner > 0)
           SizedBox(
-            width: 204 * banner,
+            width: messageWidth * banner,
             child: ClipRect(
               child: OverflowBox(
-                minWidth: 204,
-                maxWidth: 204,
+                minWidth: messageWidth,
+                maxWidth: messageWidth,
                 alignment: Alignment.centerLeft,
                 child: Opacity(
                   opacity: banner,
@@ -719,7 +898,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           ),
           touch(
             'Сбросить',
-            () => setState(() => timer.reset(timer.minutes)),
+            () => changeActivities(() => timer.reset(timer.minutes)),
             SizedBox.square(
               dimension: 38,
               child: Icon(Icons.replay_rounded, color: muted, size: 22),
@@ -728,7 +907,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           const SizedBox(width: 6),
           touch(
             timer.running ? 'Пауза' : 'Пуск',
-            () => setState(() => timer.toggle(DateTime.now())),
+            () => changeActivities(() => timer.toggle(DateTime.now())),
             SizedBox(
               width: 93,
               height: 38,
@@ -774,7 +953,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               padding: const EdgeInsets.only(right: 4),
               child: touch(
                 '$m минут',
-                () => setState(() => timer.reset(m)),
+                () => changeActivities(() => timer.reset(m)),
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -815,6 +994,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     () {
       configure(prefs.copyWith(desktopStatus: !prefs.desktopStatus));
       monitor();
+      syncActivities();
       arm();
     },
     Padding(
@@ -958,11 +1138,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               colors: prefs.colors,
               busy: busy,
               unread: unread,
-              onSelect: (i) => setState(() {
-                media = i == 2;
-                codex = i == 1;
-                if (codex) unread = false;
-              }),
+              onSelect: selectActivity,
             ),
             const Spacer(),
             touch(
@@ -1036,6 +1212,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                   ),
                   child: media
                       ? MediaPanel(
+                          controller: playback,
                           accent: accent,
                           colors: prefs.colors,
                           openSpotify: () => showSheet(true),
@@ -1121,9 +1298,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     child: Opacity(
                       opacity: 1 - Curves.easeOut.transform(t),
                       child: SizedBox(
-                        width: 380,
-                        height: 210,
-                        child: regular(),
+                        width: 500,
+                        height: 254,
+                        child: LayoutBuilder(
+                          builder: (_, constraints) =>
+                              regular(constraints.maxWidth),
+                        ),
                       ),
                     ),
                   ),
@@ -1154,7 +1334,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     ),
   );
 
-  Widget regular() => Material(
+  Widget regular(double width) => Material(
     textStyle: TextStyle(fontFamily: "Segoe UI", color: ink, fontSize: 14),
     color: prefs.colors.background,
     child: MouseRegion(
@@ -1172,7 +1352,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         if (sleep.value > 0) wake();
         setState(
           () => gaze = Offset(
-            (e.localPosition.dx - (150 - 114 * progress.value - 102 * banner)) /
+            (e.localPosition.dx -
+                    (width / 2 - 40 - 114 * progress.value - extraWidth / 2)) /
                 65,
             (e.localPosition.dy - 34) / 35,
           ),
@@ -1218,7 +1399,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     if (small > 0)
                       Positioned(
                         top: y,
-                        width: 156 + 204 * banner,
+                        width:
+                            156 +
+                            musicWidth +
+                            focusWidth +
+                            messageWidth * banner,
                         height: 48,
                         child: Transform.scale(
                           scale: 1 - d * 0.75,
@@ -1230,7 +1415,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                       Positioned(
                         top: y,
                         width: 380,
-                        height: 200,
+                        height: 200 + shelfHeight,
                         child: IgnorePointer(
                           ignoring: t < 0.85,
                           child: Opacity(
@@ -1240,7 +1425,14 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                                   0.92 +
                                   0.08 * Curves.easeOutBack.transform(large),
                               alignment: Alignment.topCenter,
-                              child: RepaintBoundary(child: details()),
+                              child: RepaintBoundary(
+                                child: Column(
+                                  children: [
+                                    SizedBox(height: 200, child: details()),
+                                    if (shelfHeight > 0) activityShelf(),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -1248,7 +1440,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     if (visible > 0)
                       Positioned(
                         key: const ValueKey('moving-face'),
-                        left: 126 - 114 * t + 40 * d - 102 * banner,
+                        left:
+                            width / 2 - 64 - 114 * t + 40 * d - extraWidth / 2,
                         top: y + (4 + 3 * t) * (1 - d) - 10 * d,
                         width: 48,
                         height: 40,

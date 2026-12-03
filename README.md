@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Windows-x64-91caff?style=flat-square)](#get-started)
 [![License](https://img.shields.io/badge/license-GPL--3.0-c7adff?style=flat-square)](LICENSE)
 
-[Download Windows x64 · 0.5.1](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.1/IslandBot-0.5.1-windows-x64.zip) · [Releases](https://github.com/shastitko1970-netizen/IslandBot/releases) · [Руководство на русском](docs/guide.ru.md) · [Spotify setup](docs/spotify.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
+[Download Windows x64 · 0.5.2](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.2/IslandBot-0.5.2-windows-x64.zip) · [Releases](https://github.com/shastitko1970-netizen/IslandBot/releases) · [Руководство на русском](docs/guide.ru.md) · [Spotify setup](docs/spotify.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
 
 </div>
 
@@ -42,11 +42,17 @@ This is a Windows x64 preview with a Russian interface. Extract the entire relea
 | Change the look | Open the palette. Pick a theme or edit five colors with RGB or HEX |
 | Adjust idle behavior | Pick 15 seconds, 1 minute, 3 minutes or never. The main panel collapses after 20 idle seconds |
 
+### Live activities
+
+Follow a Codex turn while watching your focus countdown and controlling the current Windows media session. The mini-player shows cover art and progress when available. Tap the artwork to open the player. Play, pause and skip depend on what the source app exposes.
+
 ### Workspace
 
 **Сессии · Sessions.** Search by project, task number, reply or step. Select a task to review its timestamped activity and copy an available answer. Pin tasks you want to keep at the top. Clearing history preserves pinned and running tasks. The journal holds up to 64 tasks, including up to 16 pins, with up to 96 steps and 65,536 characters of reply per task. It lives in memory until you quit. After 30 minutes of silence, a task is marked as having no updates.
 
 **Файлы · Files.** Drop files onto the island or click **Добавить**. The pocket holds up to 100 local file references until you quit. Drag a file out to copy it, reveal it in Explorer or copy its path. Select files to create a ZIP, or leave everything unselected to archive the whole pocket. Use a new ZIP filename. Duplicate names get numbered inside the archive. Removing a reference leaves the original intact. Folders, network paths and reparse points are unsupported.
+
+**Draft a Codex message.** Open the intended chat in Codex for Windows. In the pocket select one or more files, or leave a single file in the list. **В Codex** replaces the Windows clipboard with those file references and attempts a paste into the visible Codex editor. It never presses Enter. If the target is ambiguous, paste manually with Ctrl+V. Check the draft before sending. **Копировать** only copies files. The small copy icon on each row copies its path as text.
 
 **Заметки · Notes.** Save a note or HTTP(S) link with **Ctrl+Enter**. Search, edit, pin, copy or undo a deletion. Links open in your default browser on request. Saved entries persist in plain text in `%LOCALAPPDATA%\IslandBot\notebook.json`. Keep sensitive information out of notes.
 
@@ -73,12 +79,12 @@ flutter test --no-test-assets
 flutter build windows --release
 ```
 
-The complete bundle is in `build/windows/x64/runner/Release`. Releases are manual. Build and test locally, ZIP the contents of the release directory and upload the archive and its SHA-256 checksum directly to GitHub Releases. No GitHub Actions workflow publishes builds. Increment only the patch number for the next release, from `0.5.1` to `0.5.2`.
+The complete bundle is in `build/windows/x64/runner/Release`. Releases are manual. Build and test locally, ZIP the contents of the release directory and upload the archive and its SHA-256 checksum directly to GitHub Releases. No GitHub Actions workflow publishes builds. Increment only the patch number for the next release, from `0.5.2` to `0.5.3`.
 
-To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.1/IslandBot-0.5.1-windows-x64.zip.sha256).
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.2/IslandBot-0.5.2-windows-x64.zip.sha256).
 
 ```powershell
-$zip = "IslandBot-0.5.1-windows-x64.zip"
+$zip = "IslandBot-0.5.2-windows-x64.zip"
 $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```

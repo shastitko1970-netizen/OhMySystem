@@ -11,6 +11,14 @@ import 'package:island_bot/mascot.dart';
 import 'package:island_bot/preferences.dart';
 
 void main() {
+  setUp(() {
+    // The shared media poller starts with the island, even outside the player.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('island/media'),
+          (_) async => null,
+        );
+  });
   late StreamController<CodexEvent> events;
   final shapes = <List>[];
   final changes = <IslandPreferences>[];
@@ -48,6 +56,100 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 950));
   }
+
+  testWidgets('focus, Codex and media coexist in pill and expanded island', (
+    tester,
+  ) async {
+    const channel = MethodChannel('island/media');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final actions = <String>[];
+    var playing = true;
+    var available = true;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'current') actions.add(call.method);
+      if (call.method == 'toggle') playing = !playing;
+      return available
+          ? <String, Object>{
+              'title': 'Трек с очень длинным названием для проверки обрезки текста в строке',
+              'artist': 'Квартет',
+              'canNext': true,
+              'canToggle': true,
+              'playing': playing,
+              'position': 60,
+              'duration': 180,
+            }
+          : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await launch(tester);
+    tester.view.physicalSize = const Size(500, 500);
+    await animate(tester);
+    await animate(tester);
+    expect(shapes.last, [260.0, 48.0]);
+    final miniToggle = find.byKey(const ValueKey('mini-toggle'));
+    final miniNext = find.byKey(const ValueKey('mini-next'));
+    final focus = find.byKey(const ValueKey('live-focus'));
+    final task = find.byKey(const ValueKey('live-codex'));
+    await tester.tap(miniToggle);
+    await animate(tester);
+    expect(actions, ['toggle']);
+    await tester.tap(find.byIcon(Icons.expand_more_rounded));
+    await animate(tester);
+    expect(shapes.last, [380.0, 244.0]);
+    await tester.tap(find.text('Пуск'));
+    await tester.pump();
+    events.add(const CodexEvent('live', CodexPhase.started));
+    await animate(tester);
+    expect(task, findsOneWidget);
+    await tester.tap(task);
+    await animate(tester);
+    expect(find.text('Codex работает'), findsOneWidget);
+    expect(focus, findsOneWidget);
+    await tester.tap(miniNext);
+    await animate(tester);
+    expect(actions, ['toggle', 'next']);
+    expect(find.text('Codex работает'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.expand_less_rounded));
+    await animate(tester);
+    expect(shapes.last, [336.0, 48.0]);
+    expect(focus, findsOneWidget);
+    expect(miniToggle, findsOneWidget);
+    events.add(
+      CodexEvent(
+        'live',
+        CodexPhase.progress,
+        '',
+        DateTime.now(),
+        true,
+        'Sample',
+        'Проверяю работу',
+        null,
+        true,
+      ),
+    );
+    await animate(tester);
+    expect(shapes.last, [500.0, 48.0]);
+    expect(find.text('Проверяю работу'), findsOneWidget);
+    expect(miniToggle, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mini-open')));
+    await animate(tester);
+    expect(find.text('Spotify'), findsOneWidget);
+    expect(focus, findsOneWidget);
+    expect(task, findsOneWidget);
+    await tester.tap(focus);
+    await animate(tester);
+    expect(find.text('В фокусе'), findsOneWidget);
+    expect(miniNext, findsOneWidget);
+    available = false;
+    await tester.pump(const Duration(seconds: 4));
+    await animate(tester);
+    expect(miniToggle, findsNothing);
+    expect(task, findsOneWidget);
+    await tester.tap(find.byIcon(Icons.expand_less_rounded));
+    await animate(tester);
+    expect(shapes.last, [232.0, 48.0]);
+    await finish(tester);
+  });
 
   testWidgets(
     'workspace opens from the bead, receives drops and returns to island',
