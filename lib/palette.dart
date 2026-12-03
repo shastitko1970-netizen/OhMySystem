@@ -1,3 +1,5 @@
+import 'ai_panel.dart';
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -159,11 +161,32 @@ class _PaletteState extends State<PaletteScreen> {
       pending = false,
       busy = false,
       failed = false;
+  String filter = 'all';
+  bool preview = false;
+  String? panel, source;
+  void openPanel(String kind, [String? value]) => setState(() {
+    menu = false;
+    panel = kind;
+    source = value;
+  });
+  void restore(String value, String mode) {
+    panel = null;
+    source = null;
+    filter = mode == 'files' ? 'all' : mode;
+    filesOnly = mode == 'files';
+    text.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    query(value);
+    focus();
+  }
+
   String get q => text.text.trim();
   String get fileQuery => q.replaceFirst(prefix, '');
   bool get fileMode => filesOnly || fileQuery != q;
   void scope(bool onlyFiles) {
-    if (fileMode == onlyFiles) {
+    if (fileMode == onlyFiles && filter == 'all') {
       focus();
       return;
     }
@@ -174,6 +197,7 @@ class _PaletteState extends State<PaletteScreen> {
         selection: TextSelection.collapsed(offset: stripped.length),
       );
     }
+    filter = 'all';
     filesOnly = onlyFiles;
     query(q);
     focus();
@@ -193,7 +217,7 @@ class _PaletteState extends State<PaletteScreen> {
   }
 
   void focus() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted && !managing) input.requestFocus();
+    if (mounted && !managing && panel == null) input.requestFocus();
   });
   @override
   void dispose() {
@@ -248,6 +272,15 @@ class _PaletteState extends State<PaletteScreen> {
       ...files,
       ...ranked.skip(5),
     ];
+    if (!fileMode && filter != 'all')
+      items.removeWhere(
+        (e) => switch (filter) {
+          'note' || 'clip' => !e.id.startsWith('$filter:'),
+          'app' => e.group != CommandGroup.app,
+          'commands' => file(e) || private(e) || e.group == CommandGroup.app,
+          _ => false,
+        },
+      );
     final keep = items.indexWhere((e) => e.id == old);
     if (keep < 0) menu = false;
     selected = keep < 0 ? 0 : keep;
@@ -395,6 +428,7 @@ class _PaletteState extends State<PaletteScreen> {
             : tr('Копировать название', 'Copy name', 'Скопіювати назву'),
         Icons.copy,
       ),
+    ('ai', 'AI Actions', Icons.auto_awesome_outlined),
     (
       'manage',
       tr('Настроить поиск', 'Customize Launcher', 'Налаштувати пошук'),
@@ -423,6 +457,10 @@ class _PaletteState extends State<PaletteScreen> {
 
   Future<void> execute(LauncherEntry e, [String mode = 'run']) async {
     if (pending) return;
+    if (mode == 'ai') {
+      openPanel('ai', detail[e.id] ?? e.title);
+      return;
+    }
     if (mode == 'manage') {
       manage(true);
       return;
@@ -527,12 +565,30 @@ class _PaletteState extends State<PaletteScreen> {
     }
     if (!menu &&
         HardwareKeyboard.instance.isControlPressed &&
+        [
+          LogicalKeyboardKey.keyP,
+          LogicalKeyboardKey.keyD,
+          LogicalKeyboardKey.keyJ,
+        ].contains(k)) {
+      if (e is KeyDownEvent) {
+        if (k == LogicalKeyboardKey.keyP) {
+          setState(() => preview = !preview);
+        } else {
+          openPanel(k == LogicalKeyboardKey.keyD ? 'saved' : 'ai');
+        }
+      }
+      return KeyEventResult.handled;
+    }
+    if (!menu &&
+        HardwareKeyboard.instance.isControlPressed &&
         HardwareKeyboard.instance.isShiftPressed &&
         k == LogicalKeyboardKey.keyF) {
       if (e is! KeyRepeatEvent) scope(!fileMode);
     } else if (k == LogicalKeyboardKey.escape) {
       if (menu) {
         toggleMenu();
+      } else if (preview) {
+        setState(() => preview = false);
       } else {
         widget.close();
       }
@@ -949,7 +1005,21 @@ class _PaletteState extends State<PaletteScreen> {
                           vertical: 5,
                         ),
                         child: Text(
-                          onlyFiles ? files : all,
+                          onlyFiles
+                              ? files
+                              : fileMode
+                              ? all
+                              : switch (filter) {
+                                  'note' => tr('Заметки', 'Notes', 'Нотатки'),
+                                  'clip' => tr('Буфер', 'Clipboard', 'Буфер'),
+                                  'commands' => tr(
+                                    'Команды',
+                                    'Commands',
+                                    'Команди',
+                                  ),
+                                  'app' => tr('Приложения', 'Apps', 'Програми'),
+                                  _ => all,
+                                },
                           style: TextStyle(
                             height: 1.2,
                             fontSize: 12,
@@ -1028,6 +1098,54 @@ class _PaletteState extends State<PaletteScreen> {
                 icon: Icon(Icons.cancel_rounded, size: 17, color: c.muted),
               ),
             const SizedBox(width: 6),
+            if (!narrow)
+              IconButton(
+                tooltip: 'AI Actions  Ctrl+J',
+                onPressed: () => openPanel('ai'),
+                icon: Icon(
+                  Icons.auto_awesome_outlined,
+                  color: c.accent,
+                  size: 18,
+                ),
+              ),
+            PopupMenuButton<String>(
+              tooltip: tr(
+                'Фильтры и поиск',
+                'Search options',
+                'Фільтри й пошук',
+              ),
+              icon: Icon(
+                Icons.filter_list,
+                color: filter == 'all' ? c.muted : c.accent,
+              ),
+              onSelected: (v) {
+                if (v == 'saved' || v == 'ai') {
+                  openPanel(v);
+                } else if (v == 'preview') {
+                  setState(() => preview = !preview);
+                  focus();
+                } else {
+                  restore(fileQuery, v);
+                }
+              },
+              itemBuilder: (_) => [
+                for (final r in {
+                  'saved':
+                      tr('Сохранённые', 'Saved searches', 'Збережені') +
+                      '  Ctrl+D',
+                  'preview': tr('Просмотр', 'Preview', 'Перегляд') + '  Ctrl+P',
+                  'ai': 'AI Actions  Ctrl+J',
+                  'all': tr('Все', 'All', 'Усі'),
+                  'app': tr('Приложения', 'Apps', 'Програми'),
+                  'commands': tr('Команды', 'Commands', 'Команди'),
+                  'files': tr('Файлы', 'Files', 'Файли'),
+                  if (custom.notes) 'note': tr('Заметки', 'Notes', 'Нотатки'),
+                  if (custom.clipboard)
+                    'clip': tr('Буфер', 'Clipboard', 'Буфер'),
+                }.entries)
+                  PopupMenuItem(value: r.key, child: Text(r.value)),
+              ],
+            ),
             scopeSwitch(narrow),
             const SizedBox(width: 3),
             IconButton(
@@ -1253,6 +1371,21 @@ class _PaletteState extends State<PaletteScreen> {
       'Customize Launcher',
       'Налаштувати пошук',
     );
+    if (panel != null)
+      return ActionPanel(
+        dir: custom.directory,
+        source: source ?? q,
+        scope: fileMode ? 'files' : filter,
+        saved: panel == 'saved',
+        close: () {
+          setState(() {
+            panel = null;
+            source = null;
+          });
+          focus();
+        },
+        search: restore,
+      );
     if (managing)
       return CallbackShortcuts(
         bindings: {
@@ -1294,21 +1427,60 @@ class _PaletteState extends State<PaletteScreen> {
                 Divider(height: 1, color: line),
                 sectionLabel(tiny, singleCalculation),
                 Expanded(
-                  child: items.isEmpty
-                      ? emptyResults()
-                      : singleCalculation
-                      ? calculation(e!)
-                      : ListView.builder(
-                          controller: scroll,
-                          itemExtent: rowHeight,
-                          scrollCacheExtent: const ScrollCacheExtent.pixels(88),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 2,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: items.isEmpty
+                            ? emptyResults()
+                            : singleCalculation
+                            ? calculation(e!)
+                            : ListView.builder(
+                                controller: scroll,
+                                itemExtent: rowHeight,
+                                scrollCacheExtent:
+                                    const ScrollCacheExtent.pixels(88),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 2,
+                                ),
+                                itemCount: items.length,
+                                itemBuilder: (_, i) => row(items[i], i),
+                              ),
+                      ),
+                      if (preview && e != null)
+                        Expanded(
+                          child: Container(
+                            height: double.infinity,
+                            color: c.panel,
+                            padding: const EdgeInsets.all(14),
+                            child: SingleChildScrollView(
+                              key: ValueKey(e.id),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    e.title,
+                                    style: TextStyle(
+                                      color: c.accent,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  SelectableText(detail[e.id] ?? e.label),
+                                  TextButton(
+                                    onPressed: () => openPanel(
+                                      'ai',
+                                      detail[e.id] ?? e.title,
+                                    ),
+                                    child: const Text('AI Actions'),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                          itemCount: items.length,
-                          itemBuilder: (_, i) => row(items[i], i),
                         ),
+                    ],
+                  ),
                 ),
                 Divider(height: 1, color: line),
                 footer(e, tiny, line),

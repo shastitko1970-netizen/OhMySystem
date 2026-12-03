@@ -145,6 +145,24 @@ class _Harness {
 }
 
 void main() {
+  testWidgets('preview and Esc keep the current file query local', (t) async {
+    final h = _Harness(t);
+    await h.start();
+    await h.search('file paper');
+    await h.key(LogicalKeyboardKey.keyP, ctrl: true);
+    await t.pumpAndSettle();
+    expect(find.byType(SelectableText), findsOneWidget);
+    await h.key(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(find.byType(SelectableText), findsNothing);
+    expect(h.closes, 0);
+    expect(h.callsFor('private'), isEmpty);
+    expect(
+      t.widget<TextField>(find.byType(TextField)).controller!.text,
+      'file paper',
+    );
+  });
+
   testWidgets(
     'file scope uses file names only and preserves the search field',
     (t) async {

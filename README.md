@@ -33,6 +33,15 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.6.4 Experimental · Search and AI Actions** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.4)
+
+- Filter results using the sliders beside the search field. Press **Ctrl+D** to save a named query with its scope. Type a saved name prefix and press Enter to recall the first match. Queries and action settings are stored locally as plain text in `%LOCALAPPDATA%/IslandBot/search-actions.json`. Avoid saving secrets.
+- **Ctrl+P** shows the selected path, calculation details or up to 1,200 characters of a permitted note or clipboard match. Esc returns to results. File contents are never read by this preview.
+- **Ctrl+J** starts with your query. **Ctrl+K → AI Actions** starts with the selected preview. Review the input, expand the task to customize its instruction, Codex model ID and reasoning effort, then allow plan usage and click Send. Leaving the panel cancels local processing. A submitted request can still count against your plan.
+- Requires Codex CLI signed in with ChatGPT (`codex login`). No API key is needed. Only the instruction and editable input are supplied by OMS. AI search suggests a phrase for you to run locally. Results are never automatically sent or executed. Copy the answer to use it.
+
+**0.6.3 Experimental** reduced duplicate ranking work and limited decoded image caches.
+
 **0.6.2 Experimental · Windows power commands.** Search for `shutdown`, `restart`, `sleep`, `hibernate`, `lock` or `logout`. Confirm in Windows or press Esc to cancel. Try `shutdown 30m` or `shutdown 2h`. The timer runs in OMS for up to 24 hours. Cancel with the × on the pill or `cancel shutdown`. Quitting OMS cancels it. Save work before confirming.
 
 **[Services](docs/connections.md)** opens Gmail, Drive, Calendar, ChatGPT, Dots, Notion and Telegram on the web. In Notes, choose **Copy and open** to prepare a handoff, then paste and review it yourself. OMS has no account access.

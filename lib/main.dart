@@ -463,7 +463,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           [
             r[0],
             r[1].characters.take(95).toString(),
-            r[2].characters.take(120).toString(),
+            r[2].characters.take(1200).toString(),
           ],
       ];
     }
