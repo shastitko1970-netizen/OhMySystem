@@ -1,3 +1,5 @@
+import 'l10n.dart' as l10n;
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -201,7 +203,11 @@ class SystemControls extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            english ? 'Notification preview' : 'Пример уведомления',
+            english
+                ? 'Notification preview'
+                : l10n.ukrainian
+                ? 'Перегляд сповіщення'
+                : 'Пример уведомления',
             style: const TextStyle(fontSize: 12, color: Colors.white70),
           ),
           const SizedBox(height: 5),
@@ -232,7 +238,11 @@ class _Level extends StatefulWidget {
 class _LevelState extends State<_Level> {
   SystemControls get panel => widget.panel;
   SystemKind get kind => panel.kind;
-  String t(String ru, String en) => panel.english ? en : ru;
+  String t(String ru, String en) => panel.english
+      ? en
+      : l10n.ukrainian
+      ? l10n.tr(ru, en)
+      : ru;
   int? drag, queued;
   bool saving = false, failed = false, tracking = false;
   // Volume follows a drag with at most one pending write. WMI brightness

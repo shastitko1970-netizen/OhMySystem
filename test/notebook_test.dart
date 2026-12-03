@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'dart:async';
 import 'dart:io';
 
@@ -67,6 +68,7 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   testWidgets(
     'new draft survives panel disposal in memory, explicit back discards it',
     (t) async {

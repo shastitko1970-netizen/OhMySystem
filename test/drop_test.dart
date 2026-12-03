@@ -40,7 +40,11 @@ void main() {
     await tester.pumpWidget(
       IslandApp(
         events: events.stream,
-        preferences: IslandPreferences(idleSeconds: seconds, dropInfo: false),
+        preferences: IslandPreferences(
+          language: 'ru',
+          idleSeconds: seconds,
+          dropInfo: false,
+        ),
         save: (v) async {
           changes.add(v);
         },
@@ -356,7 +360,7 @@ void main() {
         await tester.tap(face);
         await tester.pump();
         expect(tester.state(face), same(original));
-        expect(find.bySemanticsLabel('Поиграть с кругляшом'), findsOneWidget);
+        expect(find.bySemanticsLabel('Поиграть с Little One'), findsOneWidget);
         expect(tester.getCenter(face).dx, last);
         if (opening) {
           await tester.tapAt(const Offset(200, 34));

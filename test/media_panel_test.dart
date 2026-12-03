@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -33,6 +34,7 @@ Widget _panel({bool visible = true}) => MaterialApp(
 );
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   testWidgets('transport bypasses a stalled read and ignores its late reply', (
     tester,
   ) async {

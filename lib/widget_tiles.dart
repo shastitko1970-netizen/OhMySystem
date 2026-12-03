@@ -12,7 +12,22 @@ import 'widget_layout.dart';
 import 'widget_utilities.dart';
 export 'widget_utilities.dart' show isUtilityTile, openUtilityTile;
 
-Map<TileKind, (String, IconData)> get tileLabels => english
+Map<TileKind, (String, IconData)> get tileLabels => ukrainian
+    ? const {
+        TileKind.music: ('Музика', Icons.graphic_eq_rounded),
+        TileKind.clock: ('Годинник', Icons.schedule_rounded),
+        TileKind.calendar: ('Календар', Icons.calendar_month_rounded),
+        TileKind.focus: ('Фокус', Icons.timelapse_rounded),
+        TileKind.codex: ('Codex', Icons.terminal_rounded),
+        TileKind.notes: ('Нотатки', Icons.edit_note_rounded),
+        TileKind.files: ('Файли', Icons.folder_open_rounded),
+        TileKind.clipboard: ('Буфер', Icons.content_paste_rounded),
+        TileKind.system: ('Система', Icons.monitor_heart_outlined),
+        TileKind.battery: ('Батарея', Icons.battery_std_rounded),
+        TileKind.volume: ('Гучність', Icons.volume_up_rounded),
+        TileKind.calculator: ('Windows', Icons.apps_rounded),
+      }
+    : english
     ? const {
         TileKind.music: ('Music', Icons.graphic_eq_rounded),
         TileKind.clock: ('Clock', Icons.schedule_rounded),
@@ -41,7 +56,22 @@ Map<TileKind, (String, IconData)> get tileLabels => english
         TileKind.volume: ('Громкость', Icons.volume_up_rounded),
         TileKind.calculator: ('Windows', Icons.apps_rounded),
       };
-List<String> get months => english
+List<String> get months => ukrainian
+    ? const [
+        'січня',
+        'лютого',
+        'березня',
+        'квітня',
+        'травня',
+        'червня',
+        'липня',
+        'серпня',
+        'вересня',
+        'жовтня',
+        'листопада',
+        'грудня',
+      ]
+    : english
     ? const [
         'January',
         'February',
@@ -70,7 +100,17 @@ List<String> get months => english
         'ноября',
         'декабря',
       ];
-List<String> get days => english
+List<String> get days => ukrainian
+    ? const [
+        'Понеділок',
+        'Вівторок',
+        'Середа',
+        'Четвер',
+        'П’ятниця',
+        'Субота',
+        'Неділя',
+      ]
+    : english
     ? const [
         'Monday',
         'Tuesday',
@@ -258,7 +298,17 @@ class LiveTile extends StatelessWidget {
                             child: FittedBox(
                               child: label(
                                 row < 0
-                                    ? (english
+                                    ? (ukrainian
+                                          ? const [
+                                              "П",
+                                              "В",
+                                              "С",
+                                              "Ч",
+                                              "П",
+                                              "С",
+                                              "Н",
+                                            ]
+                                          : english
                                           ? const [
                                               'M',
                                               'T',

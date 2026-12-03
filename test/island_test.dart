@@ -1,3 +1,5 @@
+import 'package:island_bot/preferences.dart';
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -40,7 +42,12 @@ void main() {
         const MethodChannel('island/media'),
         (_) async => null,
       );
-      await tester.pumpWidget(IslandApp(events: events.stream));
+      await tester.pumpWidget(
+        IslandApp(
+          preferences: const IslandPreferences(language: 'ru'),
+          events: events.stream,
+        ),
+      );
       expect(shapes.last, [156.0, 48.0]);
       await tester.tapAt(const Offset(190, 24));
       await tester.pump();

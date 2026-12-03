@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'dart:async';
 import 'dart:convert';
 
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:island_bot/clipboard_history.dart';
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

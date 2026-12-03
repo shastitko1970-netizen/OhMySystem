@@ -1,3 +1,5 @@
+import 'l10n.dart' as l10n;
+
 import 'dart:convert';
 
 /// A local usage sample, never written to the task journal.
@@ -14,8 +16,16 @@ class AgentQuota {
       final unit = w.minutes % 1440 == 0
           ? '${w.minutes ~/ 1440}${english ? "d" : "д"}'
           : w.minutes % 60 == 0
-          ? '${w.minutes ~/ 60}${english ? "h" : "ч"}'
-          : '${w.minutes}${english ? "m" : "м"}';
+          ? '${w.minutes ~/ 60}${english
+                ? "h"
+                : l10n.ukrainian
+                ? "год"
+                : "ч"}'
+          : '${w.minutes}${english
+                ? "m"
+                : l10n.ukrainian
+                ? "хв"
+                : "м"}';
       labels.add('$unit ${w.left}%');
     }
     return labels.isEmpty ? null : labels.join('  ·  ');

@@ -412,8 +412,8 @@ class _IslandMascotState extends State<IslandMascot>
     onTap: _tap,
     textDirection: TextDirection.ltr,
     hint: tr(
-      'Коснитесь ладошки, погладьте или зажмите кругляша',
-      'Tap a paw, pet or hold your companion',
+      'Коснитесь ладошки, погладьте или обнимите Little One',
+      'Tap a paw, pet or hold Little One',
     ),
     child: MouseRegion(
       cursor: SystemMouseCursors.click,

@@ -1,4 +1,5 @@
 import 'voice.dart';
+import 'launcher.dart';
 import 'agents.dart';
 import 'l10n.dart';
 
@@ -66,7 +67,7 @@ class IslandApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    supportedLocales: const [Locale('ru'), Locale('en')],
+    supportedLocales: const [Locale('en'), Locale('uk'), Locale('ru')],
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       brightness: Brightness.dark,
@@ -207,10 +208,22 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   (Object?, Object?, Object?)? lastTrack;
+  (Object?, Object?, Object?, Object?, Object?, bool)? _mediaSnapshot;
   bool get playing => playback.track?['playing'] == true;
   void playbackChanged() {
     if (!mounted) return;
     final track = playback.track;
+    // Progress and transport state have their own listeners in the player.
+    final snapshot = (
+      track?['sessionId'],
+      track?['artist'],
+      track?['title'],
+      track?['artworkId'],
+      track?['playing'],
+      playback.error,
+    );
+    if (snapshot == _mediaSnapshot) return;
+    _mediaSnapshot = snapshot;
     final current = track != null && playing
         ? (track['sessionId'], track['artist'], track['title'])
         : null;
@@ -280,7 +293,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   final pocket = Pocket();
   final shortcut = ValueNotifier<String>('');
   double panelWidth = 500;
-  double get sheetWidth => settings ? 500 : panelWidth;
+  double get sheetWidth => settings
+      ? 500
+      : searching
+      ? panelWidth.clamp(500.0, 680.0)
+      : panelWidth;
 
   @override
   void didChangeDependencies() {
@@ -352,8 +369,89 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   final section = ValueNotifier<int>(0);
   bool deskOpen = false;
   String? completedId;
-  bool hub = false;
-  bool get editor => hub || spotify || settings || deskOpen;
+  bool hub = false, searching = false, pickingApp = false;
+  int settingsPage = 0;
+  final launcher = LauncherController();
+
+  void openLauncher({bool pick = false}) {
+    if (!mounted) return;
+    if (searching && !pick) {
+      closeLauncher();
+      return;
+    }
+    pickingApp = pick;
+    if (!expanded) toggle();
+    showSheet(true, search: true);
+  }
+
+  void closeLauncher() {
+    if (pickingApp) {
+      openSettings(8);
+      return;
+    }
+    showSheet(false).then((_) {
+      if (mounted && expanded && !editor) toggle(automatic: true);
+    });
+  }
+
+  Future<bool> runCommand(LauncherEntry e) async {
+    if (pickingApp) {
+      configure(prefs.copyWith(copilotApp: e.id));
+      openSettings(8);
+      return true;
+    }
+    if (e.group != CommandGroup.island) {
+      if (!await launcher.launch(e.id)) return false;
+      if (!mounted) return true;
+      launcher.remember(e.id);
+      if (searching) closeLauncher();
+      return true;
+    }
+    launcher.remember(e.id);
+    const sections = {
+      'sessions': 0,
+      'files': 1,
+      'notes': 2,
+      'clipboard': 3,
+      'widgets': 4,
+    };
+    if (sections[e.id] case final int index) {
+      section.value = index;
+      openWorkspace();
+      if (index == 3) clipRequest.value++;
+    } else if (e.id == 'spotify') {
+      showSheet(true);
+    } else if (e.id == 'appearance') {
+      showSheet(true, appearance: true);
+    } else if (e.id == 'latest') {
+      reviewTask(journal.latestFor(prefs.agent)?.id ?? currentTask ?? '');
+    } else if (e.id == 'preferences' ||
+        e.id == 'voice' ||
+        e.id == 'shortcuts' ||
+        e.id == 'updates') {
+      openSettings(switch (e.id) {
+        'voice' => 6,
+        'shortcuts' => 8,
+        'updates' => 7,
+        _ => 0,
+      });
+    } else {
+      await showSheet(false);
+      if (!mounted || editor) return true;
+      selectActivity(e.id == 'player' ? 2 : 0);
+      if (e.id.startsWith('timer') && !timer.running) {
+        final minutes = int.parse(e.id.substring(5));
+        changeActivities(() {
+          timer.reset(minutes);
+          timer.toggle(DateTime.now());
+          react(MascotEvent.focusStart);
+        });
+      }
+    }
+    return true;
+  }
+
+  bool get editor => searching || hub || spotify || settings || deskOpen;
   void openWorkspace() {
     if (!expanded) toggle();
     if (!deskOpen || sheet.status == AnimationStatus.reverse) {
@@ -446,6 +544,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     bool appearance = false,
     bool workspace = false,
     bool general = false,
+    bool search = false,
     bool preview = false,
   }) async {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -455,7 +554,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         mascotSignal = null;
         deskOpen = workspace;
         hub = general;
-        spotify = !appearance && !workspace && !general;
+        searching = search;
+        spotify = !search && !appearance && !workspace && !general;
         settings = appearance;
       });
       watchOutside();
@@ -492,6 +592,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       settings = false;
       deskOpen = false;
       hub = false;
+      searching = false;
       spotify = false;
       if (deferredReaction case final event?) {
         react(event);
@@ -518,14 +619,17 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   late final voice = VoiceController(clips);
 
   void configure(IslandPreferences value) {
+    if (value.launcherWin != prefs.launcherWin ||
+        value.copilotApp != prefs.copilotApp)
+      unawaited(launcher.configure(value));
     if (value.voiceBar != prefs.voiceBar || value.voice != prefs.voice)
       unawaited(voice.configure(value.voice, value.voiceBar));
     if (!value.desktopStatus || value.agent != prefs.agent) quota = null;
     final switched = prefs.agent != value.agent;
-    final languageChanged = value.english != prefs.english;
-    if (value.english != prefs.english) {
-      english = value.english;
-      unawaited(SystemMonitor.setEnglish(english));
+    final languageChanged = value.language != prefs.language;
+    if (value.language != prefs.language) {
+      uiLanguage = value.language;
+      unawaited(SystemMonitor.setLanguage(uiLanguage));
     }
     final eventChange = prefs.events != value.events;
     final pinChange = prefs.pins != value.pins;
@@ -682,10 +786,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                   ? tr(
                       '$agentName · Задача завершена',
                       '$agentName · Task complete',
+                      '$agentName · Завдання завершено',
                     )
                   : tr(
                       '$agentName · Задача завершена ↗',
                       '$agentName · Task complete ↗',
+                      '$agentName · Завдання завершено ↗',
                     ),
               id,
               done: true,
@@ -702,6 +808,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                   tr(
                     '$agentName завершил ответ. Текст недоступен.',
                     '$agentName finished. Reply unavailable.',
+                    '$agentName завершив роботу. Відповідь недоступна.',
                   ))) {
         setState(() {
           reply = event.text;
@@ -719,7 +826,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           react(MascotEvent.attention);
           if (!expanded)
             showComment(
-              tr('$agentName ждёт ответа', '$agentName needs you'),
+              tr(
+                '$agentName ждёт ответа',
+                '$agentName needs you',
+                '$agentName очікує на вас',
+              ),
               id,
               done: true,
             );
@@ -801,10 +912,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                   ? tr(
                       '$agentName · Задача завершена',
                       '$agentName · Task complete',
+                      '$agentName · Завдання завершено',
                     )
                   : tr(
                       '$agentName · Задача завершена ↗',
                       '$agentName · Task complete ↗',
+                      '$agentName · Завдання завершено ↗',
                     ),
               id,
               done: true,
@@ -819,6 +932,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             reply ??= tr(
               '$agentName завершил ответ. Текст недоступен.',
               '$agentName finished. Reply unavailable.',
+              '$agentName завершив роботу. Відповідь недоступна.',
             );
           unread = !expanded || !codex || editor || media;
       }
@@ -834,9 +948,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    english = prefs.english;
+    uiLanguage = prefs.language;
+    launcher.start(prefs, openLauncher);
     voice.start(prefs.voice, prefs.voiceBar);
-    unawaited(SystemMonitor.setEnglish(english));
+    unawaited(SystemMonitor.setLanguage(uiLanguage));
     movement.addListener(resize);
     systemMonitor.start(prefs.events);
     IslandStorage.instance.addListener(loadPinnedNote);
@@ -966,6 +1081,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     });
   }
 
+  (double, double, double)? lastShape;
   void resize() {
     final t = editor ? sheetT : 0.0;
     final d = drop;
@@ -977,7 +1093,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         (224 + sideWidth) * progress.value -
         (prefs.dropInfo ? 12 : 110) * squeeze +
         extraWidth * (1 - squeeze));
-    Desktop.shape(
+    final shape = (
       (normal + (336 - normal) * hudT * (1 - progress.value) * (1 - d)) *
               (1 - t) +
           sheetWidth * t,
@@ -987,8 +1103,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                   stretch * 3) *
               (1 - t) +
           490 * t,
-      drop: d * (1 - t),
+      d * (1 - t),
     );
+    if (shape == lastShape) return;
+    lastShape = shape;
+    Desktop.shape(shape.$1, shape.$2, drop: shape.$3);
   }
 
   void toggle({bool automatic = false}) {
@@ -1028,6 +1147,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     pocket.dispose();
     journal.dispose();
     section.dispose();
+    launcher.dispose();
     voice.dispose();
     clips.dispose();
     shortcut.dispose();
@@ -1160,7 +1280,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     child: ActivityChip(
                       key: const ValueKey('live-codex'),
                       colors: prefs.colors,
-                      label: tr('Перейти к $agentName', 'Go to $agentName'),
+                      label: tr(
+                        'Перейти к $agentName',
+                        'Go to $agentName',
+                        'Перейти до $agentName',
+                      ),
                       text: busy
                           ? (showMusic ? elapsed : '$agentName · $elapsed')
                           : tr('Ответ', 'Reply'),
@@ -1210,7 +1334,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               text,
               semanticsLabel: limit == null
                   ? text
-                  : tr('Осталось $text', 'Remaining $text'),
+                  : tr('Осталось $text', 'Remaining $text', 'Залишилося $text'),
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -1320,7 +1444,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     external && compactTask != null
         ? tr('Открыть сессию', 'Open session')
         : journal.threadFor(compactTask) != null
-        ? tr('Открыть чат $agentName', 'Open $agentName chat')
+        ? tr(
+            'Открыть чат $agentName',
+            'Open $agentName chat',
+            'Відкрити чат $agentName',
+          )
         : tr('Раскрыть островок', 'Expand island'),
     external && compactTask != null
         ? () => jump(compactTask)
@@ -1501,12 +1629,19 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     color: onAccent,
                     size: 21,
                   ),
-                  Text(
-                    timer.running ? tr('Пауза', 'Pause') : tr('Пуск', 'Start'),
-                    style: TextStyle(
-                      color: onAccent,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        timer.running
+                            ? tr('Пауза', 'Pause')
+                            : tr('Пуск', 'Start'),
+                        style: TextStyle(
+                          color: onAccent,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -1532,7 +1667,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: touch(
-                tr('$m минут', '$m minutes'),
+                tr('$m минут', '$m minutes', '$m хв'),
                 () => changeActivities(() => timer.reset(m)),
                 Padding(
                   padding: const EdgeInsets.symmetric(
@@ -1637,7 +1772,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                           ? (statusOnly
                                 ? tr('Задача завершена', 'Task complete')
                                 : tr('Нет активных задач', 'No active tasks'))
-                          : tr('Ответ $agentName', '$agentName reply'),
+                          : tr(
+                              'Ответ $agentName',
+                              '$agentName reply',
+                              'Відповідь $agentName',
+                            ),
                       style: TextStyle(
                         color: accent,
                         fontSize: 14,
@@ -1711,17 +1850,20 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                             ? tr(
                                 'Запрос прерван в $agentName.',
                                 'Request interrupted in $agentName.',
+                                'Запит у $agentName перервано.',
                               )
                             : reply ??
                                   (statusOnly
                                       ? tr(
                                           'Готово. Ответ можно прочитать в $agentName.',
                                           'Done. Read the reply in $agentName.',
+                                          'Готово. Прочитайте відповідь у $agentName.',
                                         )
                                       : prefs.desktopStatus || external
                                       ? tr(
                                           'Здесь появятся задачи $agentName с этого компьютера.',
                                           'Local $agentName tasks will appear here.',
+                                          'Тут з’являться локальні завдання $agentName.',
                                         )
                                       : tr(
                                           'Ожидаю события из проекта IslandBot.',
@@ -1811,7 +1953,9 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     }
   }
 
-  void openSettings() {
+  void openSettings([int page = 0]) {
+    settingsPage = page;
+    if (page == 6) unawaited(voice.refreshDevices());
     if (!expanded) toggle();
     showSheet(true, general: true);
   }
@@ -1964,8 +2108,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       children: [
         Row(
           children: [
-            const SizedBox(width: 48, height: 40),
-            const SizedBox(width: 6),
+            const SizedBox(width: 42, height: 40),
+            const SizedBox(width: 1),
             IslandTabs(
               agentName: agentName,
               selected: media
@@ -1980,10 +2124,18 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             ),
             const Spacer(),
             touch(
+              'OMS Launcher',
+              openLauncher,
+              SizedBox.square(
+                dimension: 25,
+                child: Icon(Icons.search_rounded, color: ink, size: 19),
+              ),
+            ),
+            touch(
               tr('Настройки', 'Settings'),
               openSettings,
               SizedBox.square(
-                dimension: 28,
+                dimension: 25,
                 child: Icon(Icons.settings_outlined, color: muted, size: 19),
               ),
             ),
@@ -1991,7 +2143,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               tr('Оформление', 'Appearance'),
               () => showSheet(true, appearance: true),
               SizedBox.square(
-                dimension: 28,
+                dimension: 25,
                 child: Icon(Icons.palette_outlined, color: accent, size: 19),
               ),
               color: settings ? accent.withValues(alpha: 0.13) : null,
@@ -2003,7 +2155,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                 openWorkspace();
               },
               SizedBox.square(
-                dimension: 28,
+                dimension: 25,
                 child: Icon(Icons.grid_view_rounded, color: muted, size: 20),
               ),
             ),
@@ -2011,7 +2163,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               tr('Свернуть', 'Collapse'),
               toggle,
               SizedBox.square(
-                dimension: 28,
+                dimension: 25,
                 child: Icon(Icons.expand_less_rounded, color: ink, size: 20),
               ),
             ),
@@ -2081,7 +2233,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) => Localizations.override(
     context: context,
-    locale: Locale(english ? "en" : "ru"),
+    locale: Locale(uiLanguage),
     child: ColoredBox(
       color: prefs.colors.background,
       child: Align(
@@ -2097,11 +2249,23 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     child: CallbackShortcuts(
                       bindings: {
                         const SingleActivator(LogicalKeyboardKey.escape): () =>
-                            showSheet(false, appearance: settings),
+                            searching
+                            ? closeLauncher()
+                            : showSheet(false, appearance: settings),
                       },
                       child: Focus(
-                        autofocus: true,
-                        child: deskOpen
+                        autofocus: !searching,
+                        child: searching
+                            ? LauncherPanel(
+                                controller: launcher,
+                                colors: prefs.colors,
+                                agent: agentName,
+                                hasTask: journal.latestFor(prefs.agent) != null,
+                                onPick: runCommand,
+                                onClose: closeLauncher,
+                                pickApp: pickingApp,
+                              )
+                            : deskOpen
                             ? WorkspacePanel(
                                 colors: prefs.colors,
                                 journal: journal,
@@ -2119,6 +2283,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                               )
                             : hub
                             ? SettingsPanel(
+                                key: ValueKey(settingsPage),
+                                initialPage: settingsPage,
+                                launcher: launcher,
+                                openLauncher: openLauncher,
+                                pickCopilot: () => openLauncher(pick: true),
                                 voice: voice,
                                 prefs: prefs,
                                 change: configure,
@@ -2161,6 +2330,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                                     ? tr(
                                         '$agentName · готово',
                                         '$agentName · done',
+                                        '$agentName · готово',
                                       )
                                     : null,
                                 onClose: () => showSheet(false),
@@ -2399,8 +2569,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                             child: Semantics(
                               button: true,
                               label: tr(
-                                'Поиграть с кругляшом',
-                                'Play with your companion',
+                                'Поиграть с Little One',
+                                'Play with Little One',
                               ),
                               child: child,
                             ),

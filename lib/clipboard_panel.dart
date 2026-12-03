@@ -935,8 +935,16 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
           (h.paused
               ? tr('Запись на паузе', 'Recording paused')
               : target.isEmpty
-              ? tr('${items.length} записей', '${items.length} items')
-              : tr('Вставка в $target', 'Paste into $target'));
+              ? tr(
+                  '${items.length} записей',
+                  '${items.length} items',
+                  'Записи · ${items.length}',
+                )
+              : tr(
+                  'Вставка в $target',
+                  'Paste into $target',
+                  'Вставити в $target',
+                ));
       return CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>

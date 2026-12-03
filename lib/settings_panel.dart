@@ -1,4 +1,5 @@
 import 'voice.dart';
+import 'launcher.dart';
 import 'voice_options.dart';
 import 'voice_editor.dart';
 
@@ -29,6 +30,10 @@ class SettingsPanel extends StatefulWidget {
   const SettingsPanel({
     super.key,
     required this.voice,
+    required this.launcher,
+    required this.openLauncher,
+    required this.pickCopilot,
+    this.initialPage = 0,
     required this.prefs,
     required this.change,
     required this.close,
@@ -45,6 +50,9 @@ class SettingsPanel extends StatefulWidget {
     required this.choose,
   });
   final VoiceController voice;
+  final LauncherController launcher;
+  final VoidCallback openLauncher, pickCopilot;
+  final int initialPage;
   final IslandPreferences prefs;
   final ValueChanged<IslandPreferences> change;
   final VoidCallback close, look, spotify, toggleSource;
@@ -65,7 +73,7 @@ class _SettingsState extends State<SettingsPanel> {
   EventPreferences get e => widget.prefs.events;
   void events(EventPreferences v) =>
       widget.change(widget.prefs.copyWith(events: v));
-  int page = 0;
+  late int page = widget.initialPage;
   bool choosingMic = false;
   SystemKind sample = SystemKind.volume;
   String hint = '', question = '';
@@ -84,6 +92,7 @@ class _SettingsState extends State<SettingsPanel> {
     (tr('Островок', 'Island'), Icons.tune_rounded),
     (tr('Диктовка', 'Dictation'), Icons.mic_none_rounded),
     (tr('Обновления', 'Updates'), Icons.system_update_alt_rounded),
+    ('OMS Launcher', Icons.search_rounded),
   ];
   Widget txt(
     String value, {
@@ -515,6 +524,7 @@ class _SettingsState extends State<SettingsPanel> {
             ? tr(
                 'Скопируйте из папки адаптеров ${agent.source} в указанное место и перезапустите агент.',
                 'Copy ${agent.source} from the adapters folder to the location below and restart the agent.',
+                'Скопіюйте ${agent.source} з папки адаптерів у вказане нижче місце й перезапустіть агента.',
               )
             : tr(
                 'Объедините JSON с настройками агента и перезапустите его. Существующие хуки оставьте на месте.',
@@ -867,16 +877,17 @@ class _SettingsState extends State<SettingsPanel> {
         ],
         caption(tr('Язык речи', 'Speech language')),
         variants(
-          ['ru-en', '', 'ru', 'en', 'uk'],
+          ['', 'uk-en', 'ru-en', 'en', 'uk', 'ru'],
           o.language,
           (l) => save(o.copyWith(language: l)),
           (l) => switch (l) {
+            'uk-en' => tr('Авто UK + EN', 'Auto UK + EN', 'Авто UK + EN'),
             'ru-en' => tr('Авто RU + EN', 'Auto RU + EN'),
             '' => tr('Авто · все', 'Auto · all'),
             _ => l.toUpperCase(),
           },
         ),
-        if (o.language == 'ru-en')
+        if (o.language == 'ru-en' || o.language == 'uk-en')
           toggle(
             tr('Названия приложений', 'Product names'),
             o.productNames,
@@ -884,7 +895,7 @@ class _SettingsState extends State<SettingsPanel> {
             icon: Icons.spellcheck_rounded,
             sub: tr(
               'Гитхаб → GitHub, спотифай → Spotify. Личный словарь имеет приоритет.',
-              'Гитхаб → GitHub, спотифай → Spotify. Your dictionary takes priority.',
+              'Normalize names like GitHub and Spotify. Your dictionary takes priority.',
             ),
           ),
         caption(tr('Куда отправить текст', 'Destination')),
@@ -915,6 +926,7 @@ class _SettingsState extends State<SettingsPanel> {
           VoiceTarget.cursor => tr(
             'Поставьте курсор в поле до начала записи. После остановки текст вставится сам. При смене поля повторите вставку с помощью ${keyName(o.repeat)}.',
             'Focus the field before recording. Text is inserted when you stop. If focus changes, retry with ${keyName(o.repeat)}.',
+            'Поставте курсор у поле до початку запису. Після зупинки текст вставиться автоматично. Якщо фокус змінився, повторіть вставлення за допомогою ${keyName(o.repeat)}.',
           ),
         }),
         if (o.target != VoiceTarget.clipboard)
@@ -977,6 +989,83 @@ class _SettingsState extends State<SettingsPanel> {
         VoiceDictionary(
           initial: o.dictionary,
           onSave: (d) => save(o.copyWith(dictionary: d)),
+        ),
+      ],
+    ];
+  }
+
+  List<Widget> launcherOptions() {
+    final launcher = widget.launcher;
+    final prefs = widget.prefs;
+    final selected = launcher.apps
+        .where((e) => e.id == prefs.copilotApp)
+        .firstOrNull;
+    return [
+      link(
+        tr('Открыть поиск', 'Open launcher', 'Відкрити пошук'),
+        Icons.search_rounded,
+        widget.openLauncher,
+        sub: launcher.hotkey
+            ? 'Ctrl+Alt+L'
+            : tr(
+                'Ctrl+Alt+L занято. Используйте значок поиска.',
+                'Ctrl+Alt+L unavailable. Use the search icon.',
+                'Ctrl+Alt+L недоступне. Скористайтеся пошуком.',
+              ),
+      ),
+      toggle(
+        tr('Открывать по Win', 'Open with Win', 'Відкривати клавішею Win'),
+        prefs.launcherWin,
+        () => widget.change(prefs.copyWith(launcherWin: !prefs.launcherWin)),
+        icon: Icons.keyboard_rounded,
+        sub: tr(
+          'Одиночное нажатие вместо меню «Пуск». Сочетания Win сохраняются.',
+          'Replaces Start on a single tap. Win combinations still work.',
+          'Одне натискання замість меню «Пуск». Комбінації з Win зберігаються.',
+        ),
+      ),
+      if (prefs.launcherWin && !launcher.win)
+        caption(
+          tr(
+            'Клавиша Win недоступна',
+            'Win key unavailable',
+            'Клавіша Win недоступна',
+          ),
+        ),
+      caption(tr('Клавиша Copilot', 'Copilot key', 'Клавіша Copilot')),
+      link(
+        selected?.title ??
+            (prefs.copilotApp.isEmpty
+                ? tr('Выбрать приложение', 'Choose an app', 'Вибрати програму')
+                : tr(
+                    'Приложение недоступно',
+                    'App unavailable',
+                    'Програма недоступна',
+                  )),
+        Icons.apps_rounded,
+        widget.pickCopilot,
+        sub: tr(
+          'Например, ChatGPT. Назначение действует на Win+Shift+F23 и Win+C, пока работает OMS.',
+          'Try ChatGPT. This maps Win+Shift+F23 and Win+C while OMS runs.',
+          'Наприклад, ChatGPT. Діє для Win+Shift+F23 та Win+C, поки працює OMS.',
+        ),
+      ),
+      if (prefs.copilotApp.isNotEmpty) ...[
+        if (!launcher.copilot)
+          caption(
+            tr(
+              'Не удалось назначить клавишу',
+              'Could not bind key',
+              'Не вдалося призначити клавішу',
+            ),
+          ),
+        button(
+          tr(
+            'Вернуть действие Windows',
+            'Restore Windows action',
+            'Відновити дію Windows',
+          ),
+          () => widget.change(prefs.copyWith(copilotApp: '')),
         ),
       ],
     ];
@@ -1055,6 +1144,7 @@ class _SettingsState extends State<SettingsPanel> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([
+      widget.launcher,
       widget.voice,
       widget.monitor.available,
       widget.lastSignal,
@@ -1089,17 +1179,14 @@ class _SettingsState extends State<SettingsPanel> {
                     lines: 1,
                   ),
                 ),
-                button(
-                  'RU',
-                  () => widget.change(widget.prefs.copyWith(english: false)),
-                  selected: !english,
-                ),
-                const SizedBox(width: 4),
-                button(
-                  'EN',
-                  () => widget.change(widget.prefs.copyWith(english: true)),
-                  selected: english,
-                ),
+                for (final lang in ['en', 'uk', 'ru']) ...[
+                  button(
+                    lang.toUpperCase(),
+                    () => widget.change(widget.prefs.copyWith(language: lang)),
+                    selected: uiLanguage == lang,
+                  ),
+                  const SizedBox(width: 4),
+                ],
                 const SizedBox(width: 12),
                 txt('OMS  $islandVersion', color: c.muted, size: 12),
               ],
@@ -1119,7 +1206,7 @@ class _SettingsState extends State<SettingsPanel> {
                           children: [
                             for (final (i, s) in sections.indexed)
                               Padding(
-                                padding: const EdgeInsets.only(bottom: 5),
+                                padding: const EdgeInsets.only(bottom: 3),
                                 child: Tooltip(
                                   message: s.$1,
                                   child: Material(
@@ -1140,7 +1227,10 @@ class _SettingsState extends State<SettingsPanel> {
                                         confirm = null;
                                       }),
                                       child: Padding(
-                                        padding: const EdgeInsets.all(12),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 9,
+                                        ),
                                         child: Row(
                                           children: [
                                             Icon(
@@ -1209,6 +1299,7 @@ class _SettingsState extends State<SettingsPanel> {
                                     4 => storage(),
                                     5 => general(),
                                     6 => dictation(),
+                                    8 => launcherOptions(),
                                     _ => [UpdatesPanel(english: english)],
                                   },
                                 ),

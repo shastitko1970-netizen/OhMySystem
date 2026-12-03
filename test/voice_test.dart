@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -11,6 +12,7 @@ import 'package:island_bot/voice_editor.dart';
 import 'package:island_bot/voice_options.dart';
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

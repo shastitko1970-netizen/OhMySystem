@@ -166,6 +166,7 @@ class _ActivityCardState extends State<ActivityCard> {
             ? tr(
                 'Жду обновления от ${widget.agentName}…',
                 'Waiting for ${widget.agentName}…',
+                'Чекаю на оновлення від ${widget.agentName}…',
               )
             : progress,
         style: TextStyle(
@@ -220,10 +221,19 @@ class _ActivityCardState extends State<ActivityCard> {
   String _age(DateTime at) {
     final seconds = _seconds(at);
     if (seconds < 5) return tr('только что', 'just now');
-    if (seconds < 60) return tr('$seconds с назад', '$seconds s ago');
+    if (seconds < 60)
+      return tr('$seconds с назад', '$seconds s ago', '$seconds с тому');
     if (seconds < 3600)
-      return tr('${seconds ~/ 60} мин назад', '${seconds ~/ 60} min ago');
-    return tr('${seconds ~/ 3600} ч назад', '${seconds ~/ 3600} h ago');
+      return tr(
+        '${seconds ~/ 60} мин назад',
+        '${seconds ~/ 60} min ago',
+        '${seconds ~/ 60} хв тому',
+      );
+    return tr(
+      '${seconds ~/ 3600} ч назад',
+      '${seconds ~/ 3600} h ago',
+      '${seconds ~/ 3600} год тому',
+    );
   }
 
   @override
@@ -270,6 +280,7 @@ class _ActivityCardState extends State<ActivityCard> {
                           : tr(
                               '${widget.agentName} работает',
                               '${widget.agentName} is working',
+                              '${widget.agentName} працює',
                             ),
                       style: TextStyle(
                         color: widget.colors.text,
@@ -380,6 +391,7 @@ class _ActivityCardState extends State<ActivityCard> {
                         ? tr(
                             'Активных запросов: ${ids.length}',
                             'Active requests: ${ids.length}',
+                            'Активні запити · ${ids.length}',
                           )
                         : (step == steps.length - 1 &&
                                       !const {

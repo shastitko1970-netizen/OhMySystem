@@ -166,14 +166,13 @@ void DictationBar::Paint(Graphics& g) {
   if (p < .5f) return;
   const BYTE iconAlpha = static_cast<BYTE>(255 * (p - .5f) * 2);
   if (result) {
-    const bool en = english_;
     const wchar_t* message =
-        state_ == "done" ? (en ? L"✓  Done" : L"✓  Готово") :
-        state_ == "saved" ? (en ? L"✓  In clipboard" : L"✓  В буфере") :
-        state_ == "silence" ? (en ? L"No speech detected" : L"Речь не распознана") :
-        state_ == "microphone" ? (en ? L"Check microphone" : L"Проверьте микрофон") :
-        state_ == "engine" ? (en ? L"Model unavailable" : L"Модель недоступна") :
-                             (en ? L"Dictation failed" : L"Ошибка диктовки");
+        state_ == "done" ? (language_ == "uk" ? L"✓  Готово" : language_ == "ru" ? L"✓  Готово" : L"✓  Done") :
+        state_ == "saved" ? (language_ == "uk" ? L"✓  У буфері" : language_ == "ru" ? L"✓  В буфере" : L"✓  In clipboard") :
+        state_ == "silence" ? (language_ == "uk" ? L"Мовлення не виявлено" : language_ == "ru" ? L"Речь не распознана" : L"No speech detected") :
+        state_ == "microphone" ? (language_ == "uk" ? L"Перевірте мікрофон" : language_ == "ru" ? L"Проверьте микрофон" : L"Check microphone") :
+        state_ == "engine" ? (language_ == "uk" ? L"Модель недоступна" : language_ == "ru" ? L"Модель недоступна" : L"Model unavailable") :
+                             (language_ == "uk" ? L"Помилка диктування" : language_ == "ru" ? L"Ошибка диктовки" : L"Dictation failed");
     Label(g, message, y, 11.f, (state_ == "done" || state_ == "saved")
         ? Color(iconAlpha, 160, 242, 205) : Color(iconAlpha, 255, 183, 160));
     return;
@@ -205,23 +204,23 @@ void DictationBar::Paint(Graphics& g) {
   if (tooltip_ && hover_ >= 0 && p == 1) {
     std::wstring text;
     if (Busy()) {
-      if (hover_ == 1) text = english_ ? L"Cancel" : L"Отмена";
-      else if (!processing) text = english_ ? L"Stop" : L"Завершить";
+      if (hover_ == 1) text = language_ == "uk" ? L"Скасувати" : language_ == "ru" ? L"Отмена" : L"Cancel";
+      else if (!processing) text = language_ == "uk" ? L"Завершити" : language_ == "ru" ? L"Завершить" : L"Stop";
     } else if (hover_ == 0) {
-      text = english_ ? L"Dictate" : L"Диктовка";
+      text = language_ == "uk" ? L"Диктувати" : language_ == "ru" ? L"Диктовка" : L"Dictate";
       if (!shortcut_.empty()) text += L"   " + shortcut_;
-    } else if (hover_ == 1) text = english_ ? L"Clipboard" : L"Буфер";
-    else text = english_ ? L"Notes" : L"Заметки";
+    } else if (hover_ == 1) text = language_ == "uk" ? L"Буфер обміну" : language_ == "ru" ? L"Буфер" : L"Clipboard";
+    else text = language_ == "uk" ? L"Нотатки" : language_ == "ru" ? L"Заметки" : L"Notes";
     if (!text.empty()) Label(g, text, 16.f, 11.f, Color(255, 248, 247, 255), true);
   }
 }
 
-bool DictationBar::Create(HWND owner, bool english,
+bool DictationBar::Create(HWND owner, const std::string& language,
                           std::function<void(std::string)> action) {
   Gdiplus::GdiplusStartupInput input;
   if (Gdiplus::GdiplusStartup(&gdiplus_, &input, nullptr) != Gdiplus::Ok)
     return false;
-  english_ = english;
+  language_ = language;
   action_ = std::move(action);
   WNDCLASSW wc{};
   wc.lpfnWndProc = WindowProc;
@@ -258,8 +257,8 @@ void DictationBar::Show(bool visible) {
   ShowWindow(hwnd_, visible ? SW_SHOWNOACTIVATE : SW_HIDE);
 }
 
-void DictationBar::SetEnglish(bool english) {
-  english_ = english;
+void DictationBar::SetLanguage(const std::string& language) {
+  language_ = language;
   if (hover_ >= 0) Render();
 }
 

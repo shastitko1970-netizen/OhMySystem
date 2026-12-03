@@ -1,51 +1,57 @@
 <div align="center">
 
-<img src="docs/pill.png" alt="OMS showing a running Codex task" width="168">
+<img src="docs/icon.png" alt="" width="96" height="96">
 
-# Oh My System (OMS)
+# Oh My System
 
-**Dictate offline, follow your AI agents and control Windows from a compact desktop island.**
+**A keyboard launcher, offline dictation and a small desktop companion for Windows.**
 
-[![Platform](https://img.shields.io/badge/Windows-x64-91caff?style=flat-square)](#get-started)
-[![License](https://img.shields.io/badge/license-GPL--3.0-c7adff?style=flat-square)](LICENSE)
+[Download for Windows x64](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.11/OhMySystem-0.5.11-windows-x64-setup.exe) &nbsp;·&nbsp; [Portable ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.11/OhMySystem-0.5.11-windows-x64.zip) &nbsp;·&nbsp; [Release notes](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.11)
 
-[Windows x64 installer · 0.5.10](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.10/OhMySystem-0.5.10-windows-x64-setup.exe) · [Portable ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.10/OhMySystem-0.5.10-windows-x64.zip) · [Release notes](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.10) · [Руководство на русском](docs/guide.ru.md) · [Report an issue](https://github.com/shastitko1970-netizen/OhMySystem/issues/new/choose)
+English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [Русский](docs/guide.ru.md)
 
 </div>
 
-OMS sits above your work on the primary display. A new update from your selected agent briefly stretches the pill. Open it to read recent steps, switch to music or start a focus session. Leave it alone and it shrinks to a small drop at the edge of the screen.
+Press **Ctrl+Alt+L** to find an app, start a focus timer or jump back to your latest agent session. A small island at the top of your screen shows what’s running. When everything goes quiet, it shrinks to a drop.
 
-<table>
-<tr><td width="50%" valign="top">
-<h3>Focus</h3>
-<img src="docs/focus.png" alt="Focus timer with four session lengths" width="380">
-<p>Start a 5, 15, 25 or 45 minute session. Tap the character to play with it. Click the down arrow to expand the island.</p>
-</td><td width="50%" valign="top">
-<h3>Appearance</h3>
-<img src="docs/palette.png" alt="Palette editor with a live preview and contrast check" width="380">
-</td></tr>
-</table>
+<p align="center">
+  <img src="docs/side-widgets.png" alt="An agent update with a clock, CPU and RAM usage, and volume controls pinned alongside it" width="816">
+</p>
 
-## Meet the little companion
+## OMS Launcher
 
-<img src="docs/mascot.gif" alt="Twelve in-app reactions including a high five, a head rub, dancing and celebrating a completed task" width="640">
+Type a few letters, move with **↑** and **↓**, then press **Enter**. Try `sound` for Windows audio settings, `25` for a focus session or `notes` to open your notebook. Built-in commands accept English, Ukrainian and Russian search terms in any interface language. If nothing matches, OMS also checks the same keys on English, Ukrainian and Russian layouts.
 
-Tap the face to wave, tap twice for a giggle or three times quickly for a dizzy spin. Try a high five on either hand, pull a paw, rub the forehead or hold the face for a hug. The character also looks around, stretches and dozes off between activities.
+<p align="center">
+  <img src="docs/launcher.png" alt="OMS Launcher showing search results and keyboard controls" width="660">
+</p>
 
-While the island is visible, Windows reports a coarse direction when the pointer is nearby. OMS stores no cursor history. Turning off animation effects in Windows stops animated gestures and idle routines.
+Under **Settings → OMS Launcher**, you can use a single press of **Win** to open the launcher. Shortcuts such as **Win+E** still work. You can also assign the **Copilot** key to an installed app such as ChatGPT. This binding covers **Win+Shift+F23** and **Win+C** while OMS runs. Both options start off and depend on your keyboard and other shortcut handlers.
+
+## Meet Little One
+
+<p align="center">
+  <img src="docs/mascot.gif" alt="Little One waves, high-fives, dances, celebrates completed tasks and reacts to new files" width="720">
+</p>
+
+Click Little One’s face once to wave, twice for a giggle or three times for a dizzy spin. Try a high five, rub the forehead or hold for a hug. A raised hand signals that an agent needs your attention.
+
+Windows supplies a rough direction while the pointer is nearby. OMS keeps no cursor history. Turn off animation effects in Windows to stop animated gestures and idle routines.
 
 ## Get started
 
-OMS **0.5.10+18** is a Windows x64 preview. Click the gear and select **EN** or **RU** in the settings header. The language changes immediately and is saved for the next launch. The initial language is Russian.
+**0.5.11+19** is a Windows x64 preview. New installations start in English. Choose **EN**, **UK** or **RU** in Settings to switch languages immediately. Updates keep your saved choice.
 
-- **Install** with the [English or Russian setup wizard](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.10/OhMySystem-0.5.10-windows-x64-setup.exe). It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\OhMySystem`. A desktop shortcut is optional.
-- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.10/OhMySystem-0.5.10-windows-x64.zip) and opening `OhMySystem.exe`. Keep the DLL and both folders, `data` and `agents`, beside it. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. OMS checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.10/OhMySystem-0.5.10-windows-x64-setup.exe.sha256).
+- **Install** with the [setup wizard](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.11/OhMySystem-0.5.11-windows-x64-setup.exe). Choose English, Ukrainian or Russian in the installer. It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\OhMySystem`. A desktop shortcut is optional.
+- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.11/OhMySystem-0.5.11-windows-x64.zip) and opening `OhMySystem.exe`. Keep the libraries, voice models, `data` and `agents` folders together. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. OMS checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.11/OhMySystem-0.5.11-windows-x64-setup.exe.sha256).
 
 | To do this | Use |
 | --- | --- |
+| Open the launcher | **Ctrl+Alt+L** |
+| Dictate at the cursor | **Ctrl+Alt+Space** to start and stop, **Ctrl+Alt+J** to repeat the last phrase |
 | Show a hidden island | Click its tray icon or launch the executable again |
-| Open settings | Use the gear in the expanded island or workspace, or right-click the island or tray icon and choose **Settings** |
+| Open settings | Click the gear in the expanded island or workspace. You can also right-click the tray icon and choose **Settings** |
 | Open the workspace | Press **Ctrl+Alt+I**, click the grid next to the palette, or right-click the island or tray icon and select **Workspace** |
 | Switch workspace tabs | **Ctrl+1** for sessions, **Ctrl+2** for files, **Ctrl+3** for notes, **Ctrl+4** for clipboard history, **Ctrl+5** for widgets |
 | Paste from history | Focus the destination, press **Ctrl+Alt+V**, search and press **Enter**. **Ctrl+Enter** only copies |
@@ -55,6 +61,41 @@ OMS **0.5.10+18** is a Windows x64 preview. Click the gear and select **EN** or 
 | Browse Spotify | Select the music note, then Spotify. Use **Back to island** or **Esc** to go back without signing out |
 | Change the look | Choose **Settings → Island → Appearance**. Pick a theme or edit five colors with RGB or HEX |
 | Adjust idle behavior | Pick 15 seconds, 1 minute, 3 minutes or never. The main panel collapses after 20 idle seconds |
+
+## Offline dictation
+
+Place the cursor in a text field. Press **Ctrl+Alt+Space**, speak, then press it again to insert the text. **Esc** cancels. If you switched windows, refocus the field and press **Ctrl+Alt+J** to paste the last phrase. OMS never presses Enter.
+
+The included [TinyASR engine](voice/README.md) runs on your CPU. OMS keeps audio in memory and never uploads it. The recording indicator shows input levels even when the bottom bar is hidden. A recording can last up to five minutes.
+
+| In Settings → Dictation | What to choose |
+| --- | --- |
+| Language | **Auto UK + EN** or **Auto RU + EN** for bilingual speech, **Auto · all** for all three languages, or a fixed language |
+| Microphone | Follow the Windows default or pin an input. Recording stops working if that device disconnects |
+| Shortcut | Toggle or hold to talk. Assign a keyboard shortcut, F13–F24 or **Mouse 4** / **Mouse 5**. A bound mouse button replaces Back or Forward while OMS runs |
+| Destination | Insert at the cursor, copy only, save a note or paste into a focused Codex draft |
+| Clipboard copy | Enabled by default. Disable it to type directly and keep the previous clipboard content |
+| Dictionary | Enter one replacement per line, such as `oh my system = Oh My System`. Personal rules take priority over built-in product names |
+
+TinyASR picks a language for each decoding pass. Mixed-language sentences can lose words or spell names phonetically. Check the destination before finishing, especially in browsers where different fields may share a focus handle.
+
+The last phrase stays available until you forget it or quit. The voice filter in **Clipboard** shows earlier phrases when history is enabled. Pausing history also pauses transcript storage. Notes are unencrypted, and Windows can sync clipboard contents across devices.
+
+## Desktop island
+
+### Focus and appearance
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/focus.png" alt="Focus timer with 5, 15, 25 and 45 minute presets" width="380">
+<p>Start a timer from the island or the launcher. The countdown stays visible while you switch to another activity.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/palette.png" alt="Appearance editor with a live color preview, RGB sliders and a contrast check" width="380">
+</td>
+</tr>
+</table>
 
 ### Choose an AI agent
 
@@ -70,7 +111,7 @@ Follow an agent task while watching your focus countdown and controlling the cur
 
 ### Windows alerts and shortcuts
 
-![Windows alerts with sample device names](docs/events.png)
+<img src="docs/events.png" alt="Volume, brightness, charging, audio, USB and Bluetooth alerts using sample devices" width="364">
 
 Open **Settings → Events** and select **Volume**. The slider controls the current Windows output and the speaker button toggles mute. Select **Brightness** to adjust a supported built-in panel, or **Battery** to read the charge and power source. For audio devices, USB and Bluetooth, the panel explicitly labels notification examples. The switches on the right only control notifications.
 
@@ -80,35 +121,23 @@ Click a banner to dismiss it. Alerts appear on the pill and the regular expanded
 
 Choose a display time of 2, 3, 5 or 8 seconds, hide device names, use one accent or category colors, and decide whether alerts wake the drop. The low-battery threshold defaults to 20% and can be changed to 10, 15 or 30%. There is also a warning when the battery falls to 5% on battery power.
 
+**Settings → Events → Volume keys · β** optionally handles volume up, down and mute through Core Audio. Enable volume alerts first. Windows keeps control if registration fails. Turning it off or exiting releases the keys. Some devices can still show their own overlay. Brightness now checks the panel reading when a driver returns an ambiguous result.
+
 ### Act on agent updates
 
-Click the notification text to follow a linked Codex chat. The graph opens the exact session, the pin keeps it in the journal, and × dismisses the banner. A file counter replaces the graph when previews are available. The companion looks over edits and raises a hand when an adapter requests attention. Review permissions in the agent itself.
+Click the notification text to follow a linked Codex chat. The graph opens the exact session, the pin keeps it in the journal, and × dismisses the banner. A file counter replaces the graph when previews are available. Little One looks over edits and raises a hand when an adapter requests attention. Review permissions in the agent itself.
 
 Sessions show elapsed time and counts for the retained actions and comments (up to 96 steps). Search by filename and expand a row to read added and removed lines. Only completed, structured Codex Desktop edits in the detected OMS checkout qualify. The latest preview per file stays in memory for up to 24 files per task. Shell writes and other workspaces are outside this view. Treat previews as potentially private.
 
 **Settings → Island** lets you choose the original drop or a glance at remaining Codex limits. Each percentage belongs to the window beside it. Only local Codex samples from the project are used. The clock takes over after 20 minutes without a sample or when limits reset.
 
-### Local dictation
-
-1. Focus a text field. Press **Ctrl+Alt+Space**, speak and press again. **Esc** cancels. The indicator shows actual input levels. Record up to five minutes. Settings → Dictation shows the default Windows input and lets you pin a specific microphone. A disconnected pinned device stops recording from starting. Auto language detection stays on by default. Choose **Auto RU + EN** to exclude Ukrainian. TinyASR selects a language per decoding pass, so it can transcribe isolated English terms phonetically. The RU + EN product-name option converts familiar spellings such as «гитхаб» to GitHub. Personal dictionary entries take precedence.
-2. Open **Settings → Dictation** to switch to hold-to-talk or assign a shortcut. Click the current binding and press a combination, or select **Mouse 4** or **Mouse 5**. The selected side button replaces Back or Forward while OMS runs. Use the default side button assignment in mouse software. F13–F24 work too. A conflict is shown beside the binding.
-3. Auto-paste inserts text into the focused field after recording. You can also choose clipboard only, a new note or a focused Codex draft. OMS never presses Enter. The optional Windows clipboard copy is on by default. Turn it off to type text directly without replacing the clipboard. If focus changes, OMS skips insertion. Refocus the field and repeat the paste. A browser or editor may reuse a focus handle. Check the active field before finishing.
-4. Press **Ctrl+Alt+J** to paste the last transcript again. The last phrase lives in memory until you forget it or exit. Clipboard history has a separate voice filter. Opt in to history and persistence in Clipboard settings. Pausing recording also pauses transcript history. Voice notes are ordinary unencrypted notes. The system clipboard may be shared through your Windows clipboard settings.
-5. Turn on **Bottom bar** for hover controls. Its recording indicator also appears when the resting bar is hidden. The dictionary accepts one literal phrase per line, e.g. `oh my system = Oh My System`. Rules live in local preferences.
-
-The [TinyASR engine](voice/README.md) runs on the CPU with English, Russian and Ukrainian, automatically or with a fixed language. The release includes the model. OMS does not store audio or upload it. The first use loads the model while capturing speech. The old IslandBot data folder remains in place to preserve settings and encrypted histories.
-
-**Settings → Events → Volume keys · β** optionally handles volume up, down and mute through Core Audio. Enable volume alerts first. Windows keeps control if registration fails. Turning it off or exiting releases the keys. Some devices can still show their own overlay. Brightness now checks the panel reading when a driver returns an ambiguous result.
-
 ### Keep widgets beside the island
-
-![Pinned widgets to the right of the main activity](docs/side-widgets.png)
 
 Open **Settings → Pill widgets** and choose up to three widgets in order. **On the right** is the default. The island widens and the widgets scroll horizontally if space runs out. Choose **Below** to put them under the main card. The collapsed pill keeps quick shortcuts. In the widget editor, select a tile and click **Pin to pill**. Unpin a widget to free a slot.
 
 Clicking outside collapses the island by default. Change this in **Settings → Island**. Note drafts survive panel changes in memory. Save before quitting.
 
-### Workspace
+## Workspace
 
 ![Widget board with sample data](docs/widgets.png)
 
@@ -121,7 +150,7 @@ Clicking outside collapses the island by default. Change this in **Settings → 
 | Volume | Adjusts the default audio output and toggles mute |
 | Windows | Launches Calculator, Task Manager, Display or Sound settings |
 
-Select **Customize** to drag tiles or move them with arrows. Click a tile in edit mode to change its size (1×1, 2×1 or 2×2), background, local picture and accent. **Music → Album art** fills the tile with the current artwork when supplied. **Show media subtitle** displays an extra line of metadata below the artist when the player supplies it. Synchronized lyrics are unavailable. The board packs tiles into two to four columns. Your layout and colors survive restarts. Keep local images in place. The workspace and Spotify can expand to 816 logical pixels.
+Select **Customize** to drag tiles or move them with arrows. Click a tile in edit mode to change its size (1×1, 2×1, 1×2 or 2×2), background, local picture and accent. **Music → Album art** fills the tile with the current artwork when supplied. **Show media subtitle** displays an extra line of metadata below the artist when the player supplies it. Synchronized lyrics are unavailable. The board packs tiles into two to four columns. Your layout and colors survive restarts. Keep local images in place. The workspace and Spotify can expand to 816 logical pixels.
 
 **Sessions.** Search by project, task number, reply or step. Select a task to review its timestamped activity and copy an available answer. Pin tasks you want to keep at the top. Clearing history preserves pinned and running tasks. The journal holds up to 64 tasks, including up to 16 pins, with up to 96 steps and 65,536 characters of reply per task. Use **In memory** in Sessions to opt into encrypted local storage. The launch icon opens a known Codex thread using the registered Windows handler. Entries without a verified thread ID have no link. After 30 minutes of silence, a task is marked as having no updates.
 
@@ -133,7 +162,7 @@ Select **Customize** to drag tiles or move them with arrows. Click a tile in edi
 
 **Notes.** Save a note or HTTP(S) link with **Ctrl+Enter**. Search, edit, pin, copy or undo a deletion. Links open in your default browser on request. The notebook persists in plain text. Keep sensitive information out of notes.
 
-### Where data lives
+## Privacy and storage
 
 The default folder is `%LOCALAPPDATA%\IslandBot`. Open **Settings → Storage → Choose folder** to pick a local parent folder. OMS creates a new `IslandBot` subfolder, adding a number if needed, and copies the notebook (`notebook.json`), saved pocket index (`pocket.json`) and listed copies (`Files`). The original folder stays in place. This is a one-time copy, with no ongoing sync. Keep the new folder accessible. Notes and file copies are **unencrypted**.
 
@@ -151,7 +180,7 @@ The local reader shows public progress messages and available final answers only
 
 [Optional project hooks](tools/README.md) can also deliver the final response via a short-lived local file. No hooks are installed automatically.
 
-### Spotify
+## Spotify
 
 Windows media controls work independently. The Spotify panel adds search, playlists, liked tracks, a queue and device selection. You need Spotify Premium for playback control, your own Spotify app registration and a Spotify Connect player. Follow the [connection guide](docs/spotify.md). Sign-in uses a browser and PKCE. The refresh token is stored in Windows Credential Manager.
 
@@ -167,17 +196,29 @@ flutter test --no-test-assets
 flutter build windows --release
 ```
 
-The release bundle is in `build/windows/x64/runner/Release`. Stage the portable ZIP with its guides, licenses and `agents` directory. [Build and test the installer](docs/updates.md) with Inno Setup, then upload the ZIP, setup EXE and both SHA-256 files manually to GitHub Releases. No GitHub Actions workflow publishes builds. The next patch after `0.5.10` is `0.5.10`.
+The release bundle is in `build/windows/x64/runner/Release`. Stage the portable ZIP with its guides, licenses and `agents` directory. [Build and test the installer](docs/updates.md) with Inno Setup, then upload the ZIP, setup EXE and both SHA-256 files manually to GitHub Releases.
 
-To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.10/OhMySystem-0.5.10-windows-x64.zip.sha256).
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.11/OhMySystem-0.5.11-windows-x64.zip.sha256).
 
 ```powershell
-$zip = "OhMySystem-0.5.10-windows-x64.zip"
+$zip = "OhMySystem-0.5.11-windows-x64.zip"
 $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```
 
+### Regenerate the screenshots
+
+On Windows, run these commands from the repository root with Flutter and FFmpeg on the path. The renderers use the app’s widgets, sample events and simulated gestures. They do not need a live agent, Spotify account or microphone.
+
+```powershell
+flutter test --no-pub --no-test-assets tools/render_docs.dart
+flutter test --no-pub --no-test-assets tools/render_gallery.dart
+ffmpeg -y -framerate 20 -i .tools/little-one/frame%03d.png -filter_complex '[0:v]split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle' -loop 0 docs/mascot.gif
+```
+
 ## Limitations and contributions
+
+[Report an issue](https://github.com/shastitko1970-netizen/OhMySystem/issues/new/choose)
 
 - The primary monitor is the only supported display. Focus sessions reset when the app exits.
 - If **Ctrl+Alt+V** is taken, automatic mode tries **Ctrl+Alt+Shift+V**, then **Ctrl+Alt+B**. Check the active shortcut in the tray menu. If another program owns **Ctrl+Alt+I**, use the grid or the context menu. The menu displays the shortcut only when Windows registered it successfully.
@@ -186,6 +227,7 @@ $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 
 ## Inspiration
 
+- [Tinycast](https://github.com/abue-ammar/tinycast) inspired the keyboard launcher.
 - [LaunchMe Notch](https://launchmeapp.com/notch/) inspired the expandable widgets and compact activities.
 - [Coucou](https://github.com/Louis-CFM/coucou) inspired the event-driven character, its reactions and the session board.
 - [Sileo](https://github.com/hiaaryan/sileo) informed the timing of shape and content transitions.

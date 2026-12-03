@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -12,6 +13,7 @@ import 'package:island_bot/session_board.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   const colors = IslandColors();
   const id = 'aaaaaaaa-0000-0000-0000-000000000001';
   const png =

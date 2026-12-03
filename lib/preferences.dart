@@ -82,7 +82,10 @@ class IslandColors {
 class IslandPreferences {
   const IslandPreferences({
     this.accent = 'mint',
-    this.english = false,
+    String? language,
+    bool english = true,
+    this.launcherWin = false,
+    this.copilotApp = '',
     this.horizontal = true,
     this.dropInfo = true,
     this.voiceBar = false,
@@ -97,10 +100,11 @@ class IslandPreferences {
     this.clipboardShortcut = 'auto',
     this.clipboardPersistent = false,
     this.customColors,
-  });
+  }) : language = language ?? (english ? 'en' : 'ru');
 
-  final String accent;
-  final bool english, horizontal, dropInfo, voiceBar;
+  final String accent, language, copilotApp;
+  bool get english => language == 'en';
+  final bool launcherWin, horizontal, dropInfo, voiceBar;
   final VoiceOptions voice;
   final Assistant agent;
   final int idleSeconds;
@@ -129,6 +133,9 @@ class IslandPreferences {
   IslandPreferences copyWith({
     String? accent,
     bool? english,
+    String? language,
+    String? copilotApp,
+    bool? launcherWin,
     bool? horizontal,
     bool? dropInfo,
     bool? voiceBar,
@@ -145,7 +152,15 @@ class IslandPreferences {
     IslandColors? colors,
     bool resetColors = false,
   }) => IslandPreferences(
-    english: english ?? this.english,
+    language:
+        language ??
+        (english == null
+            ? this.language
+            : english
+            ? 'en'
+            : 'ru'),
+    launcherWin: launcherWin ?? this.launcherWin,
+    copilotApp: copilotApp ?? this.copilotApp,
     horizontal: horizontal ?? this.horizontal,
     dropInfo: dropInfo ?? this.dropInfo,
     voiceBar: voiceBar ?? this.voiceBar,
@@ -196,7 +211,17 @@ class IslandPreferences {
       return IslandPreferences(
         accent: accent,
         idleSeconds: idle,
-        english: data['language'] == 'en',
+        language: switch (data['language']) {
+          'uk' => 'uk',
+          'ru' => 'ru',
+          _ => 'en',
+        },
+        launcherWin: data['launcherWin'] == true,
+        copilotApp:
+            data['copilotApp'] is String &&
+                (data['copilotApp'] as String).length <= 2048
+            ? data['copilotApp'] as String
+            : '',
         horizontal: data['horizontal'] != false,
         dropInfo: data['dropInfo'] != false,
         voiceBar: data['voiceBar'] == true,
@@ -253,7 +278,9 @@ class IslandPreferences {
           'version': 1,
           'accent': accent,
           'idleSeconds': idleSeconds,
-          'language': english ? 'en' : 'ru',
+          'language': language,
+          'launcherWin': launcherWin,
+          'copilotApp': copilotApp,
           'horizontal': horizontal,
           'dropInfo': dropInfo,
           'voiceBar': voiceBar,

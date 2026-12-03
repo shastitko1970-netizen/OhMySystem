@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,6 +10,7 @@ import 'package:island_bot/preferences.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   late Directory root, local, destination;
   late IslandStorage storage;
   late NotebookStore notebook;

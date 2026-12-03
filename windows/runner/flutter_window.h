@@ -16,6 +16,7 @@ class ClipboardBridge;
 class VaultBridge;
 class SystemBridge;
 class VoiceBridge;
+class Launcher;
 
 // Windows shell for the Flutter island.
 class FlutterWindow : public Win32Window {
@@ -40,6 +41,8 @@ class FlutterWindow : public Win32Window {
   void PositionIsland();
   void ClipIsland();
   void LookNearby();
+  void SyncPointerTimer(bool visible);
+  bool pointer_timer_ = false;
   int gaze_x_ = 0;
   int gaze_y_ = 0;
   void AddTrayIcon();
@@ -54,7 +57,7 @@ class FlutterWindow : public Win32Window {
   bool watching_outside_ = false;
   bool button_down_ = false;
   bool own_dialog_ = false;
-  bool english_ = false;
+  std::string language_ = "en";
   void CheckOutsideClick();
   void ShowMenu();
 
@@ -80,6 +83,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<VaultBridge> vault_;
   std::unique_ptr<SystemBridge> system_;
   std::unique_ptr<VoiceBridge> voice_;
+  std::unique_ptr<Launcher> launcher_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

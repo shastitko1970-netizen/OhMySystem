@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -20,6 +21,7 @@ class _MemoryStore extends HistoryStore {
 }
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

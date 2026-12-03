@@ -70,7 +70,7 @@ void main() {
     await t.pumpWidget(
       IslandApp(
         events: events.stream,
-        preferences: prefs,
+        preferences: prefs.copyWith(language: 'ru'),
         launchThread: (u) async => opened.add(u),
       ),
     );
@@ -183,10 +183,15 @@ void main() {
       await send(t, Desktop.channel, 'openSettings');
       await settle(t);
       Future<void> press(Finder f) async {
+        await t.ensureVisible(f.first);
+        await settle(t);
         await t.tap(f.first);
         await settle(t);
       }
 
+      await press(find.text('UK'));
+      expect(find.text('Налаштування'), findsOneWidget);
+      expect(find.byTooltip('Буфер обміну'), findsOneWidget);
       await press(find.text('EN'));
       expect(find.text('Settings'), findsOneWidget);
       for (final name in [

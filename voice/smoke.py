@@ -43,7 +43,7 @@ try:
     assert lib.island_voice_start(b"uk") == 0
     assert lib.island_voice_cancel() == 0
     assert not read()
-    for lang in (b"en", b"", b"ru-en"):
+    for lang in (b"en", b"", b"ru-en", b"uk-en"):
         start = time.perf_counter()
         assert lib.island_voice_start(lang) == 0
         partials = set()

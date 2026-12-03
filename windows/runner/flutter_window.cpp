@@ -19,6 +19,7 @@
 #include "vault_bridge.h"
 #include "system_bridge.h"
 #include "voice_bridge.h"
+#include "launcher.h"
 #include "resource.h"
 
 namespace {
@@ -35,6 +36,7 @@ constexpr UINT kExit = 2;
 constexpr UINT kWorkspace = 3;
 constexpr UINT kClipboard = 4;
 constexpr UINT kSettings = 5;
+constexpr UINT kLauncher = 6;
 constexpr int kClipboardHotkey = 0x492;
 constexpr int kTopGap = 10;
 
@@ -67,12 +69,12 @@ int ShortcutIndex(const std::string& name) {
   return -1;
 }
 
-std::string PickLocalItem(HWND owner, bool folder, bool english) {
+std::string PickLocalItem(HWND owner, bool folder, const std::string& language) {
   using Microsoft::WRL::ComPtr;
   ComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                               IID_PPV_ARGS(&dialog)))) return {};
-  const COMDLG_FILTERSPEC files[] = {{english ? L"Images" : L"Изображения", L"*.jpg;*.jpeg;*.png;*.webp"}};
+  const COMDLG_FILTERSPEC files[] = {{language == "uk" ? L"Зображення" : language == "ru" ? L"Изображения" : L"Images", L"*.jpg;*.jpeg;*.png;*.webp"}};
   FILEOPENDIALOGOPTIONS options{};
   if (FAILED(dialog->GetOptions(&options)) ||
       FAILED(dialog->SetOptions(options | FOS_FORCEFILESYSTEM |
@@ -80,8 +82,8 @@ std::string PickLocalItem(HWND owner, bool folder, bool english) {
                                 FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR | FOS_DONTADDTORECENT)) ||
       (!folder && FAILED(dialog->SetFileTypes(1, files))) ||
       FAILED(dialog->SetTitle(folder
-          ? (english ? L"Choose a folder for OMS data" : L"Выберите папку для хранения данных OMS")
-          : (english ? L"Choose an island photo" : L"Выберите фотографию для островка"))) ||
+          ? (language == "uk" ? L"Виберіть папку для даних OMS" : language == "ru" ? L"Выберите папку для хранения данных OMS" : L"Choose a folder for OMS data")
+          : (language == "uk" ? L"Виберіть фото для острівця" : language == "ru" ? L"Выберите фотографию для островка" : L"Choose an island photo"))) ||
       FAILED(dialog->Show(owner))) return {};
   ComPtr<IShellItem> item;
   PWSTR raw = nullptr;
@@ -147,7 +149,20 @@ void FlutterWindow::PositionIsland() {
   ClipIsland();
 }
 
+void FlutterWindow::SyncPointerTimer(bool visible) {
+  const bool needed = visible && !closing_ && drop_ == 0 && height_ <= 250;
+  if (pointer_timer_ == needed) return;
+  if (needed) {
+    pointer_timer_ = SetTimer(GetHandle(), kNearbyCursor, 65, nullptr) != 0;
+  } else {
+    KillTimer(GetHandle(), kNearbyCursor);
+    pointer_timer_ = false;
+    gaze_x_ = gaze_y_ = 0;
+  }
+}
+
 void FlutterWindow::ClipIsland() {
+  SyncPointerTimer(IsWindowVisible(GetHandle()) && !IsIconic(GetHandle()));
   const int width = std::min<int>(GetClientArea().right, std::lround(width_ * scale_));
   const int height = std::lround(height_ * scale_);
   const int x = (GetClientArea().right - width) / 2;
@@ -323,20 +338,22 @@ void FlutterWindow::ShowMenu() {
   GetCursorPos(&cursor);
   HMENU menu = CreatePopupMenu();
   if (!menu) return;
-  std::wstring workspace = english_ ? L"Workspace" : L"Рабочая панель";
+  AppendMenuW(menu, MF_STRING, kLauncher, launcher_ && launcher_->shortcut_ready()
+      ? L"OMS Launcher\tCtrl+Alt+L" : L"OMS Launcher");
+  std::wstring workspace = language_ == "uk" ? L"Робоча панель" : language_ == "ru" ? L"Рабочая панель" : L"Workspace";
   if (workspace_ && workspace_->hotkey_ready()) workspace += L"\tCtrl+Alt+I";
   AppendMenuW(menu, MF_STRING, kWorkspace, workspace.c_str());
-  std::wstring label = english_ ? L"Clipboard history" : L"История буфера обмена";
+  std::wstring label = language_ == "uk" ? L"Історія буфера обміну" : language_ == "ru" ? L"История буфера обмена" : L"Clipboard history";
   const auto keys = Compact(ShortcutName(clipboard_hotkey_));
   if (!keys.empty()) label += L"\t" + std::wstring(keys.begin(), keys.end());
   AppendMenuW(menu, MF_STRING, kClipboard, label.c_str());
-  AppendMenuW(menu, MF_STRING, kSettings, english_ ? L"Settings" : L"Настройки");
+  AppendMenuW(menu, MF_STRING, kSettings, language_ == "uk" ? L"Налаштування" : language_ == "ru" ? L"Настройки" : L"Settings");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (tray_.hWnd ? MF_ENABLED : MF_GRAYED), kToggle,
-              IsWindowVisible(GetHandle()) ? (english_ ? L"Hide" : L"Скрыть")
-                                          : (english_ ? L"Show" : L"Показать"));
+              IsWindowVisible(GetHandle()) ? (language_ == "uk" ? L"Приховати" : language_ == "ru" ? L"Скрыть" : L"Hide")
+                                          : (language_ == "uk" ? L"Показати" : language_ == "ru" ? L"Показать" : L"Show"));
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kExit, english_ ? L"Quit" : L"Выход");
+  AppendMenuW(menu, MF_STRING, kExit, language_ == "uk" ? L"Вийти" : language_ == "ru" ? L"Выход" : L"Quit");
   own_dialog_ = true;
   const int selection = TrackPopupMenuEx(
       menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, cursor.x,
@@ -345,6 +362,7 @@ void FlutterWindow::ShowMenu() {
   button_down_ = MouseButtonDown();
   DestroyMenu(menu);
   PostMessage(GetHandle(), WM_NULL, 0, 0);
+  if (selection == kLauncher && launcher_) launcher_->Open();
   if (selection == kClipboard) OpenClipboardHistory();
   if (selection == kWorkspace) OpenWorkspace();
   if (selection == kSettings && channel_) {
@@ -378,6 +396,16 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->view()->GetNativeWindow());
   clipboard_ = std::make_unique<ClipboardBridge>(
       flutter_controller_->engine()->messenger(), GetHandle());
+  launcher_ = std::make_unique<Launcher>(
+      flutter_controller_->engine()->messenger(), GetHandle(), [this]() {
+        if (closing_ || own_dialog_ || !channel_ || (workspace_ && workspace_->busy()))
+          return false;
+        if (clipboard_ && GetForegroundWindow() != GetHandle())
+          clipboard_->RememberTarget(GetForegroundWindow());
+        RestoreIsland();
+        SetInteractive(true);
+        return true;
+      });
   vault_ = std::make_unique<VaultBridge>(
       flutter_controller_->engine()->messenger(), GetHandle());
   system_ = std::make_unique<SystemBridge>(
@@ -441,9 +469,11 @@ bool FlutterWindow::OnCreate() {
         KillTimer(GetHandle(), kRetryHotkey);
       }
       result->Success(flutter::EncodableValue(ShortcutName(clipboard_hotkey_)));
-    } else if (call.method_name() == "setEnglish") {
-      if (const auto* value = std::get_if<bool>(call.arguments())) english_ = *value;
-      if (voice_) voice_->SetEnglish(english_);
+    } else if (call.method_name() == "setLanguage") {
+      if (const auto* value = std::get_if<std::string>(call.arguments())) {
+        language_ = *value == "uk" ? "uk" : *value == "ru" ? "ru" : "en";
+      }
+      if (voice_) voice_->SetLanguage(language_);
       result->Success();
     } else if (call.method_name() == "watchOutside") {
       const auto* enabled = std::get_if<bool>(call.arguments());
@@ -468,7 +498,7 @@ bool FlutterWindow::OnCreate() {
         return;
       }
       own_dialog_ = true;
-      const auto path = PickLocalItem(GetHandle(), call.method_name() == "pickStorageFolder", english_);
+      const auto path = PickLocalItem(GetHandle(), call.method_name() == "pickStorageFolder", language_);
       own_dialog_ = false;
       button_down_ = MouseButtonDown();
       if (path.empty()) result->Success();
@@ -493,8 +523,8 @@ bool FlutterWindow::OnCreate() {
 
   flutter_controller_->engine()->SetNextFrameCallback([this]() {
     AddTrayIcon();
-    SetTimer(GetHandle(), kNearbyCursor, 65, nullptr);
     this->Show();
+    SyncPointerTimer(true);
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -506,6 +536,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  launcher_.reset();
   voice_.reset();
   KillTimer(GetHandle(), kOutsideClick);
   system_.reset();
@@ -542,6 +573,7 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (launcher_ && launcher_->HandleMessage(message, wparam)) return 0;
   if (voice_ && voice_->HandleMessage(message, wparam, lparam)) return 0;
   if (clipboard_ && clipboard_->HandleMessage(message, wparam)) return 0;
   if (vault_ && vault_->HandleMessage(message)) return 0;
@@ -554,6 +586,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_WINDOWPOSCHANGED: {
       const auto flags = reinterpret_cast<const WINDOWPOS*>(lparam)->flags;
+      if (flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW)) SyncPointerTimer(!(flags & SWP_HIDEWINDOW));
       if (voice_ && (flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW)))
         voice_->Show((flags & SWP_HIDEWINDOW) == 0);
       break;
@@ -577,6 +610,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (closing_) return 0;
       if (channel_ && SetTimer(hwnd, kCloseDeadline, 5000, nullptr)) {
         closing_ = true;
+        if (launcher_) launcher_->Shutdown();
         if (voice_) voice_->Shutdown();
         // Dart flushes pending encrypted writes. Post the actual close to
         // avoid destroying the engine from inside its own reply callback.

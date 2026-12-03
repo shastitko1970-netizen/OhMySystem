@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:island_bot/activity_card.dart';
 import 'package:island_bot/codex_events.dart';
@@ -53,6 +54,7 @@ Future<void> _mount(
 );
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   testWidgets(
     'history follows the latest unless the user selected an earlier step',
     (tester) async {

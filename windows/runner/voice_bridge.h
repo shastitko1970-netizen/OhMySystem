@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include <flutter/binary_messenger.h>
 #include <windows.h>
 #include <functional>
@@ -12,7 +13,7 @@ class VoiceBridge {
   ~VoiceBridge();
   bool HandleMessage(UINT message, WPARAM wp, LPARAM lp);
   void Show(bool visible);
-  void SetEnglish(bool english);
+  void SetLanguage(const std::string& language);
   void Shutdown();
  private:
   struct State;

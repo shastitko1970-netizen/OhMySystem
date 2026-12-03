@@ -1033,6 +1033,7 @@ class _NotebookState extends State<Notebook> {
                             ? tr(
                                 'Удалено записей: ${removed.length}',
                                 'Deleted entries: ${removed.length}',
+                                'Видалено записів · ${removed.length}',
                               )
                             : tr('Запись удалена', 'Entry deleted')),
                     size: 12,

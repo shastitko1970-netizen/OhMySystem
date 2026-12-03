@@ -15,15 +15,17 @@ const workspaceChannel = MethodChannel('island/workspace');
 
 String _name(String path) => File(path).uri.pathSegments.last;
 String _size(int bytes) {
-  if (bytes < 1024) return tr('$bytes Б', '$bytes B');
+  if (bytes < 1024) return tr('$bytes Б', '$bytes B', '$bytes Б');
   if (bytes < 1048576)
     return tr(
       '${(bytes / 1024).toStringAsFixed(1)} КБ',
       '${(bytes / 1024).toStringAsFixed(1)} KB',
+      '${(bytes / 1024).toStringAsFixed(1)} КБ',
     );
   return tr(
     '${(bytes / 1048576).toStringAsFixed(1)} МБ',
     '${(bytes / 1048576).toStringAsFixed(1)} MB',
+    '${(bytes / 1048576).toStringAsFixed(1)} МБ',
   );
 }
 
@@ -174,6 +176,7 @@ class Pocket extends ChangeNotifier {
       message = tr(
         'Сохранено копий · ${copies.length}. Оригиналы на месте.',
         'Saved copies · ${copies.length}. Originals kept.',
+        'Збережено копій · ${copies.length}. Оригінали залишилися.',
       );
     } catch (_) {
       message = tr(
@@ -306,6 +309,7 @@ class Pocket extends ChangeNotifier {
         : tr(
             'Убрано из кармана · ${_undo.length}. Оригиналы на месте.',
             'Removed · ${_undo.length}. Originals kept.',
+            'Вилучено · ${_undo.length}. Оригінали залишилися.',
           );
     _change();
   }
@@ -455,7 +459,11 @@ class Pocket extends ChangeNotifier {
       }
       await _archiveInBackground(files, target);
       latestZip = target;
-      message = tr('Готово · ${_name(target)}', 'Done · ${_name(target)}');
+      message = tr(
+        'Готово · ${_name(target)}',
+        'Done · ${_name(target)}',
+        'Готово · ${_name(target)}',
+      );
     } on Exception {
       message = tr(
         'Не удалось создать ZIP. Проверьте файлы и папку.',
@@ -592,7 +600,7 @@ class PocketPanel extends StatelessWidget {
                                             )
                                           : tr('Сохранено  ·  ', 'Saved  ·  ') +
                                                 _size(f.bytes)
-                                    : '${_size(f.bytes)}  ·  ${File(f.path).parent.uri.pathSegments.where((v) => v.isNotEmpty).lastOrNull ?? 'Диск'}',
+                                    : '${_size(f.bytes)}  ·  ${File(f.path).parent.uri.pathSegments.where((v) => v.isNotEmpty).lastOrNull ?? tr('Диск', 'Drive', 'Диск')}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -650,10 +658,12 @@ class PocketPanel extends StatelessWidget {
                         ? tr(
                             'Файлы · ${files.length}',
                             'Files · ${files.length}',
+                            'Файли · ${files.length}',
                           )
                         : tr(
                             'Выбрано · ${subset.length}',
                             'Selected · ${subset.length}',
+                            'Вибрано · ${subset.length}',
                           ),
                     style: TextStyle(
                       color: colors.text,
@@ -774,6 +784,7 @@ class PocketPanel extends StatelessWidget {
                             : tr(
                                 'В черновик · ${pocket.transferSelection.length}',
                                 'Draft · ${pocket.transferSelection.length}',
+                                'Чернетка · ${pocket.transferSelection.length}',
                               ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

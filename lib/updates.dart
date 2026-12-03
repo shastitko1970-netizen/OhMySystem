@@ -1,3 +1,5 @@
+import 'l10n.dart' as l10n;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
@@ -10,7 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'codex_thread.dart' show openCodexWebLink;
 
-const islandVersion = '0.5.10';
+const islandVersion = '0.5.11';
 const _repository = 'shastitko1970-netizen/OhMySystem';
 const _releases = 'https://github.com/$_repository/releases';
 const _maxSetup = 128 * 1024 * 1024;
@@ -221,7 +223,11 @@ class UpdatesPanel extends StatefulWidget {
 }
 
 class _UpdatesState extends State<UpdatesPanel> {
-  String tr(String ru, String en) => widget.english ? en : ru;
+  String tr(String ru, String en) => widget.english
+      ? en
+      : l10n.ukrainian
+      ? l10n.tr(ru, en)
+      : ru;
   bool previews = true, busy = false, checked = false, launched = false;
   double? progress;
   IslandRelease? offer;

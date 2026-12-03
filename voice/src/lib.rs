@@ -119,11 +119,12 @@ fn serve(path: PathBuf, rx: Receiver<Request>, tx: SyncSender<Reply>) {
                 let allowed = match lang.as_str() {
                     "" => vec![],
                     "ru-en" => vec!["ru", "en"],
+                    "uk-en" => vec!["uk", "en"],
                     single => vec![single],
                 };
                 let mut options = Options::default();
-                if lang == "ru-en" {
-                    options.start_lang = "ru".into();
+                if let Some(start) = lang.strip_suffix("-en") {
+                    options.start_lang = start.into();
                 }
                 session = Some(Session::new(&models, &allowed, options));
                 transcript = Transcript::default();
@@ -227,14 +228,14 @@ pub unsafe extern "C" fn island_voice_init(directory: *const u16) -> i32 {
 }
 
 /// # Safety
-/// Pass a readable NUL-terminated UTF-8 language code, "ru-en" or an empty string.
+/// Pass a readable NUL-terminated UTF-8 language code, "ru-en", "uk-en" or an empty string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn island_voice_start(lang: *const c_char) -> i32 {
     if lang.is_null() {
         return ARG;
     }
     match unsafe { CStr::from_ptr(lang) }.to_str() {
-        Ok(s @ ("" | "ru" | "uk" | "en" | "ru-en")) => command(Request::Start(s.into())),
+        Ok(s @ ("" | "ru" | "uk" | "en" | "ru-en" | "uk-en")) => command(Request::Start(s.into())),
         _ => ARG,
     }
 }

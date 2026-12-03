@@ -616,7 +616,10 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
             ),
             TextButton(
               onPressed: busy ? null : () => _run(api.openDashboard),
-              child: Text('Dashboard ↗', style: TextStyle(color: accent)),
+              child: Text(
+                tr('Панель ↗', 'Dashboard ↗', 'Панель ↗'),
+                style: TextStyle(color: accent),
+              ),
             ),
           ],
         ),

@@ -39,6 +39,8 @@ OutputBaseFilename=OhMySystem-{#AppVersion}-windows-x64-setup
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
+Name: "ukrainian"; MessagesFile: "compiler:Languages\Ukrainian.isl"
+
 [Files]
 ; Payload is the identical allowlisted distribution used for the portable ZIP.
 Source: "..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -54,6 +56,8 @@ Name: "{userdesktop}\Oh My System (OMS)"; Filename: "{app}\{#AppExe}"; Tasks: de
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,Oh My System}"; Flags: nowait postinstall skipifsilent
 
 [CustomMessages]
+ukrainian.Quit=Спершу збережіть нотатки й тимчасові файли. Закрити Oh My System для встановлення оновлення?
+ukrainian.Running=Закрийте Oh My System через піктограму в області сповіщень і повторіть спробу.
 english.Quit=Save your notes and temporary files first. Close Oh My System now to install the update?
 russian.Quit=Сначала сохраните заметки и временные файлы. Закрыть Oh My System сейчас для установки обновления?
 english.Running=Exit Oh My System through its tray icon, then try again.

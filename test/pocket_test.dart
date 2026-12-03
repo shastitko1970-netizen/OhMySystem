@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -7,6 +8,7 @@ import 'package:island_bot/preferences.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory root;
   late Pocket pocket;

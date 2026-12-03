@@ -466,9 +466,9 @@ class ActivityScanner {
   }
 }
 
-void _watch((SendPort, bool) args) {
+void _watch((SendPort, String) args) {
   final port = args.$1;
-  english = args.$2;
+  uiLanguage = args.$2;
   final env = Platform.environment;
   final home = env['CODEX_HOME'] ?? (env['USERPROFILE']! + r'\.codex');
   final scanner = ActivityScanner(
@@ -506,7 +506,7 @@ void _watch((SendPort, bool) args) {
 
 Stream<CodexEvent> desktopActivity() async* {
   final port = ReceivePort();
-  final worker = await Isolate.spawn(_watch, (port.sendPort, english));
+  final worker = await Isolate.spawn(_watch, (port.sendPort, uiLanguage));
   try {
     yield* port.cast<CodexEvent>();
   } finally {

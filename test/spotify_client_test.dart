@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'dart:convert';
 import 'dart:io';
 
@@ -25,6 +26,7 @@ class _MemoryStorage implements SpotifyStorage {
 }
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   const id = '12345678901234567890123456789012';
   late Directory profile;
   final requests = <http.Request>[];

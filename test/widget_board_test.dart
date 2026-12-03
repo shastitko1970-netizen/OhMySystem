@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -92,6 +93,7 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
 }
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   test('packs mixed sizes in two to four columns, reusing gaps', () {
     const items = [
       TileSpec(TileKind.music, size: TileSize.large),

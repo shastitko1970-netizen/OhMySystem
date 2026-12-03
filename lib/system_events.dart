@@ -1,3 +1,5 @@
+import 'l10n.dart' as l10n;
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -6,14 +8,23 @@ import 'package:material_ui/material_ui.dart';
 enum SystemKind { volume, brightness, battery, audio, usb, bluetooth }
 
 extension SystemLabels on SystemKind {
-  String get title => switch (this) {
-    SystemKind.volume => 'Громкость',
-    SystemKind.brightness => 'Яркость',
-    SystemKind.battery => 'Батарея',
-    SystemKind.audio => 'Звук и наушники',
-    SystemKind.usb => 'USB',
-    SystemKind.bluetooth => 'Bluetooth',
-  };
+  String get title => l10n.ukrainian
+      ? switch (this) {
+          SystemKind.volume => 'Гучність',
+          SystemKind.brightness => 'Яскравість',
+          SystemKind.battery => 'Батарея',
+          SystemKind.audio => 'Звук і навушники',
+          SystemKind.usb => 'USB',
+          SystemKind.bluetooth => 'Bluetooth',
+        }
+      : switch (this) {
+          SystemKind.volume => 'Громкость',
+          SystemKind.brightness => 'Яркость',
+          SystemKind.battery => 'Батарея',
+          SystemKind.audio => 'Звук и наушники',
+          SystemKind.usb => 'USB',
+          SystemKind.bluetooth => 'Bluetooth',
+        };
   String label(bool english) => !english
       ? title
       : switch (this) {
@@ -180,9 +191,17 @@ class SystemSignal {
     _ => SystemSignal(
       kind,
       name: switch (kind) {
-        SystemKind.audio => 'Studio Headphones',
-        SystemKind.usb => 'USB Drive',
-        _ => 'Wireless Mouse',
+        SystemKind.audio => l10n.tr(
+          'Студийные наушники',
+          'Studio Headphones',
+          'Студійні навушники',
+        ),
+        SystemKind.usb => l10n.tr(
+          'USB-накопитель',
+          'USB Drive',
+          'USB-накопичувач',
+        ),
+        _ => l10n.tr('Беспроводная мышь', 'Wireless Mouse', 'Бездротова миша'),
       },
     ),
   };
@@ -199,6 +218,19 @@ class SystemSignal {
             ? 'Low battery'
             : 'On battery';
       return kind.label(true);
+    }
+    if (l10n.ukrainian) {
+      if (kind == SystemKind.volume && muted) return 'Звук вимкнено';
+      if (kind == SystemKind.battery) {
+        return charging
+            ? 'Заряджання'
+            : ac
+            ? 'Підключено до мережі'
+            : level! <= p.batteryThreshold
+            ? 'Низький заряд'
+            : 'Від батареї';
+      }
+      return kind.title;
     }
     if (kind == SystemKind.volume && muted) return 'Без звука';
     if (kind == SystemKind.battery)
@@ -221,10 +253,10 @@ class SystemSignal {
 
 class SystemMonitor {
   SystemMonitor(this.onEvent);
-  static Future<void> setEnglish(bool english) async {
+  static Future<void> setLanguage(String language) async {
     try {
       await const MethodChannel('island/desktop')
-          .invokeMethod<void>('setEnglish', english);
+          .invokeMethod<void>('setLanguage', language);
     } on Exception {
       // Optional in widget tests and on platforms without the Windows runner.
     }
@@ -398,6 +430,8 @@ class EventBanner extends StatelessWidget {
                             ' · ' +
                             (english
                                 ? (e.connected ? 'Connected' : 'Disconnected')
+                                : l10n.ukrainian
+                                ? (e.connected ? 'Підключено' : 'Від’єднано')
                                 : (e.connected ? 'Подключено' : 'Отключено')),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

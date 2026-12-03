@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,6 +8,7 @@ import 'package:island_bot/codex_activity.dart';
 import 'package:island_bot/codex_events.dart';
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   const sessionA = 'aaaaaaaa-0000-0000-0000-000000000001';
   const sessionB = 'bbbbbbbb-0000-0000-0000-000000000002';
   const turn = 'cccccccc-1111-2222-3333-000000000003';

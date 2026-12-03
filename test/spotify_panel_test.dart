@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -172,6 +173,7 @@ Future<void> tap(WidgetTester t, Finder f) async {
 }
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   testWidgets(
     'slow profile and playlists do not stall tabs or open the desktop app',
     (t) async {

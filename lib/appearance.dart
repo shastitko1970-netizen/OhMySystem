@@ -284,6 +284,7 @@ class _AppearanceState extends State<Appearance> {
                             tr(
                               '${widget.preferences.agent.label} работает',
                               '${widget.preferences.agent.label} is working',
+                              '${widget.preferences.agent.label} працює',
                             ),
                             color: c.text,
                             bold: true,
@@ -561,7 +562,7 @@ class _AppearanceState extends State<Appearance> {
         const SizedBox(width: 6),
         Flexible(
           child: _label(
-            '${low ? 'Низкий контраст' : tr('Минимальный контраст', 'Minimum contrast')} · ${worst.role.label}  ${worst.ratio.toStringAsFixed(1)}:1',
+            '${low ? tr('Низкий контраст', 'Low contrast', 'Низький контраст') : tr('Минимальный контраст', 'Minimum contrast')} · ${worst.role.label}  ${worst.ratio.toStringAsFixed(1)}:1',
             size: 12,
             color: color,
           ),

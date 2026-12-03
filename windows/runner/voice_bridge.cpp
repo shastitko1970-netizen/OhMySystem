@@ -19,7 +19,8 @@ struct VoiceBridge::State {
   DictationBar bar;
   VoiceKeys keys;
   VoiceCapture capture;
-  bool visible = false, ready = false, english = false, closing = false;
+  bool visible = false, ready = false, closing = false;
+  std::string ui_language = "en";
   bool delivering = false;
   std::string language, microphone, last_state, last_text;
 
@@ -52,7 +53,7 @@ struct VoiceBridge::State {
         if (!mic || !key || !repeat || !hold || !show || !lang || capture.Active()) {
           reply->Error("busy"); return;
         }
-        if (!ready) ready = bar.Create(owner, english, [this](auto action) { Action(action); });
+        if (!ready) ready = bar.Create(owner, ui_language, [this](auto action) { Action(action); });
         visible = *show;
         language = *lang;
         microphone = *mic;
@@ -140,7 +141,7 @@ bool VoiceBridge::HandleMessage(UINT m, WPARAM w, LPARAM l) {
 void VoiceBridge::Show(bool visible) {
   if (state_->ready) state_->bar.Show(visible && state_->visible);
 }
-void VoiceBridge::SetEnglish(bool english) {
-  state_->english = english;
-  if (state_->ready) state_->bar.SetEnglish(english);
+void VoiceBridge::SetLanguage(const std::string& language) {
+  state_->ui_language = language;
+  if (state_->ready) state_->bar.SetLanguage(language);
 }

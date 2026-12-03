@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'package:island_bot/task_changes.dart';
 
 import 'dart:async';
@@ -60,6 +61,7 @@ const step = CodexEvent(
 const end = CodexEvent('hash', CodexPhase.completed, 'Готово');
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   late _Memory store;
   late SessionJournal journal;
   setUp(() {

@@ -1,3 +1,4 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:island_bot/codex_events.dart';
@@ -6,6 +7,7 @@ import 'package:island_bot/session_board.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   late SessionJournal journal;
   final now = DateTime(2026, 12, 3, 11, 43, 10);
   final start = CodexEvent(

@@ -1,0 +1,444 @@
+#include "launcher.h"
+#include "launcher_keys.h"
+
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+#include <shlobj.h>
+#include <wincodec.h>
+#include <winrt/base.h>
+#include <wrl/client.h>
+
+#include <deque>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace {
+using Microsoft::WRL::ComPtr;
+using Value = flutter::EncodableValue;
+using List = flutter::EncodableList;
+using Map = flutter::EncodableMap;
+using Reply = std::unique_ptr<flutter::MethodResult<Value>>;
+constexpr int kShortcut = 0x4c0;
+constexpr UINT kLoaded = WM_APP + 101;
+constexpr UINT kOpen = WM_APP + 102;
+constexpr UINT kCopilot = WM_APP + 103;
+constexpr UINT kIcon = WM_APP + 104;
+using Bytes = std::vector<uint8_t>;
+
+struct App {
+  std::string name;
+  // Absolute shell item IDs work for packaged apps and traditional shortcuts.
+  // No command line or executable path is accepted from the Dart channel.
+  std::shared_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>> item;
+};
+using Catalog = std::map<std::string, App>;
+
+std::string DisplayName(IShellItem* item, SIGDN type) {
+  PWSTR value = nullptr;
+  if (FAILED(item->GetDisplayName(type, &value)) || !value) return {};
+  std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> name(value, CoTaskMemFree);
+  return winrt::to_string(name.get());
+}
+
+Catalog Enumerate() {
+  Catalog apps;
+  ComPtr<IShellItem> root;
+  ComPtr<IEnumShellItems> items;
+  if (FAILED(SHGetKnownFolderItem(FOLDERID_AppsFolder, KF_FLAG_DEFAULT, nullptr,
+                                  IID_PPV_ARGS(&root))) ||
+      FAILED(root->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(&items)))) return {};
+  ComPtr<IShellItem> entry;
+  while (items->Next(1, entry.ReleaseAndGetAddressOf(), nullptr) == S_OK && entry) {
+    auto id = DisplayName(entry.Get(), SIGDN_PARENTRELATIVEPARSING);
+    auto label = DisplayName(entry.Get(), SIGDN_NORMALDISPLAY);
+    if (id.empty() || label.empty()) continue;
+    PIDLIST_ABSOLUTE item = nullptr;
+    if (FAILED(SHGetIDListFromObject(entry.Get(), &item)) || !item) continue;
+    apps.try_emplace("app:" + id, App{std::move(label), {item, CoTaskMemFree}});
+  }
+  return apps;
+}
+
+Bytes ReadIcon(const App& app) {
+  ComPtr<IShellItemImageFactory> shell;
+  HBITMAP raw = nullptr;
+  // AppsFolder often has no pre-cached image. Resolve only its application
+  // icon on this worker, never a document preview or a URL supplied by Dart.
+  if (FAILED(SHCreateItemFromIDList(app.item.get(), IID_PPV_ARGS(&shell))) ||
+      FAILED(shell->GetImage({48, 48}, SIIGBF_ICONONLY, &raw)) || !raw) return {};
+  std::unique_ptr<std::remove_pointer_t<HBITMAP>, decltype(&DeleteObject)> bitmap(raw, DeleteObject);
+  ComPtr<IWICImagingFactory> factory;
+  ComPtr<IWICBitmap> source;
+  ComPtr<IStream> stream;
+  ComPtr<IWICBitmapEncoder> encoder;
+  ComPtr<IWICBitmapFrameEncode> frame;
+  STATSTG stat{};
+  if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                              IID_PPV_ARGS(&factory))) ||
+      FAILED(factory->CreateBitmapFromHBITMAP(raw, nullptr, WICBitmapUsePremultipliedAlpha,
+                                             &source)) ||
+      FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) ||
+      FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, &GUID_VendorMicrosoft, &encoder)) ||
+      FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
+      FAILED(encoder->CreateNewFrame(&frame, nullptr)) ||
+      FAILED(frame->Initialize(nullptr)) ||
+      FAILED(frame->WriteSource(source.Get(), nullptr)) ||
+      FAILED(frame->Commit()) || FAILED(encoder->Commit()) ||
+      FAILED(stream->Stat(&stat, STATFLAG_NONAME)) ||
+      !stat.cbSize.QuadPart || stat.cbSize.QuadPart > 65536 ||
+      FAILED(stream->Seek({}, STREAM_SEEK_SET, nullptr))) return {};
+  Bytes result(stat.cbSize.LowPart);
+  ULONG read = 0;
+  if (FAILED(stream->Read(result.data(), stat.cbSize.LowPart, &read)) ||
+      read != stat.cbSize.LowPart) return {};
+  return result;
+}
+
+// Use a dedicated STA for shell extensions. No shell interfaces, HWND-owned
+// state or Flutter replies cross the thread boundary.
+struct Mailbox {
+  HWND owner = nullptr;
+  std::mutex mutex;
+  Catalog apps;
+  bool icons_busy = false;
+  std::deque<std::pair<std::string, App>> icons;
+  std::map<std::string, Bytes> ready;
+};
+
+void Icons(std::shared_ptr<Mailbox> box) {
+  const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+  for (;;) {
+    std::pair<std::string, App> job;
+    {
+      std::lock_guard lock(box->mutex);
+      if (!box->owner || box->icons.empty()) {
+        box->icons_busy = false;
+        break;
+      }
+      job = std::move(box->icons.front());
+      box->icons.pop_front();
+    }
+    Bytes data;
+    try {
+      if (com) data = ReadIcon(job.second);
+    } catch (...) {
+      // A broken icon does not prevent launching the app.
+    }
+    std::lock_guard lock(box->mutex);
+    if (box->owner) {
+      box->ready.emplace(std::move(job.first), std::move(data));
+      PostMessageW(box->owner, kIcon, 0, 0);
+    }
+  }
+  if (com) CoUninitialize();
+}
+void Scan(std::shared_ptr<Mailbox> mailbox) {
+  Catalog apps;
+  if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+    try {
+      apps = Enumerate();
+    } catch (...) {
+      apps.clear();
+    }
+    CoUninitialize();
+  }
+  std::lock_guard lock(mailbox->mutex);
+  if (!mailbox->owner) return;
+  mailbox->apps.swap(apps);
+  PostMessageW(mailbox->owner, kLoaded, 0, 0);
+}
+
+std::wstring Command(const std::string& id) {
+  static const std::map<std::string, std::wstring> uris{
+    {"settings", L"ms-settings:"}, {"sound", L"ms-settings:sound"},
+    {"display", L"ms-settings:display"}, {"bluetooth", L"ms-settings:bluetooth"},
+    {"network", L"ms-settings:network"}, {"appsSettings", L"ms-settings:appsfeatures"},
+    {"clipboardSettings", L"ms-settings:clipboard"},
+    {"copilotSettings", L"ms-settings:personalization-textinput-copilot-hardwarekey"},
+  };
+  if (auto value = uris.find(id); value != uris.end()) return value->second;
+  static const std::map<std::string, std::wstring> tools{
+    {"explorer", L"explorer.exe"}, {"taskManager", L"Taskmgr.exe"},
+    {"calculator", L"calc.exe"}, {"notepad", L"notepad.exe"},
+  };
+  auto tool = tools.find(id);
+  if (tool == tools.end()) return {};
+  wchar_t path[MAX_PATH]{};
+  const UINT n = id == "explorer" ? GetWindowsDirectoryW(path, MAX_PATH)
+                                  : GetSystemDirectoryW(path, MAX_PATH);
+  if (!n || n >= MAX_PATH) return {};
+  return std::wstring(path, n) + L"\\" + tool->second;
+}
+
+bool Launch(HWND owner, const Catalog& apps, const std::string& id) {
+  SHELLEXECUTEINFOW action{sizeof(SHELLEXECUTEINFOW)};
+  action.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_ASYNCOK;
+  action.hwnd = owner;
+  action.nShow = SW_SHOWNORMAL;
+  std::wstring command;
+  if (const auto found = apps.find(id); found != apps.end()) {
+    action.fMask |= SEE_MASK_INVOKEIDLIST;
+    action.lpIDList = found->second.item.get();
+  } else {
+    command = Command(id);
+    if (command.empty()) return false;
+    action.lpFile = command.c_str();
+  }
+  return ShellExecuteExW(&action) != FALSE;
+}
+
+// Windows opens Start on a bare Win release. Mark just that tap as a chord
+// with an unassigned key, preserving every real modifier press and shortcut.
+// If input is blocked (e.g. elevated foreground), pass the original event.
+bool MaskStart(DWORD win_up) {
+  INPUT inputs[3]{};
+  for (auto& key : inputs) key.type = INPUT_KEYBOARD;
+  inputs[0].ki.wVk = inputs[1].ki.wVk = 0xe8;
+  inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
+  inputs[2].ki.wVk = static_cast<WORD>(win_up);
+  inputs[2].ki.dwFlags = KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY;
+  const UINT count = win_up ? 3 : 2;
+  return SendInput(count, inputs, sizeof(INPUT)) == count;
+}
+}  // namespace
+
+struct Launcher::State {
+  HWND owner;
+  std::function<bool()> prepare;
+  flutter::MethodChannel<Value> channel;
+  std::shared_ptr<Mailbox> mailbox = std::make_shared<Mailbox>();
+  Catalog apps;
+  std::vector<Reply> waiting;
+  std::vector<Reply> configuring;
+  std::map<std::string, std::vector<Reply>> icons;
+  bool scanning = false, shortcut = false, closing = false;
+  ULONGLONG loaded = 0;
+  bool use_win = false, copilot_ready = false;
+  std::string copilot;
+  HHOOK hook = nullptr;
+  launcher::Keys keys;
+  static inline thread_local State* active = nullptr;
+
+  State(flutter::BinaryMessenger* messenger, HWND window, std::function<bool()> callback)
+      : owner(window), prepare(std::move(callback)),
+        channel(messenger, "island/launcher", &flutter::StandardMethodCodec::GetInstance()) {
+    mailbox->owner = owner;
+    channel.SetMethodCallHandler([this](const auto& call, Reply result) {
+      if (closing) return result->Error("closing");
+      const auto& name = call.method_name();
+      const auto* arg = call.arguments();
+      if (name == "apps") {
+        const auto* refresh = arg ? std::get_if<bool>(arg) : nullptr;
+        if ((!refresh || !*refresh) && loaded && GetTickCount64() - loaded < 300000) {
+          return result->Success(Entries());
+        }
+        waiting.push_back(std::move(result));
+        Refresh();
+      } else if (name == "icon") {
+        const auto* id = arg ? std::get_if<std::string>(arg) : nullptr;
+        if (!id || !apps.contains(*id) || icons.size() >= 24) return result->Success();
+        auto& replies = icons[*id];
+        replies.push_back(std::move(result));
+        if (replies.size() > 1) return;
+        std::lock_guard lock(mailbox->mutex);
+        mailbox->icons.emplace_back(*id, apps.at(*id));
+        if (!mailbox->icons_busy) {
+          try {
+            std::thread(Icons, mailbox).detach();
+            mailbox->icons_busy = true;
+          } catch (...) {
+            mailbox->icons.pop_back();
+            replies.front()->Success();
+            icons.erase(*id);
+          }
+        }
+      } else if (name == "configure") {
+        const auto* options = arg ? std::get_if<List>(arg) : nullptr;
+        if (!options || options->size() != 2) return result->Error("options");
+        const auto* win = std::get_if<bool>(&options->at(0));
+        const auto* id = std::get_if<std::string>(&options->at(1));
+        if (!win || !id || (!id->empty() && !id->starts_with("app:"))) {
+          return result->Error("options");
+        }
+        if (!shortcut) {
+          shortcut = RegisterHotKey(owner, kShortcut, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                                    'L') != FALSE;
+        }
+        use_win = *win;
+        copilot = *id;
+        UpdateHook();
+        if (!copilot.empty() && !apps.contains(copilot) && !loaded) {
+          configuring.push_back(std::move(result));
+          Refresh();
+        } else {
+          result->Success(Status());
+        }
+      } else if (name == "launch") {
+        const auto* id = arg ? std::get_if<std::string>(arg) : nullptr;
+        result->Success(Value(id && Launch(owner, apps, *id)));
+      } else {
+        result->NotImplemented();
+      }
+    });
+  }
+
+  Value Status() const {
+    return Value(List{Value(shortcut), Value(!use_win || hook != nullptr),
+                      Value(copilot.empty() || (copilot_ready && hook))});
+  }
+
+  void FinishConfiguration() {
+    for (auto& reply : configuring) reply->Success(Status());
+    configuring.clear();
+  }
+
+  void Refresh() {
+    if (scanning) return;
+    scanning = true;
+    try {
+      std::thread(Scan, mailbox).detach();
+    } catch (...) {
+      scanning = false;
+      for (auto& reply : waiting) reply->Error("index_failed");
+      waiting.clear();
+      FinishConfiguration();
+    }
+  }
+
+  Value Entries() const {
+    List rows;
+    rows.reserve(apps.size());
+    for (const auto& [id, app] : apps) {
+      rows.emplace_back(Map{{Value("id"), Value(id)}, {Value("name"), Value(app.name)}});
+    }
+    return Value(std::move(rows));
+  }
+
+  void Loaded() {
+    scanning = false;
+    {
+      std::lock_guard lock(mailbox->mutex);
+      apps.swap(mailbox->apps);
+      mailbox->apps.clear();
+    }
+    loaded = apps.empty() ? 0 : GetTickCount64();
+    UpdateHook();
+    FinishConfiguration();
+    if (!waiting.empty()) {
+      const auto rows = Entries();
+      for (auto& reply : waiting) reply->Success(rows);
+      waiting.clear();
+    }
+  }
+
+  void DeliverIcons() {
+    std::map<std::string, Bytes> ready;
+    {
+      std::lock_guard lock(mailbox->mutex);
+      ready.swap(mailbox->ready);
+    }
+    for (auto& [id, data] : ready) {
+      const auto replies = icons.extract(id);
+      if (replies.empty()) continue;
+      const auto png = data.empty() ? Value() : Value(std::move(data));
+      for (auto& reply : replies.mapped()) reply->Success(png);
+    }
+  }
+
+  void UpdateHook() {
+    copilot_ready = !closing && apps.contains(copilot);
+    if (!closing && (use_win || copilot_ready)) {
+      if (!hook && !active) {
+        hook = SetWindowsHookExW(WH_KEYBOARD_LL, Keyboard, GetModuleHandleW(nullptr), 0);
+        if (hook) active = this;
+      }
+    } else if (hook) {
+      UnhookWindowsHookEx(hook);
+      hook = nullptr;
+      active = nullptr;
+      keys = {};
+    }
+  }
+
+  static LRESULT CALLBACK Keyboard(int code, WPARAM wp, LPARAM lp) {
+    if (code == HC_ACTION && active) {
+      auto& s = *active;
+      const auto& event = *reinterpret_cast<KBDLLHOOKSTRUCT*>(lp);
+      if (!(event.flags & LLKHF_INJECTED)) {
+        const bool down = (event.flags & LLKHF_UP) == 0;
+        const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+        const bool ctrl_alt = ((GetAsyncKeyState(VK_CONTROL) |
+                                GetAsyncKeyState(VK_MENU)) & 0x8000) != 0;
+        const auto action = s.keys.Update(event.vkCode, down, shift, ctrl_alt,
+                                          s.use_win, s.copilot_ready);
+        if (action == launcher::Action::consume) return 1;
+        if (action == launcher::Action::open && MaskStart(event.vkCode)) {
+          PostMessageW(s.owner, kOpen, 0, 0);
+          return 1;
+        }
+        if (action == launcher::Action::copilot) {
+          if (MaskStart(0) && PostMessageW(s.owner, kCopilot, 0, 0)) return 1;
+          s.keys.UndoTrigger();
+        }
+      } else {
+        s.keys.CancelTap();
+      }
+    }
+    return CallNextHookEx(nullptr, code, wp, lp);
+  }
+};
+
+Launcher::Launcher(flutter::BinaryMessenger* messenger, HWND owner, std::function<bool()> prepare)
+    : state_(std::make_unique<State>(messenger, owner, std::move(prepare))) {}
+Launcher::~Launcher() {
+  Shutdown();
+  state_->channel.SetMethodCallHandler(nullptr);
+}
+
+bool Launcher::shortcut_ready() const { return state_->shortcut; }
+
+void Launcher::Open() {
+  if (!state_->closing && state_->prepare()) state_->channel.InvokeMethod("open", nullptr);
+}
+
+void Launcher::Shutdown() {
+  auto& s = *state_;
+  if (s.closing) return;
+  s.closing = true;
+  s.UpdateHook();
+  if (s.shortcut) UnregisterHotKey(s.owner, kShortcut);
+  {
+    std::lock_guard lock(s.mailbox->mutex);
+    s.mailbox->owner = nullptr;
+  }
+  for (auto& reply : s.waiting) reply->Error("closing");
+  s.waiting.clear();
+  for (auto& reply : s.configuring) reply->Error("closing");
+  s.configuring.clear();
+  for (auto& [id, replies] : s.icons)
+    for (auto& reply : replies) reply->Success();
+  s.icons.clear();
+}
+
+bool Launcher::HandleMessage(UINT message, WPARAM wparam) {
+  auto& s = *state_;
+  if (s.closing) return false;
+  if (message == kLoaded) {
+    s.Loaded();
+  } else if (message == kIcon) {
+    s.DeliverIcons();
+  } else if ((message == WM_HOTKEY && wparam == kShortcut && s.shortcut) ||
+             (message == kOpen && s.use_win)) {
+    Open();
+  } else if (message == kCopilot && s.copilot_ready) {
+    Launch(s.owner, s.apps, s.copilot);
+  } else {
+    return false;
+  }
+  return true;
+}

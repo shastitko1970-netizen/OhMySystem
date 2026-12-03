@@ -2,7 +2,7 @@
 
 ## Install
 
-Download the **windows-x64-setup.exe** and its matching **.sha256** file from [OMS releases](https://github.com/shastitko1970-netizen/OhMySystem/releases). The wizard supports English and Russian. Installation is per user, under `%LOCALAPPDATA%\Programs\OhMySystem`. A Start menu shortcut is created. The desktop shortcut is optional. Settings, saved files, notes and histories are outside the install directory.
+Download the **windows-x64-setup.exe** and its matching **.sha256** file from [OMS releases](https://github.com/shastitko1970-netizen/OhMySystem/releases). The wizard supports English, Ukrainian and Russian. Installation is per user, under `%LOCALAPPDATA%\Programs\OhMySystem`. A Start menu shortcut is created. The desktop shortcut is optional. Settings, saved files, notes and histories are outside the install directory.
 
 Before updating, save drafts and temporary files. Setup asks before closing a running OMS. If a file operation is active, wait for it to finish and quit through the tray. A ZIP copy remains in its own folder. Use the new Start menu shortcut after installing. Windows **Settings → Apps → Installed apps** can remove the installed version after OMS exits. Uninstall leaves the user data in place.
 

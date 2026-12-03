@@ -26,3 +26,5 @@ docs/*.png
 !docs/settings.png
 !docs/side-widgets.png
 !docs/agents.png
+!docs/icon.png
+!docs/launcher.png

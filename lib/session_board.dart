@@ -223,9 +223,12 @@ class SessionJournal extends ChangeNotifier {
   }
 
   ({String title, String status, String id})? latestFor(Assistant agent) {
-    final matches = _tasks.values.where((t) => t.agent == agent).toList()
-      ..sort((a, b) => b.updated.compareTo(a.updated));
-    final item = matches.firstOrNull;
+    _Task? item;
+    for (final task in _tasks.values) {
+      if (task.agent == agent &&
+          (item == null || task.updated.isAfter(item.updated)))
+        item = task;
+    }
     return item == null
         ? null
         : (title: item.title, status: item.status, id: item.id);
@@ -975,6 +978,7 @@ class _SessionBoardState extends State<SessionBoard> {
                 tr(
                   'Сегодня в журнале · завершено ${totals.completed}   ·   проектов ${totals.projects}   ·   шагов ${totals.steps}',
                   'Today in history · ${totals.completed} completed   ·   ${totals.projects} projects   ·   ${totals.steps} steps',
+                  'Сьогодні в історії · завершено ${totals.completed}   ·   проєктів ${totals.projects}   ·   кроків ${totals.steps}',
                 ),
                 color: c.muted,
                 size: 12,
@@ -1091,8 +1095,14 @@ class _SessionBoardState extends State<SessionBoard> {
         ].join(':'),
       );
     }
-    parts.add(tr('Действия · $count', 'Actions · $count'));
-    parts.add(tr('Комментарии · $comments', 'Comments · $comments'));
+    parts.add(tr('Действия · $count', 'Actions · $count', 'Дії · $count'));
+    parts.add(
+      tr(
+        'Комментарии · $comments',
+        'Comments · $comments',
+        'Коментарі · $comments',
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(

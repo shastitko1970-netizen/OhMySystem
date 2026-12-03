@@ -69,7 +69,8 @@ class VoiceOptions {
       copy: raw['copy'] != false,
       productNames: raw['productNames'] != false,
       microphone: mic is String && mic.length <= 2048 ? mic : '',
-      language: const ['ru', 'uk', 'en', 'ru-en'].contains(raw['language'])
+      language:
+          const ['ru', 'uk', 'en', 'ru-en', 'uk-en'].contains(raw['language'])
           ? raw['language'] as String
           : '',
       target:
@@ -86,6 +87,24 @@ class VoiceOptions {
   // Literal, whole-word replacements in one pass, with longer phrases first.
   String apply(String text) {
     final entries = <String, String>{
+      if (productNames && language == 'uk-en') ...{
+        'гітхаб': 'GitHub',
+        'гіт хаб': 'GitHub',
+        'ґітхаб': 'GitHub',
+        'гітхабі': 'GitHub',
+        'гітлаб': 'GitLab',
+        'гітлабі': 'GitLab',
+        'спотіфай': 'Spotify',
+        'спотіфаї': 'Spotify',
+        'флаттер': 'Flutter',
+        'флаттері': 'Flutter',
+        'чат джіпіті': 'ChatGPT',
+        'чатгпт': 'ChatGPT',
+        'опен ей ай': 'OpenAI',
+        'опенейай': 'OpenAI',
+        'тайні аср': 'TinyASR',
+        'оу май систем': 'Oh My System',
+      },
       if (productNames && language == 'ru-en') ...{
         'гитхаб': 'GitHub',
         'гит хаб': 'GitHub',

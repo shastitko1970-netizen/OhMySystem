@@ -323,6 +323,7 @@ class SpotifyClient {
           tr(
             'Лимит Spotify. Повторите через $seconds с.',
             'Spotify rate limit. Retry in $seconds s.',
+            'Ліміт запитів Spotify. Повторіть через $seconds с.',
           ),
           status,
         );
@@ -356,6 +357,7 @@ class SpotifyClient {
         tr(
           'Spotify не выполнил запрос ($status).',
           'Spotify request failed ($status).',
+          'Помилка запиту Spotify ($status).',
         ),
         status,
       );

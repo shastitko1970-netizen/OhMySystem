@@ -17,9 +17,9 @@ class DictationBar {
   ~DictationBar();
   DictationBar(const DictationBar&) = delete;
   DictationBar& operator=(const DictationBar&) = delete;
-  bool Create(HWND owner, bool english, std::function<void(std::string)> action);
+  bool Create(HWND owner, const std::string& language, std::function<void(std::string)> action);
   void Show(bool visible);
-  void SetEnglish(bool english);
+  void SetLanguage(const std::string& language);
   void SetShortcut(const std::string& text);
   void SetState(const std::string& state, double level = 0);
 
@@ -40,7 +40,7 @@ class DictationBar {
   std::string state_ = "idle";
   std::wstring shortcut_;
   std::array<float, 17> samples_{};
-  bool english_ = false;
+  std::string language_ = "en";
   bool opening_ = false;
   bool visible_ = false;
   bool tooltip_ = false;

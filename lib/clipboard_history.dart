@@ -106,7 +106,7 @@ final _privateSource = RegExp(
 );
 final _sensitive = RegExp(
   r'-----BEGIN (?:[A-Z0-9 ]{1,32} )?PRIVATE KEY-----'
-  r'''|(?:^|[^a-z0-9])(?:password|passwd|passphrase|пароль|api[_-]?key|secret|client[_-]?secret|authorization|access[_-]?token|refresh[_-]?token|token|otp|код подтверждения)["']?\s{0,8}[:=]\s{0,8}\S'''
+  r'''|(?:^|[^a-z0-9])(?:password|passwd|passphrase|пароль|api[_-]?key|secret|client[_-]?secret|authorization|access[_-]?token|refresh[_-]?token|token|otp|код подтверждения|код підтвердження)["']?\s{0,8}[:=]\s{0,8}\S'''
   r'|\b(?:Bearer|Basic)\s+[a-z0-9+/_.-]{12,}'
   r'|\b(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-)[a-z0-9_-]{15,}'
   r'|\beyJ[a-z0-9_-]{8,}\.eyJ[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}'
@@ -296,7 +296,7 @@ ClipItem? _parse(Map data, String id, [DateTime? restoredAt]) {
           count == 1 ? first : '$first +' + (count - 1).toString(),
           96,
         ),
-        subtitle: tr('Файлы · $count', 'Files · $count'),
+        subtitle: tr('Файлы · $count', 'Files · $count', 'Файли · $count'),
       );
     case 'html':
     case 'text':
@@ -705,6 +705,7 @@ class ClipboardHistory extends ChangeNotifier {
       _message = tr(
         'Можно закрепить до $maxPins записей.',
         'Pin up to $maxPins items.',
+        'Можна закріпити до $maxPins записів.',
       );
     } else {
       _invalidate();

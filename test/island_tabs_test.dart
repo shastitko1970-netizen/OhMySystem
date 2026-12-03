@@ -1,9 +1,11 @@
+import 'package:island_bot/l10n.dart' show uiLanguage;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:island_bot/island_tabs.dart';
 import 'package:island_bot/preferences.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  setUp(() => uiLanguage = 'ru');
   final highlight = find.byKey(const ValueKey('island-tab-highlight'));
   final taps = <int>[];
   Widget strip(
