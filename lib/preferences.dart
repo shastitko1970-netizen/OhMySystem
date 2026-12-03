@@ -1,3 +1,4 @@
+import 'voice_options.dart';
 import 'agents.dart';
 import 'widget_layout.dart';
 import 'system_events.dart';
@@ -85,6 +86,7 @@ class IslandPreferences {
     this.horizontal = true,
     this.dropInfo = true,
     this.voiceBar = false,
+    this.voice = const VoiceOptions(),
     this.agent = Assistant.codex,
     this.idleSeconds = 60,
     this.desktopStatus = true,
@@ -99,6 +101,7 @@ class IslandPreferences {
 
   final String accent;
   final bool english, horizontal, dropInfo, voiceBar;
+  final VoiceOptions voice;
   final Assistant agent;
   final int idleSeconds;
   final bool desktopStatus;
@@ -129,6 +132,7 @@ class IslandPreferences {
     bool? horizontal,
     bool? dropInfo,
     bool? voiceBar,
+    VoiceOptions? voice,
     Assistant? agent,
     int? idleSeconds,
     bool? desktopStatus,
@@ -145,6 +149,7 @@ class IslandPreferences {
     horizontal: horizontal ?? this.horizontal,
     dropInfo: dropInfo ?? this.dropInfo,
     voiceBar: voiceBar ?? this.voiceBar,
+    voice: voice ?? this.voice,
     agent: agent ?? this.agent,
     accent: resetColors ? 'mint' : accent ?? this.accent,
     idleSeconds: idleSeconds ?? this.idleSeconds,
@@ -195,6 +200,7 @@ class IslandPreferences {
         horizontal: data['horizontal'] != false,
         dropInfo: data['dropInfo'] != false,
         voiceBar: data['voiceBar'] == true,
+        voice: VoiceOptions.read(data['voice']),
         agent: Assistant.read(data['agent']),
         desktopStatus: data['desktopStatus'] != false,
         clipboardEnabled: data['clipboardEnabled'] == true,
@@ -251,6 +257,7 @@ class IslandPreferences {
           'horizontal': horizontal,
           'dropInfo': dropInfo,
           'voiceBar': voiceBar,
+          'voice': voice.toJson(),
           'agent': agent.name,
           'desktopStatus': desktopStatus,
           'clipboardEnabled': clipboardEnabled,

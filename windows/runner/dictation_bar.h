@@ -3,19 +3,25 @@
 
 #include <windows.h>
 
+#include <array>
 #include <functional>
+#include <string>
 
-// A separate, non-activating surface keeps the focused editor as the target
-// of Windows voice typing. IslandBot never opens a microphone here.
+namespace Gdiplus { class Graphics; }
+
+// This surface never takes keyboard focus. All capture and paste decisions
+// belong to the owner, which supplies actual microphone levels.
 class DictationBar {
  public:
   DictationBar() = default;
   ~DictationBar();
   DictationBar(const DictationBar&) = delete;
   DictationBar& operator=(const DictationBar&) = delete;
-  bool Create(HWND owner, bool english, std::function<void(bool)> open_panel);
+  bool Create(HWND owner, bool english, std::function<void(std::string)> action);
   void Show(bool visible);
   void SetEnglish(bool english);
+  void SetShortcut(const std::string& text);
+  void SetState(const std::string& state, double level = 0);
 
  private:
   static LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -24,13 +30,20 @@ class DictationBar {
   void Animate(bool opening);
   void Hover(int button);
   void Click(int button);
+  void Frame();
+  bool Busy() const;
+  void Paint(Gdiplus::Graphics& g);
 
   HWND hwnd_ = nullptr;
   ULONG_PTR gdiplus_ = 0;
-  std::function<void(bool)> open_panel_;
+  std::function<void(std::string)> action_;
+  std::string state_ = "idle";
+  std::wstring shortcut_;
+  std::array<float, 17> samples_{};
   bool english_ = false;
   bool opening_ = false;
-  bool failed_ = false;
+  bool visible_ = false;
+  bool tooltip_ = false;
   float progress_ = 0;
   float scale_ = 1;
   ULONGLONG last_tick_ = 0;

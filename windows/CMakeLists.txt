@@ -4,7 +4,7 @@ project(island_bot LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "island_bot")
+set(BINARY_NAME "OhMySystem")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -106,3 +106,9 @@ install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
+
+# Build with voice/build.ps1 before packaging. No network or model download at runtime.
+set(VOICE_DIST "${CMAKE_CURRENT_SOURCE_DIR}/../.tools/voice59/dist")
+foreach(VOICE_FILE island_voice.dll en-ru-uk.tzf silero_vad.onnx TinyASR.txt)
+  install(FILES "${VOICE_DIST}/${VOICE_FILE}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+endforeach()

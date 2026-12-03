@@ -1338,8 +1338,8 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
           const SizedBox(height: 8),
           Text(
             tr(
-              'Для управления музыкой из IslandBot придётся войти снова. В самом Spotify вы останетесь в аккаунте.',
-              'To control music from IslandBot you will need to sign in again. Spotify itself stays signed in.',
+              'Для управления музыкой из Oh My System придётся войти снова. В самом Spotify вы останетесь в аккаунте.',
+              'To control music from Oh My System you will need to sign in again. Spotify itself stays signed in.',
             ),
             textAlign: TextAlign.center,
             style: TextStyle(color: _quiet, fontSize: 13, height: 1.4),

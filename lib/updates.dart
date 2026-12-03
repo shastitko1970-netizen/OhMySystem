@@ -10,8 +10,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'codex_thread.dart' show openCodexWebLink;
 
-const islandVersion = '0.5.8';
-const _repository = 'shastitko1970-netizen/IslandBot';
+const islandVersion = '0.5.9';
+const _repository = 'shastitko1970-netizen/OhMySystem';
 const _releases = 'https://github.com/$_repository/releases';
 const _maxSetup = 128 * 1024 * 1024;
 final _tag = RegExp(r'^v(0|[1-9]\d{0,6})\.(0|[1-9]\d{0,6})\.(0|[1-9]\d{0,6})$');
@@ -32,7 +32,7 @@ class IslandRelease {
   final bool preview;
   final String? hash;
   final int size;
-  String get filename => 'IslandBot-$version-windows-x64-setup.exe';
+  String get filename => 'OhMySystem-$version-windows-x64-setup.exe';
   Uri get page => Uri.parse('$_releases/tag/v$version');
   Uri get download => Uri.parse('$_releases/download/v$version/$filename');
 
@@ -85,7 +85,7 @@ class IslandUpdater {
   Future<http.StreamedResponse> _get(Uri url, {bool asset = false}) async {
     for (var count = 0; count < 5; count++) {
       final request = http.Request('GET', url)..followRedirects = false;
-      request.headers['User-Agent'] = 'IslandBot/$islandVersion';
+      request.headers['User-Agent'] = 'OhMySystem/$islandVersion';
       if (!asset) request.headers['Accept'] = 'application/vnd.github+json';
       final response = await client
           .send(request)
@@ -303,7 +303,7 @@ class _UpdatesState extends State<UpdatesPanel> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'IslandBot  $islandVersion  ·  Windows x64',
+          'Oh My System  $islandVersion  ·  Windows x64',
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 12),

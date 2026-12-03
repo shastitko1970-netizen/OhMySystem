@@ -6,6 +6,7 @@ build/
 .idea/
 dist/
 IslandBot-*.zip
+OhMySystem-*.zip
 
 .codex/
 .env*

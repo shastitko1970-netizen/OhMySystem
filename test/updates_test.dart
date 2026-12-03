@@ -17,7 +17,7 @@ Map<String, Object> fixture(
   String? digest,
   int? size,
 }) {
-  final filename = 'IslandBot-$version-windows-x64-setup.exe';
+  final filename = 'OhMySystem-$version-windows-x64-setup.exe';
   return {
     'prerelease': preview,
     'draft': draft,
@@ -30,7 +30,7 @@ Map<String, Object> fixture(
         'size': size ?? bytes.length,
         'browser_download_url':
             url ??
-            'https://github.com/shastitko1970-netizen/IslandBot/releases/download/v$version/$filename',
+            'https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v$version/$filename',
       },
     ],
   };
@@ -53,14 +53,14 @@ Future<void> settleRequest(WidgetTester t) async {
 void main() {
   test('release selection is numeric and opt-out excludes previews', () {
     final all = [
-      fixture('0.5.9', preview: false),
-      fixture('0.5.10'),
+      fixture('0.5.10', preview: false),
+      fixture('0.5.11'),
       fixture('0.5.9'),
       fixture('1.0.0', draft: true),
       fixture('0.5.22-rc.2'),
     ];
-    expect(IslandRelease.newest(all, previews: true)!.version, '0.5.10');
-    expect(IslandRelease.newest(all, previews: false)!.version, '0.5.9');
+    expect(IslandRelease.newest(all, previews: true)!.version, '0.5.11');
+    expect(IslandRelease.newest(all, previews: false)!.version, '0.5.10');
     expect(
       IslandRelease.newest([
         fixture(islandVersion),

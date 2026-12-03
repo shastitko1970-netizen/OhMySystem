@@ -14,27 +14,27 @@ if (!$Compiler) {
   ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
 }
 if (!$Compiler) { throw 'Install Inno Setup 6.3+ or provide -Compiler ...\ISCC.exe' }
-$exe = Get-Item -LiteralPath (Join-Path $payload 'island_bot.exe')
+$exe = Get-Item -LiteralPath (Join-Path $payload 'OhMySystem.exe')
 $build = $exe.VersionInfo.ProductVersion
 if ($build -notmatch '^(\d+\.\d+\.\d+)\+\d+$') { throw 'Invalid application version' }
 $version = $Matches[1]
 $flags = @('/Q', "/DAppVersion=$version")
-$artifact = Join-Path $tools "IslandBot-$version-windows-x64-setup.exe"
+$artifact = Join-Path $tools "OhMySystem-$version-windows-x64-setup.exe"
 if ($SmokeTest) {
   $flags += '/DSmokeTest'
-  $artifact = Join-Path $tools 'IslandBot-Smoke.exe'
+  $artifact = Join-Path $tools 'OhMySystem-Smoke.exe'
 } else {
   $manifest = Get-Content -LiteralPath "$root\pubspec.yaml"
   if ($manifest -notcontains "version: $build") { throw 'Version mismatch between dist and pubspec.yaml' }
   if (!(Select-String -SimpleMatch -Quiet -Path "$root\lib\updates.dart" -Pattern "const islandVersion = '$version';")) {
     throw 'Bump the update checker version in lib/updates.dart'
   }
-  if (!(Select-String -SimpleMatch -Quiet -Path "$payload\SOURCE.txt" -Pattern "IslandBot $version ")) {
+  if (!(Select-String -SimpleMatch -Quiet -Path "$payload\SOURCE.txt" -Pattern "Oh My System $version ")) {
     throw 'Update the distribution source link before building setup'
   }
   # Verify the exact payload against the previously built, reviewed portable archive.
   Add-Type -AssemblyName System.IO.Compression.FileSystem
-  $zip = [IO.Compression.ZipFile]::OpenRead("$root\IslandBot-$version-windows-x64.zip")
+  $zip = [IO.Compression.ZipFile]::OpenRead("$root\OhMySystem-$version-windows-x64.zip")
   try {
     $files = @(Get-ChildItem -LiteralPath $payload -File -Force -Recurse)
     if ($zip.Entries.Count -ne $files.Count) { throw 'ZIP and dist counts differ' }

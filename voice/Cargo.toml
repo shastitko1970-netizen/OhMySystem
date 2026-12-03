@@ -1,0 +1,16 @@
+[package]
+name = "island_voice"
+version = "0.5.9"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tinyasr = { path = "../.tools/voice59/source" }
+
+[profile.release]
+opt-level = 3
+strip = "symbols"

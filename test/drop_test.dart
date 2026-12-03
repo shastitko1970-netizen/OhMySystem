@@ -265,7 +265,7 @@ void main() {
       events.add(const CodexEvent('workspace-turn', CodexPhase.started));
       await tester.pump();
       await tester.pump();
-      expect(find.textContaining('IslandBot  #'), findsOneWidget);
+      expect(find.textContaining('Codex  #'), findsOneWidget);
       await dispatch('filesDropped', <String>[]);
       expect(find.text('Перетащите файлы сюда'), findsOneWidget);
       final pocket = tester
@@ -278,7 +278,7 @@ void main() {
       expect(find.text('pubspec.yaml'), findsOneWidget);
       await tester.tap(find.text('Сессии'));
       await animate(tester);
-      expect(find.textContaining('IslandBot  #'), findsOneWidget);
+      expect(find.textContaining('Codex  #'), findsOneWidget);
       await tester.tap(find.text('К островку'));
       await animate(tester);
       await tester.pump();

@@ -247,8 +247,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                         if (widget.onSettings != null)
                           IconButton(
                             tooltip: tr(
-                              'Настройки IslandBot',
-                              'IslandBot settings',
+                              'Настройки Oh My System',
+                              'Oh My System settings',
                             ),
                             onPressed: widget.onSettings,
                             icon: Icon(

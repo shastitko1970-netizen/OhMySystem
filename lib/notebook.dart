@@ -148,7 +148,8 @@ class NotebookStore {
     return directory == null ? _storage.run(apply) : apply(directory!);
   }
 
-  Future<List<NotebookEntry>> load() => _use((file) async {
+  Future<List<NotebookEntry>> load() => _use(_load);
+  Future<List<NotebookEntry>> _load(File file) async {
     String data;
     try {
       data = await file.readAsString();
@@ -165,31 +166,52 @@ class NotebookStore {
     if (entries.map((e) => e.id).toSet().length != entries.length)
       throw const FormatException();
     return entries;
-  });
+  }
 
   Future<void> save(List<NotebookEntry> entries) async {
-    await _use((file) async {
-      await file.parent.create(recursive: true);
-      final temp = File(
-        '${file.path}.$pid.${DateTime.now().microsecondsSinceEpoch}.tmp',
-      );
-      try {
-        await temp.writeAsString(
-          jsonEncode({'version': 1, 'entries': entries}),
-          flush: true,
-        );
-        await temp.rename(file.path);
-      } finally {
-        try {
-          if (await temp.exists()) await temp.delete();
-        } on FileSystemException {
-          // Never remove the previous notebook when replacing it failed.
-        }
-      }
-    });
+    await _use((file) => _write(file, entries));
     if (directory == null) _storage.notesChanged();
   }
+
+  // The file transaction shares the same queue as normal edits and folder moves.
+  Future<void> addVoice(String text) async {
+    final item = NotebookEntry(
+      id: 'voice-${DateTime.now().microsecondsSinceEpoch}',
+      title: '',
+      body: text,
+    );
+    await _use((file) async {
+      final current = await _load(file);
+      await _write(file, [item, ...current]);
+    });
+    if (directory == null) {
+      _voiceNotes.value = item;
+      _storage.notesChanged();
+    }
+  }
+
+  Future<void> _write(File file, List<NotebookEntry> entries) async {
+    await file.parent.create(recursive: true);
+    final temp = File(
+      '${file.path}.$pid.${DateTime.now().microsecondsSinceEpoch}.tmp',
+    );
+    try {
+      await temp.writeAsString(
+        jsonEncode({'version': 1, 'entries': entries}),
+        flush: true,
+      );
+      await temp.rename(file.path);
+    } finally {
+      try {
+        if (await temp.exists()) await temp.delete();
+      } on FileSystemException {
+        // Never remove the previous notebook when replacing it failed.
+      }
+    }
+  }
 }
+
+final _voiceNotes = ValueNotifier<NotebookEntry?>(null);
 
 enum _Filter { all, notes, links }
 
@@ -252,7 +274,15 @@ class _NotebookState extends State<Notebook> {
   @override
   void initState() {
     super.initState();
+    if (widget.directory == null && widget.store == null)
+      _voiceNotes.addListener(_newNote);
     _read();
+  }
+
+  void _newNote() {
+    final note = _voiceNotes.value;
+    if (note != null && mounted && !loading && !failed)
+      setState(() => records = [note, ...records]);
   }
 
   Future<void> _read() async {
@@ -297,6 +327,7 @@ class _NotebookState extends State<Notebook> {
 
   @override
   void dispose() {
+    _voiceNotes.removeListener(_newNote);
     dismiss?.cancel();
     for (final field in [search, title, body, address]) {
       field.dispose();
@@ -329,7 +360,22 @@ class _NotebookState extends State<Notebook> {
       error = notice = null;
     });
     try {
-      await store.save(next);
+      final before = records.map((e) => e.id).toSet();
+      if (widget.store == null && widget.directory == null) {
+        next = await store._use((file) async {
+          final current = await store._load(file);
+          final merged = [
+            for (final e in current)
+              if (e.id.startsWith('voice-') && !before.contains(e.id)) e,
+            ...next,
+          ];
+          await store._write(file, merged);
+          return merged;
+        });
+        IslandStorage.instance.notesChanged();
+      } else {
+        await store.save(next);
+      }
       if (draft != null && identical(_drafts[draftOwner], draft)) {
         _drafts[draftOwner] = null;
       }

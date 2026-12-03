@@ -18,7 +18,7 @@
 #include "clipboard_bridge.h"
 #include "vault_bridge.h"
 #include "system_bridge.h"
-#include "dictation_bar.h"
+#include "voice_bridge.h"
 #include "resource.h"
 
 namespace {
@@ -80,7 +80,7 @@ std::string PickLocalItem(HWND owner, bool folder, bool english) {
                                 FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR | FOS_DONTADDTORECENT)) ||
       (!folder && FAILED(dialog->SetFileTypes(1, files))) ||
       FAILED(dialog->SetTitle(folder
-          ? (english ? L"Choose a folder for IslandBot data" : L"Выберите папку для хранения данных IslandBot")
+          ? (english ? L"Choose a folder for OMS data" : L"Выберите папку для хранения данных OMS")
           : (english ? L"Choose an island photo" : L"Выберите фотографию для островка"))) ||
       FAILED(dialog->Show(owner))) return {};
   ComPtr<IShellItem> item;
@@ -218,7 +218,7 @@ void FlutterWindow::AddTrayIcon() {
   tray_.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
   tray_.uCallbackMessage = kTrayMessage;
   tray_.hIcon = LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
-  wcscpy_s(tray_.szTip, L"IslandBot");
+  wcscpy_s(tray_.szTip, L"Oh My System · OMS");
   // TaskbarCreated can also fire on a DPI change, when our icon still exists.
   if (Shell_NotifyIconW(NIM_MODIFY, &tray_) ||
       Shell_NotifyIconW(NIM_ADD, &tray_)) {
@@ -382,6 +382,17 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), GetHandle());
   system_ = std::make_unique<SystemBridge>(
       flutter_controller_->engine()->messenger(), GetHandle());
+  voice_ = std::make_unique<VoiceBridge>(
+      flutter_controller_->engine()->messenger(), GetHandle(), clipboard_.get(),
+      [this](bool notes) {
+        if (closing_ || own_dialog_ || !channel_ || (workspace_ && workspace_->busy())) return;
+        if (notes) {
+          RestoreIsland();
+          channel_->InvokeMethod("openNotes", nullptr);
+        } else {
+          OpenClipboardHistory();
+        }
+      });
   UseDefaultClipboardHotkey();
   media_ = std::make_unique<MediaBridge>(flutter_controller_->engine()->messenger());
   spotify_storage_ = std::make_unique<flutter::MethodChannel<>>(
@@ -414,30 +425,6 @@ bool FlutterWindow::OnCreate() {
         }
       }
       result->Error("invalid_shape", "Expected width and height in DIPs.");
-    } else if (call.method_name() == "setDictationBar") {
-      const auto* enabled = std::get_if<bool>(call.arguments());
-      if (!enabled) {
-        result->Error("invalid_bar_state", "Expected a boolean.");
-        return;
-      }
-      if (!*enabled) {
-        dictation_bar_.reset();
-      } else if (!dictation_bar_) {
-        auto bar = std::make_unique<DictationBar>();
-        if (bar->Create(GetHandle(), english_, [this](bool notes) {
-              if (closing_ || own_dialog_ || !channel_ ||
-                  (workspace_ && workspace_->busy())) return;
-              if (notes) {
-                RestoreIsland();
-                channel_->InvokeMethod("openNotes", nullptr);
-              } else {
-                OpenClipboardHistory();
-              }
-            })) {
-          dictation_bar_ = std::move(bar);
-        }
-      }
-      result->Success(flutter::EncodableValue(!*enabled || !!dictation_bar_));
     } else if (call.method_name() == "clipboardHotkey") {
       result->Success(flutter::EncodableValue(ShortcutName(clipboard_hotkey_)));
     } else if (call.method_name() == "setClipboardHotkey") {
@@ -456,7 +443,7 @@ bool FlutterWindow::OnCreate() {
       result->Success(flutter::EncodableValue(ShortcutName(clipboard_hotkey_)));
     } else if (call.method_name() == "setEnglish") {
       if (const auto* value = std::get_if<bool>(call.arguments())) english_ = *value;
-      if (dictation_bar_) dictation_bar_->SetEnglish(english_);
+      if (voice_) voice_->SetEnglish(english_);
       result->Success();
     } else if (call.method_name() == "watchOutside") {
       const auto* enabled = std::get_if<bool>(call.arguments());
@@ -519,7 +506,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
-  dictation_bar_.reset();
+  voice_.reset();
   KillTimer(GetHandle(), kOutsideClick);
   system_.reset();
   KillTimer(GetHandle(), kNearbyCursor);
@@ -555,6 +542,7 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (voice_ && voice_->HandleMessage(message, wparam, lparam)) return 0;
   if (clipboard_ && clipboard_->HandleMessage(message, wparam)) return 0;
   if (vault_ && vault_->HandleMessage(message)) return 0;
   if (system_ && system_->HandleMessage(message, wparam, lparam)) return 0;
@@ -566,8 +554,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_WINDOWPOSCHANGED: {
       const auto flags = reinterpret_cast<const WINDOWPOS*>(lparam)->flags;
-      if (dictation_bar_ && (flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW)))
-        dictation_bar_->Show((flags & SWP_HIDEWINDOW) == 0);
+      if (voice_ && (flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW)))
+        voice_->Show((flags & SWP_HIDEWINDOW) == 0);
       break;
     }
     case WM_CLIPBOARDUPDATE:
@@ -589,6 +577,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (closing_) return 0;
       if (channel_ && SetTimer(hwnd, kCloseDeadline, 5000, nullptr)) {
         closing_ = true;
+        if (voice_) voice_->Shutdown();
         // Dart flushes pending encrypted writes. Post the actual close to
         // avoid destroying the engine from inside its own reply callback.
         const auto finish = [hwnd]() { PostMessageW(hwnd, kFinishClose, 0, 0); };

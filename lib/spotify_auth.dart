@@ -80,8 +80,8 @@ Future<String> _authorize(
       } else {
         response.write(
           tr(
-            'Вернитесь в IslandBot. Это окно можно закрыть.',
-            'Return to IslandBot. You can close this window.',
+            'Вернитесь в Oh My System. Это окно можно закрыть.',
+            'Return to Oh My System. You can close this window.',
           ),
         );
       }

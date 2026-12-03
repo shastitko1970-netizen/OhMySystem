@@ -15,6 +15,7 @@ class ClipboardBridge {
 
   void Changed();
   void Open();
+  void RememberVoiceTarget();
   void RememberTarget(HWND window);
   std::string TargetName() const;
   bool HandleMessage(UINT message, WPARAM wparam);

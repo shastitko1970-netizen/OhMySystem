@@ -1,3 +1,7 @@
+import 'voice.dart';
+import 'voice_options.dart';
+import 'voice_editor.dart';
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -24,6 +28,7 @@ import 'widget_tiles.dart';
 class SettingsPanel extends StatefulWidget {
   const SettingsPanel({
     super.key,
+    required this.voice,
     required this.prefs,
     required this.change,
     required this.close,
@@ -39,6 +44,7 @@ class SettingsPanel extends StatefulWidget {
     required this.shortcut,
     required this.choose,
   });
+  final VoiceController voice;
   final IslandPreferences prefs;
   final ValueChanged<IslandPreferences> change;
   final VoidCallback close, look, spotify, toggleSource;
@@ -75,6 +81,7 @@ class _SettingsState extends State<SettingsPanel> {
     (tr('ИИ-агент', 'AI agent'), Icons.terminal_rounded),
     (tr('Хранилище', 'Storage'), Icons.folder_outlined),
     (tr('Островок', 'Island'), Icons.tune_rounded),
+    (tr('Диктовка', 'Dictation'), Icons.mic_none_rounded),
     (tr('Обновления', 'Updates'), Icons.system_update_alt_rounded),
   ];
   Widget txt(
@@ -354,8 +361,8 @@ class _SettingsState extends State<SettingsPanel> {
                 if (h.enabled) {
                   ask(
                     tr(
-                      'Отключить запись и удалить все копии IslandBot, включая закреплённые и сохранённые?',
-                      'Stop recording and delete all IslandBot copies, including saved and pinned items?',
+                      'Отключить запись и удалить все копии OMS, включая закреплённые и сохранённые?',
+                      'Stop recording and delete all OMS copies, including saved and pinned items?',
                     ),
                     () => h.setEnabled(false),
                   );
@@ -540,8 +547,8 @@ class _SettingsState extends State<SettingsPanel> {
           if (widget.prefs.desktopStatus) {
             ask(
               tr(
-                'Перейти на события хука и очистить журнал IslandBot, включая закрепления и данные на диске?',
-                'Switch to hook events and clear IslandBot history including pins and disk data?',
+                'Перейти на события хука и очистить журнал OMS, включая закрепления и данные на диске?',
+                'Switch to hook events and clear OMS history including pins and disk data?',
               ),
               widget.toggleSource,
             );
@@ -657,7 +664,7 @@ class _SettingsState extends State<SettingsPanel> {
     caption(
       tr(
         'В выбранном месте появится папка IslandBot с копиями данных. Старые файлы останутся на месте. Заметки и сохранённые файлы доступны в обычном виде.',
-        'IslandBot will copy your data into an IslandBot subfolder. Old files stay in place. Notes and saved files are unencrypted.',
+        'OMS will copy your data into an IslandBot subfolder. Old files stay in place. Notes and saved files are unencrypted.',
       ),
     ),
     link(
@@ -685,6 +692,210 @@ class _SettingsState extends State<SettingsPanel> {
       ),
     ),
   ];
+  List<Widget> dictation() {
+    final v = widget.voice;
+    final o = widget.prefs.voice;
+    void save(VoiceOptions next) =>
+        widget.change(widget.prefs.copyWith(voice: next));
+    final status = switch (v.phase) {
+      'recording' => tr('Слушаю…', 'Listening…'),
+      'processing' => tr('Распознаю…', 'Transcribing…'),
+      'done' => tr('Вставка отправлена', 'Paste sent'),
+      'note' => tr('Заметка сохранена', 'Note saved'),
+      'saved' => tr('В буфере · Ctrl+V', 'Copied · Ctrl+V'),
+      'empty' => tr('Пока нет расшифровки', 'No transcript yet'),
+      'cancelled' => tr('Запись отменена', 'Cancelled'),
+      'silence' => tr('Речь не обнаружена', 'No speech detected'),
+      'engine' => tr('Проверьте файлы TinyASR', 'Check TinyASR files'),
+      'microphone' => tr(
+        'Проверьте доступ к микрофону',
+        'Check microphone access',
+      ),
+      'error' ||
+      'recognition' => tr('Не удалось завершить действие', 'Could not finish'),
+      _ =>
+        v.ready
+            ? tr('Готово к записи', 'Ready to dictate')
+            : tr('Панель недоступна', 'Bar unavailable'),
+    };
+    return [
+      row(
+        'TinyASR  ·  ' + status,
+        Icon(
+          v.active ? Icons.graphic_eq_rounded : Icons.offline_bolt_outlined,
+          color: c.accent,
+        ),
+        sub: tr(
+          'На этом ПК · до 5 минут · Esc для отмены. Аудио не сохраняется.',
+          'On this PC · 5 min maximum · Esc cancels. Audio is never saved.',
+        ),
+      ),
+      if (v.active) ...[
+        if (v.partial.isNotEmpty) caption(v.partial),
+        Wrap(
+          children: [
+            if (v.phase == 'recording')
+              button(tr('Завершить', 'Finish'), () => v.action('stop')),
+            button(tr('Отменить', 'Cancel'), () => v.action('cancel')),
+          ],
+        ),
+      ] else ...[
+        caption(
+          tr(
+            'Запись · нажмите сочетание, чтобы изменить',
+            'Record · click the binding to change it',
+          ),
+        ),
+        ShortcutEditor(
+          key: const ValueKey('record'),
+          value: o.key,
+          other: o.repeat,
+          defaultKey: const VoiceOptions().key,
+          onSave: (k) => save(o.copyWith(key: k)),
+          accent: c.accent,
+        ),
+        if (!v.bound && o.key.isNotEmpty)
+          caption(
+            tr(
+              'Клавиша недоступна. Выберите другую.',
+              'Shortcut unavailable. Choose another.',
+            ),
+          ),
+        const SizedBox(height: 8),
+        variants(
+          [false, true],
+          o.hold,
+          (b) => save(o.copyWith(hold: b)),
+          (b) => b
+              ? tr('Удерживать', 'Hold to talk')
+              : tr('Старт / стоп', 'Toggle'),
+        ),
+        caption(
+          tr(
+            'Повторно вставить последнюю фразу',
+            'Paste last transcript again',
+          ),
+        ),
+        ShortcutEditor(
+          key: const ValueKey('repeat'),
+          value: o.repeat,
+          other: o.key,
+          defaultKey: const VoiceOptions().repeat,
+          onSave: (k) => save(o.copyWith(repeat: k)),
+          accent: c.accent,
+        ),
+        if (!v.repeatBound && o.repeat.isNotEmpty)
+          caption(
+            tr(
+              'Сочетание занято. Назначьте другое.',
+              'Shortcut unavailable. Choose another.',
+            ),
+          ),
+        caption(
+          tr(
+            'На G705 мышь 4 и 5 заменяют «Назад» и «Вперёд» только для назначенных кнопок. В G HUB оставьте стандартные действия.',
+            'On G705, assigned buttons replace Back or Forward. Leave their default actions in G HUB.',
+          ),
+        ),
+        toggle(
+          tr('Нижняя панель', 'Bottom bar'),
+          widget.prefs.voiceBar,
+          () => widget.change(
+            widget.prefs.copyWith(voiceBar: !widget.prefs.voiceBar),
+          ),
+          icon: Icons.mic_none_rounded,
+          sub: tr(
+            'Во время записи индикатор виден всегда.',
+            'The recording indicator is always visible.',
+          ),
+        ),
+        caption(tr('Язык речи', 'Speech language')),
+        variants(
+          ['', 'ru', 'en', 'uk'],
+          o.language,
+          (l) => save(o.copyWith(language: l)),
+          (l) => l.isEmpty ? tr('Авто', 'Auto') : l.toUpperCase(),
+        ),
+        caption(tr('Куда отправить текст', 'Destination')),
+        variants(
+          VoiceTarget.values,
+          o.target,
+          (t) => save(o.copyWith(target: t)),
+          (t) => switch (t) {
+            VoiceTarget.cursor => tr('У курсора', 'At cursor'),
+            VoiceTarget.clipboard => tr('Копировать', 'Copy only'),
+            VoiceTarget.note => tr('В заметки', 'New note'),
+            VoiceTarget.codex => tr('Черновик Codex', 'Codex draft'),
+          },
+        ),
+        caption(switch (o.target) {
+          VoiceTarget.codex => tr(
+            'Сначала поставьте курсор в чат Codex. Отправка остаётся за вами.',
+            'Focus the Codex composer first. You send the message.',
+          ),
+          VoiceTarget.note => tr(
+            'Создаётся обычная локальная заметка в выбранной папке.',
+            'Creates a plain local note in your selected folder.',
+          ),
+          _ => tr(
+            'Текст остаётся в системном буфере. При смене окна вставка пропускается.',
+            'Text remains on the clipboard. Switching windows skips the paste.',
+          ),
+        }),
+        toggle(
+          tr('История расшифровок', 'Transcript history'),
+          o.history,
+          () => save(o.copyWith(history: !o.history)),
+          icon: Icons.history_rounded,
+          sub: widget.clips.enabled && !widget.clips.paused
+              ? tr(
+                  'Ищите TinyASR в буфере. Действуют общие настройки хранения.',
+                  'Search TinyASR in Clipboard. The same retention settings apply.',
+                )
+              : tr(
+                  'Запись истории буфера выключена или приостановлена.',
+                  'Clipboard history is off or paused.',
+                ),
+        ),
+        link(
+          tr('Настройки буфера', 'Clipboard settings'),
+          Icons.content_paste_rounded,
+          () => setState(() => page = 2),
+        ),
+        if (v.last.isNotEmpty) ...[
+          caption(
+            tr(
+              'Последняя фраза · в памяти до выхода',
+              'Last transcript · in memory until exit',
+            ),
+          ),
+          txt(v.last, lines: 5),
+          Wrap(
+            spacing: 6,
+            children: [
+              button(tr('Скопировать', 'Copy'), () async {
+                await clipboardChannel.invokeMethod<String>('copy', {
+                  'text': v.last,
+                });
+              }),
+              button(tr('Забыть фразу', 'Forget phrase'), v.forget),
+            ],
+          ),
+        ],
+        caption(
+          tr(
+            'Словарь · одна замена на строку. Хранится локально в настройках.',
+            'Dictionary · one replacement per line. Stored locally in settings.',
+          ),
+        ),
+        VoiceDictionary(
+          initial: o.dictionary,
+          onSave: (d) => save(o.copyWith(dictionary: d)),
+        ),
+      ],
+    ];
+  }
+
   List<Widget> general() => [
     toggle(
       tr('Лимиты в капле', 'Limits in the drop'),
@@ -706,8 +917,8 @@ class _SettingsState extends State<SettingsPanel> {
       ),
       icon: Icons.mic_none_rounded,
       sub: tr(
-        'Буфер, заметки и голосовой ввод Windows (Win+H). При нажатии на микрофон Windows использует онлайн-распознавание.',
-        'Clipboard, notes and Windows voice typing (Win+H). Clicking the mic uses Windows online speech recognition.',
+        'Локальная диктовка TinyASR, буфер и заметки. Кнопки можно изменить в разделе «Диктовка».',
+        'Local TinyASR dictation, clipboard and notes. Configure shortcuts under Dictation.',
       ),
     ),
     toggle(
@@ -758,6 +969,7 @@ class _SettingsState extends State<SettingsPanel> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([
+      widget.voice,
       widget.monitor.available,
       widget.lastSignal,
       widget.shortcut,
@@ -803,7 +1015,7 @@ class _SettingsState extends State<SettingsPanel> {
                   selected: english,
                 ),
                 const SizedBox(width: 12),
-                txt('IslandBot  $islandVersion', color: c.muted, size: 12),
+                txt('OMS  $islandVersion', color: c.muted, size: 12),
               ],
             ),
             const SizedBox(height: 10),
@@ -816,7 +1028,8 @@ class _SettingsState extends State<SettingsPanel> {
                     children: [
                       SizedBox(
                         width: roomy ? 202 : 46,
-                        child: Column(
+                        child: ListView(
+                          padding: EdgeInsets.zero,
                           children: [
                             for (final (i, s) in sections.indexed)
                               Padding(
@@ -904,6 +1117,7 @@ class _SettingsState extends State<SettingsPanel> {
                                     3 => codex(),
                                     4 => storage(),
                                     5 => general(),
+                                    6 => dictation(),
                                     _ => [UpdatesPanel(english: english)],
                                   },
                                 ),

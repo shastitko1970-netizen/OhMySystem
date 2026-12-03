@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="docs/pill.png" alt="IslandBot showing a running Codex task" width="168">
+<img src="docs/pill.png" alt="OMS showing a running Codex task" width="168">
 
-# IslandBot
+# Oh My System (OMS)
 
-**Track your AI agent, control Windows audio and keep useful widgets beside your work.**
+**Dictate offline, follow your AI agents and control Windows from a compact desktop island.**
 
 [![Platform](https://img.shields.io/badge/Windows-x64-91caff?style=flat-square)](#get-started)
 [![License](https://img.shields.io/badge/license-GPL--3.0-c7adff?style=flat-square)](LICENSE)
 
-[Windows x64 installer · 0.5.8](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.8/IslandBot-0.5.8-windows-x64-setup.exe) · [Portable ZIP](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.8/IslandBot-0.5.8-windows-x64.zip) · [Release notes](https://github.com/shastitko1970-netizen/IslandBot/releases/tag/v0.5.8) · [Руководство на русском](docs/guide.ru.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
+[Windows x64 installer · 0.5.9](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.9/OhMySystem-0.5.9-windows-x64-setup.exe) · [Portable ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.9/OhMySystem-0.5.9-windows-x64.zip) · [Release notes](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.9) · [Руководство на русском](docs/guide.ru.md) · [Report an issue](https://github.com/shastitko1970-netizen/OhMySystem/issues/new/choose)
 
 </div>
 
-IslandBot sits above your work on the primary display. A new update from your selected agent briefly stretches the pill. Open it to read recent steps, switch to music or start a focus session. Leave it alone and it shrinks to a small drop at the edge of the screen.
+OMS sits above your work on the primary display. A new update from your selected agent briefly stretches the pill. Open it to read recent steps, switch to music or start a focus session. Leave it alone and it shrinks to a small drop at the edge of the screen.
 
 <table>
 <tr><td width="50%" valign="top">
@@ -32,15 +32,15 @@ IslandBot sits above your work on the primary display. A new update from your se
 
 Tap the face to wave, tap twice for a giggle or three times quickly for a dizzy spin. Try a high five on either hand, pull a paw, rub the forehead or hold the face for a hug. The character also looks around, stretches and dozes off between activities.
 
-While the island is visible, Windows reports a coarse direction when the pointer is nearby. IslandBot stores no cursor history. Turning off animation effects in Windows stops animated gestures and idle routines.
+While the island is visible, Windows reports a coarse direction when the pointer is nearby. OMS stores no cursor history. Turning off animation effects in Windows stops animated gestures and idle routines.
 
 ## Get started
 
-IslandBot **0.5.8+16** is a Windows x64 preview. Click the gear and select **EN** or **RU** in the settings header. The language changes immediately and is saved for the next launch. The initial language is Russian.
+OMS **0.5.9+17** is a Windows x64 preview. Click the gear and select **EN** or **RU** in the settings header. The language changes immediately and is saved for the next launch. The initial language is Russian.
 
-- **Install** with the [English or Russian setup wizard](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.8/IslandBot-0.5.8-windows-x64-setup.exe). It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\IslandBot`. A desktop shortcut is optional.
-- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.8/IslandBot-0.5.8-windows-x64.zip) and opening `island_bot.exe`. Keep the DLL and both folders, `data` and `agents`, beside it. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. IslandBot checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.8/IslandBot-0.5.8-windows-x64-setup.exe.sha256).
+- **Install** with the [English or Russian setup wizard](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.9/OhMySystem-0.5.9-windows-x64-setup.exe). It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\OhMySystem`. A desktop shortcut is optional.
+- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.9/OhMySystem-0.5.9-windows-x64.zip) and opening `OhMySystem.exe`. Keep the DLL and both folders, `data` and `agents`, beside it. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. OMS checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.9/OhMySystem-0.5.9-windows-x64-setup.exe.sha256).
 
 | To do this | Use |
 | --- | --- |
@@ -84,11 +84,19 @@ Choose a display time of 2, 3, 5 or 8 seconds, hide device names, use one accent
 
 Click the notification text to follow a linked Codex chat. The graph opens the exact session, the pin keeps it in the journal, and × dismisses the banner. A file counter replaces the graph when previews are available. The companion looks over edits and raises a hand when an adapter requests attention. Review permissions in the agent itself.
 
-Sessions show elapsed time and counts for the retained actions and comments (up to 96 steps). Search by filename and expand a row to read added and removed lines. Only completed, structured Codex Desktop edits in the detected IslandBot checkout qualify. The latest preview per file stays in memory for up to 24 files per task. Shell writes and other workspaces are outside this view. Treat previews as potentially private.
+Sessions show elapsed time and counts for the retained actions and comments (up to 96 steps). Search by filename and expand a row to read added and removed lines. Only completed, structured Codex Desktop edits in the detected OMS checkout qualify. The latest preview per file stays in memory for up to 24 files per task. Shell writes and other workspaces are outside this view. Treat previews as potentially private.
 
 **Settings → Island** lets you choose the original drop or a glance at remaining Codex limits. Each percentage belongs to the window beside it. Only local Codex samples from the project are used. The clock takes over after 20 minutes without a sample or when limits reset.
 
-**Bottom bar** is optional. Hover at the bottom of your work area to reach Windows voice typing, clipboard history and notes. Place your cursor in a text field first. The mic button invokes Win+H, which uses Microsoft's online speech service. IslandBot does not record audio. Local TinyASR is planned.
+### Local dictation
+
+1. Focus a text field. Press **Ctrl+Alt+Space**, speak and press again. **Esc** cancels. The indicator shows actual input levels. The default Windows recording device is used for up to five minutes.
+2. Open **Settings → Dictation** to switch to hold-to-talk or assign a shortcut. Click the current binding and press a combination, or select **Mouse 4** or **Mouse 5**. The selected side button replaces Back or Forward while OMS runs. Use the default side button assignment in mouse software. F13–F24 work too. A conflict is shown beside the binding.
+3. Choose the cursor, clipboard only, a new note or a focused Codex draft. OMS never presses Enter. If the foreground window or Windows focus handle changes, the transcript stays on the clipboard. A browser or editor may reuse a focus handle. Check the active field before finishing.
+4. Press **Ctrl+Alt+J** to paste the last transcript again. The last phrase lives in memory until you forget it or exit. Clipboard history has a separate voice filter. Opt in to history and persistence in Clipboard settings. Pausing recording also pauses transcript history. Voice notes are ordinary unencrypted notes. The system clipboard may be shared through your Windows clipboard settings.
+5. Turn on **Bottom bar** for hover controls. Its recording indicator also appears when the resting bar is hidden. The dictionary accepts one literal phrase per line, e.g. `oh my system = Oh My System`. Rules live in local preferences.
+
+The [TinyASR engine](voice/README.md) runs on the CPU with English, Russian and Ukrainian, automatically or with a fixed language. The release includes the model. OMS does not store audio or upload it. The first use loads the model while capturing speech. The old IslandBot data folder remains in place to preserve settings and encrypted histories.
 
 **Settings → Events → Volume keys · β** optionally handles volume up, down and mute through Core Audio. Enable volume alerts first. Windows keeps control if registration fails. Turning it off or exiting releases the keys. Some devices can still show their own overlay. Brightness now checks the panel reading when a driver returns an ambiguous result.
 
@@ -127,7 +135,7 @@ Select **Customize** to drag tiles or move them with arrows. Click a tile in edi
 
 ### Where data lives
 
-The default folder is `%LOCALAPPDATA%\IslandBot`. Open **Settings → Storage → Choose folder** to pick a local parent folder. IslandBot creates a new `IslandBot` subfolder, adding a number if needed, and copies the notebook (`notebook.json`), saved pocket index (`pocket.json`) and listed copies (`Files`). The original folder stays in place. This is a one-time copy, with no ongoing sync. Keep the new folder accessible. Notes and file copies are **unencrypted**.
+The default folder is `%LOCALAPPDATA%\IslandBot`. Open **Settings → Storage → Choose folder** to pick a local parent folder. OMS creates a new `IslandBot` subfolder, adding a number if needed, and copies the notebook (`notebook.json`), saved pocket index (`pocket.json`) and listed copies (`Files`). The original folder stays in place. This is a one-time copy, with no ongoing sync. Keep the new folder accessible. Notes and file copies are **unencrypted**.
 
 Preferences, the folder pointer (`storage.json`) and the two optional encrypted histories (`clipboard.vault`, `codex.vault`) stay in the local Windows profile. Turning off persistence removes the corresponding vault. Turning off clipboard capture also clears the app’s in-memory history. Pause capture if you want to keep it.
 
@@ -139,7 +147,7 @@ The answer card and Sessions render Markdown headings, emphasis, lists, quotes, 
 
 By default the app reads recent local Codex Desktop session files to show activity, project folder names and general actions. Select **All projects** in the Codex card to switch to hooks only. **Switching off local monitoring clears the entire session journal, including saved entries and pins.** Click **Hook only** to resume monitoring. The local file format can change across Codex versions.
 
-The local reader shows public progress messages and available final answers only for a matching project folder. It looks for an IslandBot checkout above the executable or uses the folder you explicitly set in `ISLANDBOT_PROJECT_ROOT`. A standalone build outside a checkout shows general actions by default. The compact card keeps up to 24 recent steps. Previews and replies can be visible during screen sharing.
+The local reader shows public progress messages and available final answers only for a matching project folder. It looks for an OMS checkout above the executable or uses the folder you explicitly set in `ISLANDBOT_PROJECT_ROOT`. A standalone build outside a checkout shows general actions by default. The compact card keeps up to 24 recent steps. Previews and replies can be visible during screen sharing.
 
 [Optional project hooks](tools/README.md) can also deliver the final response via a short-lived local file. No hooks are installed automatically.
 
@@ -149,21 +157,22 @@ Windows media controls work independently. The Spotify panel adds search, playli
 
 ## Build from source
 
-Use Flutter 3.50.1 and Visual Studio 2022 with **Desktop development with C++** and a Windows SDK. Run these commands from the checkout in PowerShell.
+Use PowerShell 7, stable Rust (x64 MSVC), Flutter 3.50.1 and Visual Studio 2022 with **Desktop development with C++** and a Windows SDK. Run these commands from the checkout in PowerShell.
 
 ```powershell
+pwsh -NoProfile -File voice/build.ps1
 flutter pub get
 dart analyze lib test tools
 flutter test --no-test-assets
 flutter build windows --release
 ```
 
-The release bundle is in `build/windows/x64/runner/Release`. Stage the portable ZIP with its guides, licenses and `agents` directory. [Build and test the installer](docs/updates.md) with Inno Setup, then upload the ZIP, setup EXE and both SHA-256 files manually to GitHub Releases. No GitHub Actions workflow publishes builds. The next patch after `0.5.8` is `0.5.9`.
+The release bundle is in `build/windows/x64/runner/Release`. Stage the portable ZIP with its guides, licenses and `agents` directory. [Build and test the installer](docs/updates.md) with Inno Setup, then upload the ZIP, setup EXE and both SHA-256 files manually to GitHub Releases. No GitHub Actions workflow publishes builds. The next patch after `0.5.9` is `0.5.10`.
 
-To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.8/IslandBot-0.5.8-windows-x64.zip.sha256).
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.9/OhMySystem-0.5.9-windows-x64.zip.sha256).
 
 ```powershell
-$zip = "IslandBot-0.5.8-windows-x64.zip"
+$zip = "OhMySystem-0.5.9-windows-x64.zip"
 $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```
@@ -172,7 +181,7 @@ $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 
 - The primary monitor is the only supported display. Focus sessions reset when the app exits.
 - If **Ctrl+Alt+V** is taken, automatic mode tries **Ctrl+Alt+Shift+V**, then **Ctrl+Alt+B**. Check the active shortcut in the tray menu. If another program owns **Ctrl+Alt+I**, use the grid or the context menu. The menu displays the shortcut only when Windows registered it successfully.
-- Flutter on Windows can crash while an accessibility client reads a changing interface. See [Flutter issue 195399](https://github.com/flutter/flutter/issues/195399). Relaunch IslandBot if it disappears.
+- Flutter on Windows can crash while an accessibility client reads a changing interface. See [Flutter issue 195399](https://github.com/flutter/flutter/issues/195399). Relaunch OMS if it disappears.
 - Please include Windows version, scaling and reproduction steps in bug reports. Remove private messages, account names, local paths and credentials. For UI changes, include a screenshot and a reduced-motion check.
 
 ## Inspiration
@@ -183,7 +192,7 @@ $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 - [Nusa](https://rama2555.github.io/nusa/) is a reference for compact Windows interactions.
 - [Grok](https://x.ai/grok) inspired the round silhouette and hands.
 
-IslandBot is an independent project with an original mascot. It is not affiliated with Spotify, OpenAI or the projects above.
+OMS is an independent project with an original mascot. It is not affiliated with Spotify, OpenAI or the projects above.
 
 ## License
 

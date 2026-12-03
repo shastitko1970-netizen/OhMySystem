@@ -18,82 +18,211 @@ using namespace Gdiplus;
 constexpr wchar_t kClass[] = L"IslandBot.DictationBar";
 constexpr UINT_PTR kFrame = 1;
 constexpr UINT_PTR kLeave = 2;
-constexpr int kWidth = 260;
-constexpr int kHeight = 78;
+constexpr UINT_PTR kTip = 3;
+constexpr UINT_PTR kResult = 4;
+constexpr int kWidth = 220;
+constexpr int kHeight = 64;
 constexpr float kCenter = kWidth * .5f;
-constexpr float kRow = 60;
-constexpr float kCenters[] = {110, 165, 204};
-constexpr float kWidths[] = {66, 34, 34};
+constexpr float kRow = 48;
+constexpr float kSide = 36;
 
 void Capsule(Graphics& g, float x, float y, float width, float height,
              Color fill, Color border) {
+  const float l = x - width / 2, t = y - height / 2;
+  const float d = min(width, height);
   GraphicsPath path;
-  path.AddArc(x - width / 2, y - height / 2, height, height, 90.f, 180.f);
-  path.AddArc(x + width / 2 - height, y - height / 2, height, height,
-              270.f, 180.f);
+  if (width == height) {
+    path.AddEllipse(l, t, d, d);
+  } else if (width > height) {
+    path.AddArc(l, t, d, d, 90.f, 180.f);
+    path.AddArc(l + width - d, t, d, d, 270.f, 180.f);
+  } else {
+    path.AddArc(l, t, d, d, 180.f, 180.f);
+    path.AddArc(l, t + height - d, d, d, 0.f, 180.f);
+  }
   path.CloseFigure();
   SolidBrush brush(fill);
-  Pen edge(border, 1.f);
   g.FillPath(&brush, &path);
-  g.DrawPath(&edge, &path);
+  if (border.GetA()) {
+    Pen edge(border, .85f);
+    g.DrawPath(&edge, &path);
+  }
 }
 
-void Icon(Graphics& g, int button, BYTE alpha) {
+void Icon(Graphics& g, int button, BYTE alpha, bool active, bool processing) {
   const auto state = g.Save();
-  g.TranslateTransform(kCenters[button], kRow);
-  const Color ink(alpha, 251, 250, 255);
-  Pen pen(ink, 1.7f);
+  g.TranslateTransform(kCenter + (button == 0 ? 0 : button == 1 ? -kSide : kSide), kRow);
+  const Color ink(alpha, 245, 244, 251);
+  Pen pen(ink, 1.45f);
   pen.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
   pen.SetLineJoin(LineJoinRound);
-  if (button == 0) {
-    Capsule(g, 0, -2, 5, 10, ink, ink);
-    g.DrawArc(&pen, -6.f, -7.f, 12.f, 13.f, 0.f, 180.f);
-    g.DrawLine(&pen, 0, 6, 0, 8);
+  if (active && button == 1) {
+    g.DrawLine(&pen, -3.5f, -3.5f, 3.5f, 3.5f);
+    g.DrawLine(&pen, -3.5f, 3.5f, 3.5f, -3.5f);
+  } else if (active && processing) {
+    Pen arc(Color(alpha, 182, 172, 254), 1.9f);
+    arc.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    g.DrawArc(&arc, -5.f, -5.f, 10.f, 10.f,
+              static_cast<float>(GetTickCount64() % 900) * .4f, 255.f);
+  } else if (active) {
+    SolidBrush fill(Color(alpha, 255, 139, 147));
+    g.FillRectangle(&fill, -4, -4, 8, 8);
+  } else if (button == 0) {
+    Capsule(g, 0, -2, 5, 9, ink, Color(0, 0, 0, 0));
+    g.DrawArc(&pen, -5.f, -5.f, 10.f, 10.f, 0.f, 180.f);
+    g.DrawLine(&pen, 0, 5, 0, 7);
+    g.DrawLine(&pen, -2, 7, 2, 7);
   } else if (button == 1) {
-    g.DrawRectangle(&pen, -6, -6, 12, 14);
-    Capsule(g, 0, -6, 6, 3, Color(alpha, 32, 31, 35), ink);
+    g.DrawRectangle(&pen, -5, -5, 10, 11);
+    Capsule(g, 0, -5, 5, 3, Color(alpha, 32, 31, 35), ink);
     g.DrawLine(&pen, -2, 0, 2, 0);
-    g.DrawLine(&pen, -2, 4, 0, 4);
+    g.DrawLine(&pen, -2, 3, 0, 3);
   } else {
-    const Point outline[] = {{-7, -6}, {7, -6}, {7, 2}, {2, 7}, {-7, 7}};
+    const Point outline[] = {{-5, -5}, {6, -5}, {6, 1}, {1, 6}, {-5, 6}};
     g.DrawPolygon(&pen, outline, 5);
-    g.DrawLine(&pen, 2, 7, 2, 2);
-    g.DrawLine(&pen, 2, 2, 7, 2);
-    g.DrawLine(&pen, -3, -2, 3, -2);
-    g.DrawLine(&pen, -3, 1, -1, 1);
+    g.DrawLine(&pen, 1, 6, 1, 1);
+    g.DrawLine(&pen, 1, 1, 6, 1);
+    g.DrawLine(&pen, -2, -2, 3, -2);
+    g.DrawLine(&pen, -2, 1, -1, 1);
   }
   g.Restore(state);
 }
 
-void Tooltip(Graphics& g, int button, bool english, bool failed) {
-  const wchar_t* labels[] = {
-      english ? L"Windows voice typing   Win + H" : L"Голосовой ввод Windows   Win + H",
-      english ? L"Clipboard history" : L"История буфера",
-      english ? L"Notes" : L"Заметки"};
-  const auto* text = failed ? (english ? L"Try Win + H in an editor"
-                                       : L"Нажмите Win + H в редакторе")
-                            : labels[button];
-  const float width = button == 0 ? 238.f : (button == 1 ? 135.f : 85.f);
-  const float x = std::clamp(kCenters[button], width / 2 + 1,
-                             kWidth - width / 2 - 1);
-  Capsule(g, x, 19, width, 29, Color(251, 12, 12, 15), Color(100, 148, 143, 153));
-  Font font(L"Segoe UI", 12.f, FontStyleRegular, UnitPixel);
+void Label(Graphics& g, const std::wstring& text, float y, float size, Color ink,
+           bool bubble = false) {
+  Font font(L"Segoe UI", size, FontStyleRegular, UnitPixel);
   StringFormat format;
   format.SetAlignment(StringAlignmentCenter);
   format.SetLineAlignment(StringAlignmentCenter);
-  SolidBrush white(Color(255, 251, 250, 255));
+  format.SetFormatFlags(StringFormatFlagsNoWrap);
+  format.SetTrimming(StringTrimmingEllipsisCharacter);
+  SolidBrush brush(ink);
   g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-  g.DrawString(text, -1, &font, PointF(x, 18.f), &format, &white);
+  RectF measured;
+  g.MeasureString(text.c_str(), -1, &font, PointF(0.f, 0.f), &measured);
+  const float w = min(kWidth - 4.f, measured.Width + 14.f);
+  if (bubble) {
+    Capsule(g, kCenter, y, w, 22.f, Color(250, 14, 14, 18), Color(78, 180, 175, 195));
+  }
+  g.DrawString(text.c_str(), -1, &font, RectF(kCenter - w / 2, y - 11, w, 22),
+               &format, &brush);
 }
 }  // namespace
 
+bool DictationBar::Busy() const {
+  return state_ == "recording" || state_ == "processing" || state_ == "starting";
+}
+
+void DictationBar::SetShortcut(const std::string& text) {
+  shortcut_.assign(text.begin(), text.end());
+  if (tooltip_) Render();
+}
+
+void DictationBar::SetState(const std::string& state, double level) {
+  if (!hwnd_) return;
+  const bool changed = state != state_;
+  if (changed) {
+    KillTimer(hwnd_, kResult);
+    KillTimer(hwnd_, kTip);
+    tooltip_ = false;
+    hover_ = pressed_ = -1;
+    if (state == "recording" || state == "idle") samples_.fill(0);
+    state_ = state;
+  }
+  if (state == "recording") {
+    std::move(samples_.begin() + 1, samples_.end(), samples_.begin());
+    samples_.back() = std::isfinite(level)
+        ? std::sqrt(std::clamp(static_cast<float>(level), 0.f, 1.f)) : 0.f;
+  }
+  if (changed) {
+    if (state == "idle") {
+      Animate(false);
+      if (!visible_) Show(false);
+    } else {
+      if (!IsWindowVisible(hwnd_)) ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+      Animate(true);
+      if (state == "processing" || state == "starting") {
+        SetTimer(hwnd_, kFrame, 30, nullptr);
+      } else if (!Busy()) {
+        SetTimer(hwnd_, kResult, 1800, nullptr);
+      }
+    }
+  }
+  if (changed || state == "recording") Render();
+}
+
+void DictationBar::Paint(Graphics& g) {
+  const float p = progress_ * progress_ * (3 - 2 * progress_);
+  const float y = kRow + 10.f * (1 - p);
+  const bool processing = state_ == "processing" || state_ == "starting";
+  const bool result = state_ != "idle" && !Busy();
+  const float w = result ? 158.f : 104.f;
+  const auto alpha = static_cast<BYTE>(255 * p);
+  const BYTE opacity = static_cast<BYTE>(160 + 94 * p);
+  const Color edge = state_ == "recording" ? Color(182, 245, 132, 164)
+                                           : Color(128, 166, 162, 186);
+  Capsule(g, kCenter, y, 36 + (w - 36) * p, 6 + 22 * p,
+          Color(opacity, 13, 13, 18), edge);
+  if (p < .5f) return;
+  const BYTE iconAlpha = static_cast<BYTE>(255 * (p - .5f) * 2);
+  if (result) {
+    const bool en = english_;
+    const wchar_t* message =
+        state_ == "done" ? (en ? L"✓  Done" : L"✓  Готово") :
+        state_ == "saved" ? (en ? L"✓  In clipboard" : L"✓  В буфере") :
+        state_ == "silence" ? (en ? L"No speech detected" : L"Речь не распознана") :
+        state_ == "microphone" ? (en ? L"Check microphone" : L"Проверьте микрофон") :
+        state_ == "engine" ? (en ? L"Model unavailable" : L"Модель недоступна") :
+                             (en ? L"Dictation failed" : L"Ошибка диктовки");
+    Label(g, message, y, 11.f, (state_ == "done" || state_ == "saved")
+        ? Color(iconAlpha, 160, 242, 205) : Color(iconAlpha, 255, 183, 160));
+    return;
+  }
+  if (Busy()) {
+    if (processing) {
+      Label(g, L"TinyASR", y, 10.f, Color(alpha, 210, 201, 249));
+    } else {
+      Pen wave(Color(iconAlpha, 213, 200, 255), 1.9f);
+      wave.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+      for (size_t i = 0; i < samples_.size(); ++i) {
+        const float x = kCenter + (static_cast<float>(i) - 8.f) * 2.8f;
+        const float height = .5f + samples_[i] * 8.f;
+        g.DrawLine(&wave, x, y - height, x, y + height);
+      }
+    }
+  }
+  for (int i = 0; i < 3; ++i) {
+    if (Busy() && i == 0) continue;
+    const float x = kCenter + (i == 0 ? 0 : i == 1 ? -kSide : kSide);
+    if (i == 0 || hover_ == i || (Busy() && i == 2 && !processing)) {
+      const auto fill = pressed_ == i ? Color(iconAlpha, 89, 77, 126) :
+          hover_ == i ? Color(iconAlpha, 59, 53, 74) :
+          Busy() ? Color(iconAlpha, 65, 32, 43) : Color(iconAlpha, 40, 38, 51);
+      Capsule(g, x, kRow, i == 0 ? 40.f : 22.f, 22.f, fill, Color(0, 0, 0, 0));
+    }
+    Icon(g, i, iconAlpha, Busy(), processing);
+  }
+  if (tooltip_ && hover_ >= 0 && p == 1) {
+    std::wstring text;
+    if (Busy()) {
+      if (hover_ == 1) text = english_ ? L"Cancel" : L"Отмена";
+      else if (!processing) text = english_ ? L"Stop" : L"Завершить";
+    } else if (hover_ == 0) {
+      text = english_ ? L"Dictate" : L"Диктовка";
+      if (!shortcut_.empty()) text += L"   " + shortcut_;
+    } else if (hover_ == 1) text = english_ ? L"Clipboard" : L"Буфер";
+    else text = english_ ? L"Notes" : L"Заметки";
+    if (!text.empty()) Label(g, text, 16.f, 11.f, Color(255, 248, 247, 255), true);
+  }
+}
+
 bool DictationBar::Create(HWND owner, bool english,
-                          std::function<void(bool)> open_panel) {
+                          std::function<void(std::string)> action) {
   Gdiplus::GdiplusStartupInput input;
   if (Gdiplus::GdiplusStartup(&gdiplus_, &input, nullptr) != Gdiplus::Ok)
     return false;
   english_ = english;
-  open_panel_ = std::move(open_panel);
+  action_ = std::move(action);
   WNDCLASSW wc{};
   wc.lpfnWndProc = WindowProc;
   wc.hInstance = GetModuleHandleW(nullptr);
@@ -103,7 +232,7 @@ bool DictationBar::Create(HWND owner, bool english,
     return false;
   hwnd_ = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST |
                              WS_EX_LAYERED,
-                         kClass, L"IslandBot", WS_POPUP, 0, 0, 1, 1, owner,
+                         kClass, L"Oh My System", WS_POPUP, 0, 0, 1, 1, nullptr,
                          nullptr, wc.hInstance, this);
   if (!hwnd_ || !Render()) return false;
   Show(IsWindowVisible(owner) != FALSE);
@@ -117,9 +246,12 @@ DictationBar::~DictationBar() {
 
 void DictationBar::Show(bool visible) {
   if (!hwnd_) return;
+  visible_ = visible;
+  if (state_ != "idle") return;
+  KillTimer(hwnd_, kTip);
   KillTimer(hwnd_, kFrame);
   KillTimer(hwnd_, kLeave);
-  opening_ = failed_ = false;
+  opening_ = tooltip_ = false;
   progress_ = 0;
   hover_ = pressed_ = -1;
   if (visible) Render();
@@ -165,27 +297,7 @@ bool DictationBar::Render() {
     g.Clear(Color(0, 0, 0, 0));
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.ScaleTransform(scale_, scale_);
-    const float p = progress_ * progress_ * (3 - 2 * progress_);
-    const BYTE alpha = static_cast<BYTE>(255 * p);
-    if (p < 1) {
-      const auto a = static_cast<BYTE>(185 * (1 - p));
-      Capsule(g, kCenter, 72 - p * 12, 48 + p * 97, 8 + p * 24,
-              Color(a, 15, 14, 21), Color(a, 192, 187, 207));
-    }
-    if (p > 0) {
-      for (int i = 0; i < 3; ++i) {
-        const float x = kCenter + (kCenters[i] - kCenter) * p;
-        const bool active = i == hover_;
-        const Color fill = active
-            ? (pressed_ == i ? Color(alpha, 95, 72, 147) : Color(alpha, 53, 49, 62))
-            : Color(alpha, 16, 15, 20);
-        Capsule(g, x, kRow + 12 * (1 - p), kWidths[i] * p, 34 * p, fill,
-                active ? Color(alpha, 142, 128, 173) : Color(alpha, 69, 67, 75));
-        if (p > .65f) Icon(g, i, static_cast<BYTE>(255 * ((p - .65f) / .35f)));
-      }
-      if (hover_ >= 0 && progress_ == 1)
-        Tooltip(g, hover_, english_, failed_);
-    }
+    Paint(g);
   }
   POINT zero{};
   BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
@@ -198,14 +310,13 @@ bool DictationBar::Render() {
 }
 
 int DictationBar::Button(POINT cursor) const {
-  if (progress_ < 1) return -1;
-  const float x = static_cast<float>(cursor.x) / scale_;
-  const float y = static_cast<float>(cursor.y) / scale_;
-  for (int i = 0; i < 3; ++i) {
-    const float dx = max(0.f, std::abs(x - kCenters[i]) - (kWidths[i] - 34) / 2);
-    if (dx * dx + (y - kRow) * (y - kRow) <= 17 * 17) return i;
-  }
-  return -1;
+  if (progress_ < .95f || (state_ != "idle" && !Busy())) return -1;
+  const float x = static_cast<float>(cursor.x) / scale_ - kCenter;
+  const float y = static_cast<float>(cursor.y) / scale_ - kRow;
+  if (std::abs(y) > 14 || std::abs(x) > 52) return -1;
+  if (x <= -22) return 1;
+  if (x >= 22) return Busy() && state_ != "recording" ? -1 : 2;
+  return Busy() ? -1 : 0;
 }
 
 void DictationBar::Animate(bool opening) {
@@ -218,30 +329,35 @@ void DictationBar::Animate(bool opening) {
 void DictationBar::Hover(int button) {
   if (hover_ == button) return;
   hover_ = button;
-  failed_ = false;
+  tooltip_ = false;
+  KillTimer(hwnd_, kTip);
+  if (button >= 0) SetTimer(hwnd_, kTip, 350, nullptr);
   Render();
 }
 
 void DictationBar::Click(int button) {
-  if (button != 0) {
-    open_panel_(button == 2);
-    return;
+  if (Busy()) {
+    if (button == 1) action_("cancel");
+    if (button == 2 && state_ == "recording") action_("toggle");
+  } else if (state_ == "idle") {
+    action_(button == 0 ? "toggle" : button == 1 ? "clipboard" : "notes");
   }
-  // Never interfere with a chord already being held by the user.
-  constexpr int modifiers[] = {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, 'H'};
-  for (const int key : modifiers) {
-    if (GetAsyncKeyState(key) & 0x8000) {
-      failed_ = true;
-      return;
+}
+
+void DictationBar::Frame() {
+  const auto now = GetTickCount64();
+  const float delta = static_cast<float>(now - last_tick_) / 155.f;
+  last_tick_ = now;
+  progress_ = std::clamp(progress_ + (opening_ ? delta : -delta), 0.f, 1.f);
+  if (progress_ == (opening_ ? 1.f : 0.f) &&
+      state_ != "processing" && state_ != "starting") {
+    KillTimer(hwnd_, kFrame);
+    POINT pt{};
+    if (opening_ && GetCursorPos(&pt) && ScreenToClient(hwnd_, &pt)) {
+      Hover(Button(pt));
     }
   }
-  INPUT keys[4]{};
-  for (int i = 0; i < 4; ++i) {
-    keys[i].type = INPUT_KEYBOARD;
-    keys[i].ki.wVk = (i == 0 || i == 3) ? VK_LWIN : 'H';
-    if (i >= 2) keys[i].ki.dwFlags = KEYEVENTF_KEYUP;
-  }
-  failed_ = SendInput(4, keys, sizeof(INPUT)) != 4;
+  Render();
 }
 
 LRESULT CALLBACK DictationBar::WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -265,36 +381,21 @@ LRESULT CALLBACK DictationBar::WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
       return 0;
     }
     case WM_MOUSELEAVE:
-      // Allow travel through the transparent gaps between the buttons.
       SetTimer(hwnd, kLeave, 170, nullptr);
       return 0;
     case WM_TIMER:
       if (wp == kLeave) {
-        // The glass gaps in a layered window pass clicks through. Keep the
-        // row open when it grows around a stationary pointer in such a gap.
-        POINT pt{};
-        if (GetCursorPos(&pt) && ScreenToClient(hwnd, &pt) &&
-            pt.x >= 77.0 * bar->scale_ && pt.x <= 221.0 * bar->scale_ &&
-            pt.y >= 43.0 * bar->scale_ && pt.y <= 77.0 * bar->scale_) {
-          bar->Hover(bar->Button(pt));
-          return 0;
-        }
         KillTimer(hwnd, kLeave);
         bar->Hover(-1);
-        bar->Animate(false);
+        if (bar->state_ == "idle") bar->Animate(false);
       } else if (wp == kFrame) {
-        const auto now = GetTickCount64();
-        const float delta = static_cast<float>(now - bar->last_tick_) / 170.f;
-        bar->last_tick_ = now;
-        bar->progress_ = std::clamp(bar->progress_ + (bar->opening_ ? delta : -delta),
-                                     0.f, 1.f);
-        if (bar->progress_ == (bar->opening_ ? 1.f : 0.f)) {
-          KillTimer(hwnd, kFrame);
-          POINT pt{};
-          if (bar->opening_ && GetCursorPos(&pt) && ScreenToClient(hwnd, &pt))
-            bar->hover_ = bar->Button(pt);
-        }
+        bar->Frame();
+      } else if (wp == kTip) {
+        KillTimer(hwnd, kTip);
+        bar->tooltip_ = true;
         bar->Render();
+      } else if (wp == kResult) {
+        bar->SetState("idle");
       }
       return 0;
     case WM_LBUTTONDOWN:

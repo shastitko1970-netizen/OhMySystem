@@ -62,7 +62,7 @@ class _Task {
   bool get active => ended == null && !detached;
   Assistant get agent => Assistant.forTask(id);
   String get title => agent == Assistant.codex
-      ? (project ?? 'IslandBot')
+      ? (project ?? agent.label)
       : project == null || project == agent.label
       ? agent.label
       : '${agent.label} · $project';
@@ -1009,8 +1009,8 @@ class _SessionBoardState extends State<SessionBoard> {
                                       'Up to 64 tasks in encrypted history on this computer.',
                                     )
                                   : tr(
-                                      'История хранится только до закрытия IslandBot.',
-                                      'History stays until you exit IslandBot.',
+                                      'История хранится только до закрытия OMS.',
+                                      'History stays until you exit OMS.',
                                     )
                             : filter == _Filter.pinned && _search.text.isEmpty
                             ? tr(

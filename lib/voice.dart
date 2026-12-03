@@ -1,0 +1,136 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'clipboard_history.dart';
+import 'notebook.dart';
+import 'voice_options.dart';
+
+class VoiceController extends ChangeNotifier {
+  VoiceController(this.clips, {this.notes = const NotebookStore()});
+  static const channel = MethodChannel('island/voice');
+  final ClipboardHistory clips;
+  final NotebookStore notes;
+  VoiceOptions options = const VoiceOptions();
+  bool ready = false, bound = false, repeatBound = false;
+  String phase = 'idle', partial = '', last = '';
+  bool get active => phase == 'recording' || phase == 'processing';
+  bool _disposed = false;
+  int _revision = 0;
+  Future<void>? _delivery;
+  Future<void> flush() async {
+    await _delivery;
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  void start(VoiceOptions value, bool visible) {
+    channel.setMethodCallHandler((call) async {
+      if (_disposed || call.method != 'event') return;
+      if (call.arguments case [String state, String text]) {
+        if (state == 'result' || state == 'repeat') {
+          await (_delivery = deliver(text, repeat: state == 'repeat'));
+        } else {
+          phase = state == 'error' ? text : state;
+          partial = state == 'recording' ? text : '';
+          _notify();
+        }
+      }
+    });
+    unawaited(configure(value, visible));
+  }
+
+  Future<void> configure(VoiceOptions value, bool visible) async {
+    options = value;
+    final revision = ++_revision;
+    try {
+      final flags = await channel.invokeListMethod<bool>('configure', [
+        value.key,
+        value.repeat,
+        value.hold,
+        visible,
+        value.language,
+      ]);
+      if (revision != _revision || _disposed) return;
+      ready = flags?.length == 3 && flags![0];
+      bound = ready && flags![1];
+      repeatBound = ready && flags![2];
+    } on Exception {
+      if (revision == _revision) ready = bound = repeatBound = false;
+    }
+    _notify();
+  }
+
+  Future<void> action(String name) async {
+    try {
+      await channel.invokeMethod<void>('action', name);
+    } on Exception {
+      phase = 'error';
+      _notify();
+    }
+  }
+
+  Future<void> deliver(String text, {bool repeat = false}) async {
+    final config = options;
+    final result = repeat ? last : config.apply(text);
+    var status = 'error';
+    partial = '';
+    try {
+      if (result.isEmpty) {
+        phase = repeat ? 'empty' : 'silence';
+        return;
+      }
+      last = result;
+      if (!repeat && config.history) clips.rememberDictation(result);
+      final paste =
+          repeat ||
+          config.target == VoiceTarget.cursor ||
+          config.target == VoiceTarget.codex;
+      final outcome = await clipboardChannel.invokeMethod<String>(
+        paste ? 'dictate' : 'copy',
+        {
+          'kind': 'text',
+          'text': result,
+          'codex': !repeat && config.target == VoiceTarget.codex,
+        },
+      );
+      if (outcome == 'pasted') {
+        phase = status = 'done';
+      } else if (outcome == 'copied') {
+        phase = status = 'saved';
+      } else {
+        phase = 'error';
+      }
+      if (!repeat && config.target == VoiceTarget.note) {
+        await notes.addVoice(result);
+        phase = 'note';
+        status = 'done';
+      }
+    } catch (_) {
+      status = phase = 'error';
+    } finally {
+      _notify();
+      try {
+        await channel.invokeMethod<void>('finish', status);
+      } on Exception {
+        /* host closed */
+      }
+    }
+  }
+
+  void forget() {
+    last = '';
+    phase = 'idle';
+    _notify();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    channel.setMethodCallHandler(null);
+    super.dispose();
+  }
+}

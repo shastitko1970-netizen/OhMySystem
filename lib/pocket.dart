@@ -857,8 +857,8 @@ class PocketPanel extends StatelessWidget {
                     pocket.message ??
                         (files.isEmpty
                             ? tr(
-                                'Временные файлы видны до выхода из IslandBot.',
-                                'Temporary files stay until you exit IslandBot.',
+                                'Временные файлы видны до выхода из Oh My System.',
+                                'Temporary files stay until you exit Oh My System.',
                               )
                             : files.every((f) => f.saved)
                             ? tr(

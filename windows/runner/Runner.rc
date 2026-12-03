@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "IslandBot" "\0"
-            VALUE "FileDescription", "IslandBot" "\0"
+            VALUE "CompanyName", "Oh My System contributors" "\0"
+            VALUE "FileDescription", "Oh My System (OMS)" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "IslandBot" "\0"
+            VALUE "InternalName", "OhMySystem" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 IslandBot contributors" "\0"
-            VALUE "OriginalFilename", "island_bot.exe" "\0"
-            VALUE "ProductName", "IslandBot" "\0"
+            VALUE "OriginalFilename", "OhMySystem.exe" "\0"
+            VALUE "ProductName", "Oh My System" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

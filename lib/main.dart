@@ -1,3 +1,4 @@
+import 'voice.dart';
 import 'agents.dart';
 import 'l10n.dart';
 
@@ -514,35 +515,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   double get drop => Curves.easeInOutCubic.transform(sleep.value);
 
   AgentQuota? quota;
-  Future<void> setBar(bool enabled) async {
-    var ok = false;
-    try {
-      ok =
-          await Desktop.channel.invokeMethod<bool>(
-            'setDictationBar',
-            enabled,
-          ) ==
-          true;
-    } on Exception {
-      ok = false;
-    }
-    if (!ok && mounted && enabled && prefs.voiceBar) {
-      configure(prefs.copyWith(voiceBar: false));
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(
-            tr(
-              'Не удалось открыть нижнюю панель',
-              'Could not open the bottom bar',
-            ),
-          ),
-        ),
-      );
-    }
-  }
+  late final voice = VoiceController(clips);
 
   void configure(IslandPreferences value) {
-    if (value.voiceBar != prefs.voiceBar) unawaited(setBar(value.voiceBar));
+    if (value.voiceBar != prefs.voiceBar || value.voice != prefs.voice)
+      unawaited(voice.configure(value.voice, value.voiceBar));
     if (!value.desktopStatus || value.agent != prefs.agent) quota = null;
     final switched = prefs.agent != value.agent;
     final languageChanged = value.english != prefs.english;
@@ -858,7 +835,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     english = prefs.english;
-    if (prefs.voiceBar) unawaited(setBar(true));
+    voice.start(prefs.voice, prefs.voiceBar);
     unawaited(SystemMonitor.setEnglish(english));
     movement.addListener(resize);
     systemMonitor.start(prefs.events);
@@ -905,6 +882,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         return;
       }
       if (call.method == 'willClose') {
+        await voice.flush();
         await Future.wait([
           clips.flush(),
           journal.flush(),
@@ -1050,6 +1028,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     pocket.dispose();
     journal.dispose();
     section.dispose();
+    voice.dispose();
     clips.dispose();
     shortcut.dispose();
     clipRequest.dispose();
@@ -1720,8 +1699,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                       Text(
                         readerOffline && !prefs.desktopStatus && !external
                             ? tr(
-                                'Закройте другие копии IslandBot и перезапустите приложение.',
-                                'Close other copies of IslandBot and restart the app.',
+                                'Закройте другие копии OMS и перезапустите приложение.',
+                                'Close other copies of OMS and restart the app.',
                               )
                             : stale
                             ? tr(
@@ -2140,6 +2119,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                               )
                             : hub
                             ? SettingsPanel(
+                                voice: voice,
                                 prefs: prefs,
                                 change: configure,
                                 close: () => showSheet(false),
@@ -2325,7 +2305,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                 container: true,
                 excludeSemantics: motion.isAnimating || sleep.isAnimating,
                 label: motion.isAnimating || sleep.isAnimating
-                    ? "IslandBot"
+                    ? "Oh My System"
                     : null,
                 child: Stack(
                   alignment: Alignment.topCenter,

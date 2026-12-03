@@ -46,13 +46,17 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
   final searchFocus = FocusNode();
   final list = ScrollController();
   ClipKind? kind;
-  bool pinned = false, zoom = false;
+  bool pinned = false, zoom = false, dictations = false;
   bool remember = false;
   String? selected;
   String target = '';
   _Action? confirmation;
-  List<ClipItem> get entries =>
-      h.search(query.text, kind: kind, pinnedOnly: pinned);
+  List<ClipItem> get entries {
+    final matches = h.search(query.text, kind: kind, pinnedOnly: pinned);
+    return dictations
+        ? matches.where((item) => item.source == 'TinyASR').toList()
+        : matches;
+  }
 
   @override
   void initState() {
@@ -71,6 +75,7 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
     query.clear();
     kind = null;
     pinned = false;
+    dictations = false;
     reset();
     open();
   }
@@ -380,8 +385,8 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                         'Windows will encrypt history for your account (DPAPI). Copies survive restarts.',
                       )
                     : tr(
-                        'По умолчанию копии и закрепления хранятся в памяти до выхода из IslandBot.',
-                        'By default, copies and pins stay in memory until you exit IslandBot.',
+                        'По умолчанию копии и закрепления хранятся в памяти до выхода из Oh My System.',
+                        'By default, copies and pins stay in memory until you exit Oh My System.',
                       ),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: c.muted, fontSize: 12, height: 1.35),
@@ -805,12 +810,12 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
               Text(
                 turnOn
                     ? tr(
-                        'Windows зашифрует текущие и новые записи для вашей учётной записи (DPAPI). Копии и закрепления останутся после перезапуска и обновления IslandBot.',
+                        'Windows зашифрует текущие и новые записи для вашей учётной записи (DPAPI). Копии и закрепления останутся после перезапуска и обновления Oh My System.',
                         'Windows will encrypt current and future entries for your account (DPAPI). Copies and pins survive restarts and updates.',
                       )
                     : tr(
-                        'IslandBot удалит зашифрованный файл истории. Все записи, включая закреплённые, останутся в памяти до выхода из приложения.',
-                        'IslandBot will delete the encrypted history file. All entries including pins stay in memory until you quit.',
+                        'Oh My System удалит зашифрованный файл истории. Все записи, включая закреплённые, останутся в памяти до выхода из приложения.',
+                        'Oh My System will delete the encrypted history file. All entries including pins stay in memory until you quit.',
                       ),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: c.muted, fontSize: 13, height: 1.45),
@@ -892,6 +897,7 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                   if (mounted) {
                     query.clear();
                     pinned = false;
+                    dictations = false;
                     kind = null;
                     reset();
                   }
@@ -1018,6 +1024,16 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                       const SizedBox(width: 4),
                     ],
                     icon(
+                      tr('Только диктовки', 'Dictations only'),
+                      Icons.graphic_eq_rounded,
+                      () {
+                        dictations = !dictations;
+                        kind = null;
+                        reset();
+                      },
+                      on: dictations,
+                    ),
+                    icon(
                       tr('Только закреплённые', 'Pinned only'),
                       pinned ? Icons.star_rounded : Icons.star_outline_rounded,
                       () {
@@ -1108,8 +1124,8 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                                       'History survives restarts',
                                     )
                                   : tr(
-                                      'Новые копии появятся здесь до выхода из IslandBot',
-                                      'New copies stay here until you exit IslandBot',
+                                      'Новые копии появятся здесь до выхода из Oh My System',
+                                      'New copies stay here until you exit Oh My System',
                                     ),
                             ),
                           ],

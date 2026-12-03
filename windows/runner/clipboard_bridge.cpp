@@ -1,4 +1,5 @@
 #include "clipboard_bridge.h"
+#include "codex_paste.h"
 
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
@@ -490,6 +491,7 @@ struct Work {
   uint64_t generation = 0;
   bool writing = false;
   bool paste = false;
+  bool voice = false;
   Target target;
   Map item;
   Output out;
@@ -575,6 +577,8 @@ struct ClipboardBridge::State {
   DWORD pending = 0;
   unsigned captures = 0;
   Target target;
+  Target voice_target;
+  bool voice_paste = false;
   Reply reply;
   Target destination;
   DWORD paste_sequence = 0;
@@ -627,9 +631,10 @@ struct ClipboardBridge::State {
   void PollFocus() {
     if (!paste_sequence) return;
     const HWND foreground = GetForegroundWindow();
+    const auto& expected = voice_paste ? voice_target : target;
     if (GetTickCount64() > deadline || !destination.Valid() ||
-        destination.window != target.window || destination.focus != target.focus ||
-        destination.pid != target.pid || destination.thread != target.thread ||
+        destination.window != expected.window || destination.focus != expected.focus ||
+        destination.pid != expected.pid || destination.thread != expected.thread ||
         GetClipboardSequenceNumber() != paste_sequence || GetClipboardOwner() != owner ||
         (foreground && foreground != owner && foreground != destination.window)) {
       Finish("copied");
@@ -646,6 +651,10 @@ struct ClipboardBridge::State {
       return;
     }
     if (!info.hwndActive || !info.hwndFocus) return;
+    if (voice_paste) {
+      for (const int key : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, 0x56})
+        if (GetAsyncKeyState(key) & 0x8000) return;
+    }
     Finish(destination.Paste(paste_sequence) ? "pasted" : "copied");
   }
 
@@ -663,11 +672,14 @@ struct ClipboardBridge::State {
     const DWORD sequence = GetClipboardSequenceNumber();
     if (!sequence || GetClipboardOwner() != owner) return "failed";
     last = sequence;
-    if (!job.paste || !job.target.Activate(owner, sequence)) return "copied";
+    voice_paste = job.voice;
+    // Dictation never steals focus or reactivates the old application.
+    if (!job.paste || (job.voice && GetForegroundWindow() != job.target.window)
+        || !job.target.Activate(owner, sequence)) return "copied";
     if (!SetTimer(owner, kAwaitFocus, 10, nullptr)) return "copied";
     destination = job.target;
     paste_sequence = sequence;
-    deadline = GetTickCount64() + 150;
+    deadline = GetTickCount64() + (job.voice ? 1100 : 150);
     return nullptr;
   }
 
@@ -709,7 +721,7 @@ ClipboardBridge::ClipboardBridge(flutter::BinaryMessenger* messenger, HWND owner
       reply->Success(Value(value && s.Enable(*value)));
     } else if (name == "targetName") {
       reply->Success(Value(TargetName()));
-    } else if (name == "copy" || name == "paste") {
+    } else if (name == "copy" || name == "paste" || name == "dictate") {
       const auto* item = arg ? std::get_if<Map>(arg) : nullptr;
       if (!item || s.reply) {
         reply->Success(Value("failed"));
@@ -717,10 +729,15 @@ ClipboardBridge::ClipboardBridge(flutter::BinaryMessenger* messenger, HWND owner
       }
       auto job = std::make_unique<Work>();
       job->writing = true;
-      job->paste = name == "paste";
+      job->voice = name == "dictate";
+      job->paste = job->voice || name == "paste";
       job->sequence = GetClipboardSequenceNumber();
       job->generation = s.box->generation.load();
-      job->target = s.target;
+      job->target = job->voice ? s.voice_target : s.target;
+      if (job->voice) {
+        const auto* codex = Field<bool>(*item, "codex");
+        if (codex && *codex && !IsCodexWindow(job->target.window)) job->paste = false;
+      }
       job->item = *item;
       s.reply = std::move(reply);
       Run(s.box, std::move(job));
@@ -750,6 +767,14 @@ void ClipboardBridge::Changed() {
 
 void ClipboardBridge::Open() {
   state_->channel.InvokeMethod("openClipboard", nullptr);
+}
+
+void ClipboardBridge::RememberVoiceTarget() {
+  const auto previous = state_->target;
+  state_->target = {};
+  RememberTarget(GetForegroundWindow());
+  state_->voice_target = state_->target;
+  state_->target = previous;
 }
 
 void ClipboardBridge::RememberTarget(HWND window) {

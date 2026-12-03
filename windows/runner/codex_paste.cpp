@@ -55,6 +55,8 @@ bool NoModifiers() {
 }
 }  // namespace
 
+bool IsCodexWindow(HWND window) { return IsCodex(window); }
+
 bool PasteIntoCodex(HWND owner, DWORD sequence) {
   HWND target = nullptr;
   if (!EnumWindows(FindCodex, reinterpret_cast<LPARAM>(&target)) || !target ||

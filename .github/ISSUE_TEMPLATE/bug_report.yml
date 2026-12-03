@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible problem with IslandBot on Windows.
+description: Report a reproducible problem with Oh My System on Windows.
 title: "[Bug] "
 body:
   - type: markdown
@@ -9,7 +9,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: IslandBot version
+      label: Oh My System version
       description: Enter the release version or the commit used for a local build.
     validations:
       required: true
@@ -26,7 +26,7 @@ body:
       label: Steps to reproduce
       description: Start with the state of the island and list each action in order.
       placeholder: |
-        1. Launch IslandBot and wait for the island to collapse.
+        1. Launch Oh My System and wait for the island to collapse.
         2. Move the pointer over the island.
         3. …
     validations:
@@ -41,7 +41,7 @@ body:
     id: actual
     attributes:
       label: Actual behavior
-      description: Include how often it happens and whether reopening IslandBot helps.
+      description: Include how often it happens and whether reopening Oh My System helps.
     validations:
       required: true
   - type: textarea

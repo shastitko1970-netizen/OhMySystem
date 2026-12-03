@@ -1,14 +1,14 @@
-﻿#define AppExe "island_bot.exe"
-#define ReleasePage "https://github.com/shastitko1970-netizen/IslandBot/releases"
+﻿#define AppExe "OhMySystem.exe"
+#define ReleasePage "https://github.com/shastitko1970-netizen/OhMySystem/releases"
 [Setup]
 AppId={{C9A47965-A649-4214-A423-4B16AA92B081}
-AppName=IslandBot
+AppName=Oh My System (OMS)
 AppVersion={#AppVersion}
-AppPublisher=IslandBot contributors
-AppPublisherURL=https://github.com/shastitko1970-netizen/IslandBot
+AppPublisher=Oh My System contributors
+AppPublisherURL=https://github.com/shastitko1970-netizen/OhMySystem
 AppUpdatesURL={#ReleasePage}
 VersionInfoVersion={#AppVersion}.0
-DefaultDirName={localappdata}\Programs\IslandBot
+DefaultDirName={localappdata}\Programs\OhMySystem
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -30,9 +30,9 @@ Uninstallable=no
 CreateUninstallRegKey=no
 UsePreviousTasks=no
 UsePreviousLanguage=no
-OutputBaseFilename=IslandBot-Smoke
+OutputBaseFilename=OhMySystem-Smoke
 #else
-OutputBaseFilename=IslandBot-{#AppVersion}-windows-x64-setup
+OutputBaseFilename=OhMySystem-{#AppVersion}-windows-x64-setup
 #endif
 
 [Languages]
@@ -47,28 +47,33 @@ Source: "..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs creat
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 [Icons]
-Name: "{userprograms}\IslandBot"; Filename: "{app}\{#AppExe}"
-Name: "{userdesktop}\IslandBot"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{userprograms}\Oh My System (OMS)"; Filename: "{app}\{#AppExe}"
+Name: "{userdesktop}\Oh My System (OMS)"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,IslandBot}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,Oh My System}"; Flags: nowait postinstall skipifsilent
 
 [CustomMessages]
-english.Quit=Save your notes and temporary files first. Close IslandBot now to install the update?
-russian.Quit=Сначала сохраните заметки и временные файлы. Закрыть IslandBot сейчас для установки обновления?
-english.Running=Exit IslandBot through its tray icon, then try again.
-russian.Running=Завершите IslandBot через значок в трее и повторите попытку.
+english.Quit=Save your notes and temporary files first. Close Oh My System now to install the update?
+russian.Quit=Сначала сохраните заметки и временные файлы. Закрыть Oh My System сейчас для установки обновления?
+english.Running=Exit Oh My System through its tray icon, then try again.
+russian.Running=Завершите Oh My System через значок в трее и повторите попытку.
 
 [Code]
 function IslandWindow(Cls, Name: String): HWND;
   external 'FindWindowW@user32.dll stdcall';
+function RunningWindow(): HWND;
+begin
+  Result := IslandWindow('FLUTTER_RUNNER_WIN32_WINDOW', 'Oh My System');
+  if Result = 0 then Result := IslandWindow('FLUTTER_RUNNER_WIN32_WINDOW', 'IslandBot');
+end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   W: HWND;
   I: Integer;
 begin
   Result := '';
-  W := IslandWindow('FLUTTER_RUNNER_WIN32_WINDOW', 'IslandBot');
+  W := RunningWindow();
   if W = 0 then Exit;
   if not WizardSilent then
     if MsgBox(CustomMessage('Quit'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
@@ -78,7 +83,7 @@ begin
       for I := 1 to 80 do
       begin
         Sleep(100);
-        if IslandWindow('FLUTTER_RUNNER_WIN32_WINDOW', 'IslandBot') = 0 then Exit;
+        if RunningWindow() = 0 then Exit;
       end;
     end;
   Result := CustomMessage('Running');
@@ -86,7 +91,7 @@ end;
 
 function InitializeUninstall(): Boolean;
 begin
-  Result := IslandWindow('FLUTTER_RUNNER_WIN32_WINDOW', 'IslandBot') = 0;
+  Result := RunningWindow() = 0;
   if not Result then SuppressibleMsgBox(CustomMessage('Running'), mbError, MB_OK, IDOK);
 end;
 #endif

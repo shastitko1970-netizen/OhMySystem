@@ -1,6 +1,6 @@
 # AI agents on Windows
 
-![IslandBot agent settings with sample data](agents.png)
+![OMS agent settings with sample data](agents.png)
 
 Choose **Settings → AI agent**. The name on the pill, activity card and widget follows the selected source. Click **Sessions** to search retained tasks by agent name, project, step, reply or number. The counts for today only cover tasks and steps still in this journal. Switching the source leaves old records in place and stops following their live status.
 
@@ -8,7 +8,7 @@ Choose **Settings → AI agent**. The name on the pill, activity card and widget
 
 ## Experimental sources
 
-These adapters have been exercised with synthetic events on Windows. Real client versions, hook policies and shells can differ. Select one adapter, configure it and start a new task. **Last signal** is the time IslandBot received an event during this monitoring period. A selected name alone does not confirm a working connection.
+These adapters have been exercised with synthetic events on Windows. Real client versions, hook policies and shells can differ. Select one adapter, configure it and start a new task. **Last signal** is the time OMS received an event during this monitoring period. A selected name alone does not confirm a working connection.
 
 | Source and official documentation | Setup location | Observed signals |
 | --- | --- | --- |
@@ -24,12 +24,12 @@ Here `~` means your Windows user profile. Use the client's configured profile if
 1. In the AI agent tab click the source. For Claude Code, Cursor, Gemini CLI or Antigravity use **Copy JSON**. Review [the observer](../agents/island.ps1). Merge only the new entries into your settings. Keep other hooks and avoid duplicate keys. If you move the portable app or switch to the installer, update the absolute path by copying the new configuration.
 2. For OpenCode use **Adapters folder**, then copy [islandbot.js](../agents/islandbot.js) to the indicated file location. For Hermes copy the contents of [hermes](../agents/hermes) into the indicated directory. Only install trusted plugins. The plugin runs inside the client.
 3. Restart the client, enable approved hooks where required, then start a task. If no event arrives, check the selected source, absolute path, client hook diagnostics and Windows script policy. Keep system protections enabled.
-4. Click a notification to see the task in IslandBot. A request for input moves to the top of Sessions and exposes the **Needs input** filter until the next step or completion. Respond inside the original client. Chat deep links, full replies and direct file paste currently require Codex.
-5. To disconnect, remove only the entries or plugin files added above and restart the client. Selecting another source in IslandBot does not uninstall hooks.
+4. Click a notification to see the task in OMS. A request for input moves to the top of Sessions and exposes the **Needs input** filter until the next step or completion. Respond inside the original client. Chat deep links, full replies and direct file paste currently require Codex.
+5. To disconnect, remove only the entries or plugin files added above and restart the client. Selecting another source in OMS does not uninstall hooks.
 
 ### Local data
 
-The experimental adapters reduce hook payloads to a hashed session identifier, phase, optional project folder name and optional tool name. The scripts omit prompts, answers, arguments and transcripts. No listener port or cloud relay is involved. Short-lived JSON files under `%LOCALAPPDATA%\IslandBot\signals\<agent>` are unencrypted until consumed. Writers check a local activity marker that expires after 35 seconds. If IslandBot exits unexpectedly, leftover event files can remain until that source is selected again. The optional session journal uses Windows DPAPI. A missing stop can leave a task active until the 30-minute timeout.
+The experimental adapters reduce hook payloads to a hashed session identifier, phase, optional project folder name and optional tool name. The scripts omit prompts, answers, arguments and transcripts. No listener port or cloud relay is involved. Short-lived JSON files under `%LOCALAPPDATA%\IslandBot\signals\<agent>` are unencrypted until consumed. Writers check a local activity marker that expires after 35 seconds. If OMS exits unexpectedly, leftover event files can remain until that source is selected again. The optional session journal uses Windows DPAPI. A missing stop can leave a task active until the 30-minute timeout.
 
 ## Подключение на русском
 

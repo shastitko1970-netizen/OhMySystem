@@ -654,6 +654,19 @@ class ClipboardHistory extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  // Our own clipboard writes are ignored by the Windows listener.
+  bool rememberDictation(String text) {
+    if (_disposed || !_capturing) return false;
+    final item = _parse({
+      'kind': 'text',
+      'text': text,
+      'source': 'TinyASR',
+    }, (++_nextId).toString());
+    if (item == null) return false;
+    _insert(item);
+    return true;
+  }
+
   void _insert(ClipItem item) {
     _invalidate();
     final order = item._order;

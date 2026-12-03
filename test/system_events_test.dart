@@ -241,6 +241,28 @@ void main() {
       await finish(t);
     },
   );
+  for (final width in [500.0, 816.0]) {
+    testWidgets('dictation settings and mouse bindings at $width', (t) async {
+      await launch(t, width: width);
+      await settle(t);
+      await t.tap(find.byIcon(Icons.expand_more_rounded));
+      await settle(t);
+      await t.tap(find.byIcon(Icons.settings_outlined));
+      await settle(t);
+      final mic = find.byTooltip('Диктовка');
+      await t.ensureVisible(mic);
+      await settle(t);
+      await t.tap(mic);
+      await settle(t);
+      expect(find.text('Ctrl+Alt+Space'), findsOneWidget);
+      await t.tap(find.text('Мышь 4').first);
+      await settle(t);
+      await t.tap(find.text('Удерживать'));
+      await settle(t);
+      expect(t.takeException(), isNull);
+      await finish(t);
+    });
+  }
   testWidgets('open a finished reply from the medium panel', (t) async {
     await launch(t);
     const id = '11223344-1111-2222-3333-444455556666';

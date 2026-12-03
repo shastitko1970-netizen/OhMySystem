@@ -253,7 +253,12 @@ class _AppearanceState extends State<Appearance> {
             flex: 4,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: _label('IslandBot', size: 16, bold: true, color: c.text),
+              child: _label(
+                'Oh My System',
+                size: 16,
+                bold: true,
+                color: c.text,
+              ),
             ),
           ),
           const SizedBox(width: 12),
