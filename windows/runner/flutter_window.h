@@ -15,6 +15,7 @@ class WorkspaceBridge;
 class ClipboardBridge;
 class VaultBridge;
 class SystemBridge;
+class DictationBar;
 
 // Windows shell for the Flutter island.
 class FlutterWindow : public Win32Window {
@@ -78,6 +79,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<ClipboardBridge> clipboard_;
   std::unique_ptr<VaultBridge> vault_;
   std::unique_ptr<SystemBridge> system_;
+  std::unique_ptr<DictationBar> dictation_bar_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

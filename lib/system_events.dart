@@ -52,10 +52,11 @@ class EventPreferences {
     this.batteryThreshold = 20,
     this.notifyDone = true,
     this.outside = true,
+    this.volumeKeys = false,
   });
   final Set<SystemKind> disabled;
   final int duration, batteryThreshold;
-  final bool names, colored, wake, notifyDone, outside;
+  final bool names, colored, wake, notifyDone, outside, volumeKeys;
   Map<String, bool> get enabled => {
     for (final k in SystemKind.values) k.name: !disabled.contains(k),
   };
@@ -68,6 +69,7 @@ class EventPreferences {
     bool? wake,
     bool? notifyDone,
     bool? outside,
+    bool? volumeKeys,
   }) => EventPreferences(
     disabled: disabled ?? this.disabled,
     duration: duration ?? this.duration,
@@ -77,6 +79,7 @@ class EventPreferences {
     batteryThreshold: batteryThreshold ?? this.batteryThreshold,
     notifyDone: notifyDone ?? this.notifyDone,
     outside: outside ?? this.outside,
+    volumeKeys: volumeKeys ?? this.volumeKeys,
   );
   Map<String, Object> toJson() => {
     'off': disabled.map((e) => e.name).toList(),
@@ -87,6 +90,7 @@ class EventPreferences {
     'wake': wake,
     'notifyDone': notifyDone,
     'outside': outside,
+    'volumeKeys': volumeKeys,
   };
   factory EventPreferences.read(Object? m) {
     if (m is! Map) return const EventPreferences();
@@ -110,6 +114,7 @@ class EventPreferences {
       wake: m['wake'] != false,
       notifyDone: m['notifyDone'] != false,
       outside: m['outside'] != false,
+      volumeKeys: m['volumeKeys'] == true,
     );
   }
 }
@@ -250,6 +255,7 @@ class SystemMonitor {
   void status(Object? m) {
     if (!_closed && m is Map)
       available.value = {
+        'volumeKeys': m['volumeKeys'] == true,
         for (final k in SystemKind.values)
           if (m[k.name] is bool) k.name: m[k.name] as bool,
       };
@@ -267,12 +273,16 @@ class SystemMonitor {
       await channel.invokeMethod<bool>('configure', {
         ...p.enabled,
         'threshold': p.batteryThreshold,
+        'volumeKeys': p.volumeKeys && !p.disabled.contains(SystemKind.volume),
       });
       final result = await channel.invokeMethod('available');
       if (request == _request) status(result);
     } on Exception {
       if (!_closed && request == _request)
-        available.value = {for (final k in SystemKind.values) k.name: false};
+        available.value = {
+          'volumeKeys': false,
+          for (final k in SystemKind.values) k.name: false,
+        };
     }
   }
 

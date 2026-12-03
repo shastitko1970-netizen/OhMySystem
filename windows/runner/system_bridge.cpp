@@ -21,6 +21,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -34,6 +35,8 @@ using Map = flutter::EncodableMap;
 using Devices = std::map<std::wstring, std::wstring>;
 constexpr UINT kReady = WM_APP + 80;
 constexpr UINT_PTR kTick = WM_APP + 81;
+constexpr int kVolumeKey = 0x4a0;
+constexpr std::array<UINT, 3> kKeys{VK_VOLUME_MUTE, VK_VOLUME_DOWN, VK_VOLUME_UP};
 enum Kind { Volume, Brightness, Battery, Audio, Usb, Bluetooth, Count };
 constexpr const char* kNames[] = {"volume", "brightness", "battery", "audio", "usb", "bluetooth"};
 constexpr ULONGLONG kPeriod[] = {180, 4000, 15000, 3000, 15000, 4000};
@@ -58,7 +61,7 @@ Sample Power() {
   return result;
 }
 
-enum class Action { Read, Level, Mute };
+enum class Action { Read, Level, Mute, Step, Toggle };
 struct Command {
   Action action = Action::Read;
   int target = 0;
@@ -81,6 +84,12 @@ Sample Sound(bool volume, Command command = {}) {
          FAILED(endpoint->SetMasterVolumeLevelScalar(command.target / 100.0f, nullptr))) ||
         (command.action == Action::Mute &&
          FAILED(endpoint->SetMute(command.target != 0, nullptr))) ||
+        (command.action == Action::Toggle &&
+         (FAILED(endpoint->GetMute(&mute)) || FAILED(endpoint->SetMute(!mute, nullptr)))) ||
+        (command.action == Action::Step &&
+         (FAILED(command.target > 0 ? endpoint->VolumeStepUp(nullptr)
+                                    : endpoint->VolumeStepDown(nullptr)) ||
+          FAILED(endpoint->SetMute(FALSE, nullptr)))) ||
         FAILED(endpoint->GetMasterVolumeLevelScalar(&level)) ||
         FAILED(endpoint->GetMute(&mute)) || !std::isfinite(level)) return {};
     result.value = std::clamp<int>(std::lround(level * 100), 0, 100);
@@ -143,12 +152,13 @@ bool SetBacklight(IWbemServices* service, int target) {
   SysFreeString(method);
   if (FAILED(hr) || !output || FAILED(output->Get(L"ReturnValue", 0, &result, nullptr, nullptr)))
     return false;
-  const bool ok = result.vt == VT_I4 && result.lVal == 0;
+  const bool ok = (result.vt == VT_I4 && result.lVal == 0) ||
+                  (result.vt == VT_UI4 && result.ulVal == 0);
   VariantClear(&result);
   return ok;
 }
 
-Sample Backlight(Command command = {}) {
+Sample Backlight(Command command, bool& accepted) {
   ComPtr<IWbemLocator> locator;
   ComPtr<IWbemServices> service;
   ComPtr<IEnumWbemClassObject> rows;
@@ -162,8 +172,9 @@ Sample Backlight(Command command = {}) {
   if (FAILED(hr) || FAILED(CoSetProxyBlanket(service.Get(), RPC_C_AUTHN_WINNT,
       RPC_C_AUTHZ_NONE, nullptr, RPC_C_AUTHN_LEVEL_CALL,
       RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE))) return {};
-  if (command.action == Action::Level && !SetBacklight(service.Get(), command.target))
-    return {};
+  // Some providers apply the change without returning a usable ReturnValue.
+  // Always read back the display, even when the acknowledgement was missing.
+  if (command.action == Action::Level) accepted = SetBacklight(service.Get(), command.target);
   BSTR language = SysAllocString(L"WQL");
   BSTR query = SysAllocString(L"SELECT CurrentBrightness FROM WmiMonitorBrightness WHERE Active=TRUE");
   hr = service->ExecQuery(language, query,
@@ -179,6 +190,7 @@ Sample Backlight(Command command = {}) {
   if (value.vt == VT_I4) result.value = value.lVal;
   VariantClear(&value);
   if (result.value < 0 || result.value > 100) return {};
+  if (command.action == Action::Level && result.value == command.target) accepted = true;
   return result;
 }
 
@@ -240,10 +252,10 @@ Sample RadioDevices() {
   return result;
 }
 
-Sample Inspect(Kind kind, Command command = {}) {
+Sample Inspect(Kind kind, Command command, bool& accepted) {
   switch (kind) {
     case Volume: return Sound(true, command);
-    case Brightness: return Backlight(command);
+    case Brightness: return Backlight(command, accepted);
     case Battery: return Power();
     case Audio: return Sound(false);
     case Usb: return UsbDevices();
@@ -314,7 +326,8 @@ struct Result {
   Kind kind;
   unsigned revision;
   Sample sample;
-  bool writing;
+  Action action;
+  bool accepted = false;
 };
 
 struct Mailbox {
@@ -327,14 +340,14 @@ struct Mailbox {
 // cannot accumulate, block the window, or hold back Core Audio changes.
 winrt::fire_and_forget Fetch(std::shared_ptr<Mailbox> box, Kind kind, unsigned revision,
                              Command command = {}) {
-  Result result{kind, revision, {}, command.action != Action::Read};
+  Result result{kind, revision, {}, command.action};
   try {
     co_await winrt::resume_background();
     struct Apartment {
       HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
       ~Apartment() { if (SUCCEEDED(hr)) RoUninitialize(); }
     } apartment;
-    if (SUCCEEDED(apartment.hr)) result.sample = Inspect(kind, command);
+    if (SUCCEEDED(apartment.hr)) result.sample = Inspect(kind, command, result.accepted);
   } catch (...) {
     // Unsupported hardware and temporary provider failures are normal.
   }
@@ -364,6 +377,9 @@ struct SystemBridge::State {
   std::array<Slot, Count> slots;
   int threshold = 20;
   bool observing = false;
+  bool volume_keys = false, key_pending = false;
+  std::deque<Command> key_queue;
+  std::optional<Command> deferred_slider;
   ULONGLONG previous_idle = 0, previous_total = 0;
   std::optional<int> cpu;
   HPOWERNOTIFY brightness = nullptr;
@@ -401,7 +417,8 @@ struct SystemBridge::State {
         slot.write = std::move(reply);
         Command command = mute ? Command{Action::Mute, *mute ? 1 : 0}
                                : Command{Action::Level, *level};
-        Fetch(box, kind, ++slot.revision, command);
+        if (kind == Volume && key_pending) deferred_slider = command;
+        else Fetch(box, kind, ++slot.revision, command);
       } else if (method == "available") {
         reply->Success(Value(Status()));
       } else if (call.method_name() == "configure") {
@@ -415,6 +432,7 @@ struct SystemBridge::State {
   }
 
   ~State() {
+    BindKeys(false);
     channel.SetMethodCallHandler(nullptr);
     KillTimer(owner, kTick);
     if (brightness) UnregisterPowerSettingNotification(brightness);
@@ -459,11 +477,44 @@ struct SystemBridge::State {
 
   Map Status() const {
     Map map;
+    map.emplace(Value("volumeKeys"), Value(volume_keys));
     for (size_t i = 0; i < slots.size(); ++i) {
       if (slots[i].enabled && slots[i].supported)
         map.emplace(Value(kNames[i]), Value(*slots[i].supported));
     }
     return map;
+  }
+
+  // Register only the three media keys. A partial registration would produce
+  // inconsistent controls, so release all of them on any conflict.
+  void BindKeys(bool enabled) {
+    if (enabled == volume_keys) return;
+    if (enabled) {
+      for (int i = 0; i < static_cast<int>(kKeys.size()); ++i) {
+        if (!RegisterHotKey(owner, kVolumeKey + i, i == 0 ? MOD_NOREPEAT : 0, kKeys[i])) {
+          while (i > 0) UnregisterHotKey(owner, kVolumeKey + --i);
+          return;
+        }
+      }
+    } else {
+      for (int i = 0; i < static_cast<int>(kKeys.size()); ++i)
+        UnregisterHotKey(owner, kVolumeKey + i);
+      key_queue.clear();
+    }
+    volume_keys = enabled;
+  }
+
+  void PumpKeys() {
+    auto& slot = slots[Volume];
+    if (key_pending) return;
+    if (deferred_slider) {
+      Fetch(box, Volume, ++slot.revision, *deferred_slider);
+      deferred_slider.reset();
+    } else if (!slot.write && !key_queue.empty()) {
+      key_pending = true;
+      Fetch(box, Volume, ++slot.revision, key_queue.front());
+      key_queue.pop_front();
+    }
   }
 
   void Configure(const Map& options) {
@@ -475,6 +526,8 @@ struct SystemBridge::State {
       const auto it = options.find(Value(kNames[i]));
       slots[i].alerts = it != options.end() && it->second == Value(true);
     }
+    const auto keys = options.find(Value("volumeKeys"));
+    BindKeys(slots[Volume].alerts && keys != options.end() && keys->second == Value(true));
     Apply();
   }
 
@@ -507,7 +560,8 @@ struct SystemBridge::State {
     const auto now = GetTickCount64();
     for (size_t i = 0; i < slots.size(); ++i) {
       auto& slot = slots[i];
-      if (!slot.enabled || slot.pending || slot.write || now < slot.next) continue;
+      if (!slot.enabled || slot.pending || slot.write || (i == Volume && key_pending) ||
+          now < slot.next) continue;
       slot.pending = true;
       slot.next = now + kPeriod[i];
       Fetch(box, static_cast<Kind>(i), slot.revision);
@@ -541,11 +595,23 @@ struct SystemBridge::State {
     }
     for (auto& result : batch) {
       auto& slot = slots[result.kind];
-      if (result.writing) {
-        auto reply = std::move(slot.write);
-        if (reply) reply->Success(Value(result.sample.has_value()));
+      if (result.action != Action::Read) {
+        if (result.action == Action::Step || result.action == Action::Toggle) {
+          key_pending = false;
+          if (!result.sample) {
+            BindKeys(false);
+            channel.InvokeMethod("status", std::make_unique<Value>(Status()));
+          }
+        } else {
+          auto reply = std::move(slot.write);
+          if (reply) reply->Success(Value(result.kind == Brightness ? result.accepted
+                                                                    : result.sample.has_value()));
+        }
         slot.next = 0;
-        if (!result.sample) continue;
+        if (result.sample && result.revision == slot.revision)
+          Receive(result.kind, std::move(result.sample));
+        if (result.kind == Volume) PumpKeys();
+        continue;
       } else {
         slot.pending = false;
       }
@@ -569,6 +635,16 @@ SystemBridge::~SystemBridge() = default;
 
 bool SystemBridge::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
   auto& s = *state_;
+  if (message == WM_HOTKEY && s.volume_keys && wparam >= kVolumeKey &&
+      wparam < kVolumeKey + kKeys.size()) {
+    // Limit autorepeat backlog if the audio device is being disconnected.
+    if (s.key_queue.size() < 8) {
+      s.key_queue.push_back(wparam == kVolumeKey ? Command{Action::Toggle, 0}
+          : Command{Action::Step, wparam == kVolumeKey + 1 ? -1 : 1});
+      s.PumpKeys();
+    }
+    return true;
+  }
   if (message == kReady) {
     s.Complete();
     return true;

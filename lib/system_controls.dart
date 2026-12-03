@@ -160,8 +160,18 @@ Future<bool> _send(String method, Object value) async {
 Future<bool> setSystemVolume(int level) async =>
     level >= 0 && level <= 100 && await _send('setVolume', level);
 Future<bool> setSystemMuted(bool muted) => _send('setMuted', muted);
-Future<bool> setSystemBrightness(int level) async =>
-    level >= 0 && level <= 100 && await _send('setBrightness', level);
+Future<bool> setSystemBrightness(int level) async {
+  if (level < 0 || level > 100) return false;
+  if (await _send('setBrightness', level)) return true;
+  // Windows can deliver the brightness notification after the WMI call
+  // has returned. Allow two telemetry ticks without repeating the write.
+  for (var attempt = 0; attempt < 2; attempt++) {
+    if (systemStats.value.brightness == level) return true;
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+  }
+  return systemStats.value.brightness == level;
+}
+
 Future<bool> openSystemTool(String name) async =>
     const {
       'volume',
@@ -420,10 +430,15 @@ class _LevelState extends State<_Level> {
                 ),
               if (failed)
                 Text(
-                  t(
-                    'Windows не выполнила действие. Попробуйте параметры системы.',
-                    'Windows could not complete the action. Try system settings.',
-                  ),
+                  kind == SystemKind.brightness
+                      ? t(
+                          'Windows не подтвердила изменение яркости.',
+                          'Windows did not confirm the brightness change.',
+                        )
+                      : t(
+                          'Windows не выполнила действие. Попробуйте параметры системы.',
+                          'Windows could not complete the action. Try system settings.',
+                        ),
                   style: const TextStyle(
                     fontSize: 12,
                     color: Color(0xffffb697),

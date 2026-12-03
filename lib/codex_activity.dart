@@ -9,9 +9,10 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 
 import 'codex_events.dart';
+import 'task_changes.dart';
+import 'agent_quota.dart';
 
-// Read lifecycle and item prefixes at JSONL boundaries. Only public assistant
-// commentary and final answers from the trusted project may leave the scanner.
+// Public messages and applied edit previews are limited to the trusted project.
 final _marker = RegExp(
   r'(?:^|\n)\{"timestamp":"([^"]{10,40})",(?:"ordinal":\d+,)?"type":"event_msg","payload":\{"type":"(task_started|task_complete|turn_aborted)"[^\n]{0,450}?"turn_id":"([a-f0-9-]{32,36})"',
 );
@@ -62,6 +63,18 @@ String? findIslandProjectRoot({
 final _item = RegExp(
   r'(?:^|\n)\{"timestamp":"([^"]{10,40})",(?:"ordinal":\d+,)?"type":"event_msg","payload":\{"type":"item_completed","thread_id":"[a-f0-9-]+","turn_id":"([a-f0-9-]+)","item":\{"type":"(AgentMessage|CommandExecution|McpToolCall|FileChange|WebSearch|SubAgentActivity)"',
 );
+List<TaskChange> _changes(String line, String root) {
+  try {
+    final data = jsonDecode(utf8.decode(latin1.encode(line)));
+    if (data case {'payload': {'item': final item}}) {
+      return appliedChanges(item, root);
+    }
+  } on FormatException {
+    // Large items are prefix-only. Keep the generic step without a preview.
+  }
+  return const [];
+}
+
 String? _directory(String header) {
   final raw = _cwd.firstMatch(header)?[1];
   if (raw == null) return null;
@@ -225,6 +238,7 @@ class ActivityScanner {
           final updates = <CodexEvent>[];
           int comments = 0;
           int actions = 0;
+          bool foundQuota = false;
           CodexEvent? terminal;
           String? lastAnswer;
           String? turn;
@@ -233,6 +247,28 @@ class ActivityScanner {
               .toString()
               .toUpperCase();
           for (final line in _tail(handle, floor, complete)) {
+            if (local && !foundQuota && line.contains('"type":"token_count"')) {
+              final q = AgentQuota.parse(line, now);
+              if (q != null) {
+                foundQuota = true;
+                events.add(
+                  CodexEvent(
+                    'quota',
+                    CodexPhase.progress,
+                    '',
+                    now,
+                    true,
+                    null,
+                    null,
+                    null,
+                    false,
+                    null,
+                    const [],
+                    q,
+                  ),
+                );
+              }
+            }
             final marker = _marker.matchAsPrefix(line);
             if (marker == null) {
               final item = _item.matchAsPrefix(line);
@@ -292,6 +328,9 @@ class ActivityScanner {
                   comment ? null : action,
                   comment,
                   session,
+                  local && type == 'FileChange'
+                      ? _changes(line, _trusted)
+                      : const [],
                 ),
               );
               continue;

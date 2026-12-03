@@ -30,6 +30,7 @@ import 'codex_events.dart';
 import 'desktop.dart';
 import 'focus_timer.dart';
 import 'mascot.dart';
+import 'agent_quota.dart';
 import 'media_panel.dart';
 import 'live_activities.dart';
 
@@ -165,7 +166,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       ? 118
       : 158;
   double get messageWidth =>
-      (344 - pinWidth - musicWidth - focusWidth).clamp(0.0, 204.0);
+      (panelWidth - 156 - pinWidth - musicWidth - focusWidth).clamp(0.0, 264.0);
   double get extraWidth =>
       (musicWidth + focusWidth + pinWidth) * (1 - progress.value) +
       messageWidth * banner;
@@ -377,6 +378,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       return;
     }
     int priority(MascotEvent e) => switch (e) {
+      MascotEvent.attention ||
       MascotEvent.completed ||
       MascotEvent.interrupted ||
       MascotEvent.focusDone => 3,
@@ -511,7 +513,37 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
 
   double get drop => Curves.easeInOutCubic.transform(sleep.value);
 
+  AgentQuota? quota;
+  Future<void> setBar(bool enabled) async {
+    var ok = false;
+    try {
+      ok =
+          await Desktop.channel.invokeMethod<bool>(
+            'setDictationBar',
+            enabled,
+          ) ==
+          true;
+    } on Exception {
+      ok = false;
+    }
+    if (!ok && mounted && enabled && prefs.voiceBar) {
+      configure(prefs.copyWith(voiceBar: false));
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              'Не удалось открыть нижнюю панель',
+              'Could not open the bottom bar',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
   void configure(IslandPreferences value) {
+    if (value.voiceBar != prefs.voiceBar) unawaited(setBar(value.voiceBar));
+    if (!value.desktopStatus || value.agent != prefs.agent) quota = null;
     final switched = prefs.agent != value.agent;
     final languageChanged = value.english != prefs.english;
     if (value.english != prefs.english) {
@@ -638,10 +670,24 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         (event.metadata && !prefs.desktopStatus) ||
         Assistant.forTask(event.id) != prefs.agent)
       return;
+    if (event.quota case final sample?) {
+      if (prefs.desktopStatus &&
+          !external &&
+          (quota == null || sample.at.isAfter(quota!.at))) {
+        setState(() => quota = sample);
+      }
+      return;
+    }
     lastSignal.value = DateTime.now();
     final id = event.id;
     final hadThread = journal.threadFor(id) != null;
     journal.record(event);
+    if (event.changes.isNotEmpty &&
+        !finished.contains(id) &&
+        (event.at == null ||
+            DateTime.now().difference(event.at!).inSeconds < 10)) {
+      setState(() => react(MascotEvent.review));
+    }
     if (finished.contains(id)) {
       // A Stop hook can arrive just before Desktop supplies the chat UUID.
       if (!hadThread && completedId == id && journal.threadFor(id) != null) {
@@ -689,9 +735,18 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     }
     if (event.phase == CodexPhase.progress) {
       if (event.action == 'attention') {
-        doneNotice = false;
+        if (!active.containsKey(id)) return;
         wake();
         hideHud();
+        setState(() {
+          react(MascotEvent.attention);
+          if (!expanded)
+            showComment(
+              tr('$agentName ждёт ответа', '$agentName needs you'),
+              id,
+              done: true,
+            );
+        });
       }
       if (active.containsKey(id))
         setState(() {
@@ -803,6 +858,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     english = prefs.english;
+    if (prefs.voiceBar) unawaited(setBar(true));
     unawaited(SystemMonitor.setEnglish(english));
     movement.addListener(resize);
     systemMonitor.start(prefs.events);
@@ -835,6 +891,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       }
     });
     Desktop.channel.setMethodCallHandler((call) async {
+      if (mounted && call.method == 'openNotes') {
+        section.value = 2;
+        openWorkspace();
+        return;
+      }
       if (mounted && call.method == 'outsideClick') {
         await dismissOutside();
         return;
@@ -936,7 +997,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     final normal =
         (156 +
         (224 + sideWidth) * progress.value -
-        110 * squeeze +
+        (prefs.dropInfo ? 12 : 110) * squeeze +
         extraWidth * (1 - squeeze));
     Desktop.shape(
       (normal + (336 - normal) * hudT * (1 - progress.value) * (1 - d)) *
@@ -944,7 +1005,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           sheetWidth * t,
       (48 +
                   (152 + shelfHeight + pinnedHeight) * progress.value -
-                  34 * d +
+                  (prefs.dropInfo ? 20 : 34) * d +
                   stretch * 3) *
               (1 - t) +
           490 * t,
@@ -955,7 +1016,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void toggle({bool automatic = false}) {
     autoCollapsed = automatic;
     changeActivities(() {
-      if (!expanded) settings = false;
+      if (!expanded) {
+        settings = false;
+        clearNotice();
+      }
       expanded = !expanded;
       if (expanded && (unread || busy)) {
         codex = true;
@@ -1142,6 +1206,137 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     ),
   );
 
+  Widget dropStatus() {
+    final limit = quota?.label(now, english: english);
+    final text = limit ?? clockLabel(now.hour, now.minute);
+    return SizedBox(
+      width: 80,
+      height: 17,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (unread || limit != null) ...[
+              Icon(
+                unread
+                    ? Icons.mark_email_unread_outlined
+                    : Icons.timelapse_rounded,
+                size: 12,
+                color: accent,
+              ),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              text,
+              semanticsLabel: limit == null
+                  ? text
+                  : tr('Осталось $text', 'Remaining $text'),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: ink.withValues(alpha: .87),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void reviewTask(String id, {bool files = false}) {
+    clearNotice();
+    journal.requested = id;
+    journal.requestFiles = files;
+    section.value = 0;
+    openWorkspace();
+  }
+
+  Widget taskButton(String id) {
+    final files = journal.fileCount(id);
+    return touch(
+      files > 0
+          ? tr('Изменённые файлы', 'Changed files')
+          : tr('Статистика сессии', 'Session statistics'),
+      () => reviewTask(id, files: files > 0),
+      SizedBox(
+        width: files > 0 ? 42 : 28,
+        height: 28,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              files > 0 ? Icons.difference_outlined : Icons.insights_rounded,
+              size: 16,
+              color: accent,
+            ),
+            if (files > 0)
+              Text(' $files', style: TextStyle(color: accent, fontSize: 11)),
+          ],
+        ),
+      ),
+      color: accent.withValues(alpha: .10),
+    );
+  }
+
+  Widget noticeContent() {
+    final id = snippetId;
+    final pinned = journal.isPinned(id);
+    return Row(
+      children: [
+        if (messageWidth >= 148)
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: reduced
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              child: Text(
+                snippet,
+                key: ValueKey(snippet),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: ink, fontSize: 12, height: 1.2),
+              ),
+            ),
+          ),
+        if (id != null && messageWidth >= 88) taskButton(id),
+        if (id != null && messageWidth >= 120)
+          touch(
+            pinned
+                ? tr('Открепить сессию', 'Unpin session')
+                : tr('Закрепить сессию', 'Pin session'),
+            () {
+              if (journal.togglePin(id)) {
+                setState(() => react(MascotEvent.focusDone));
+              } else {
+                reviewTask(id);
+              }
+            },
+            SizedBox(
+              width: 28,
+              height: 32,
+              child: Icon(
+                pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                size: 15,
+                color: pinned ? accent : muted,
+              ),
+            ),
+          ),
+        if (messageWidth >= 46)
+          touch(
+            tr('Скрыть уведомление', 'Dismiss notification'),
+            clearNotice,
+            SizedBox(
+              width: 28,
+              height: 32,
+              child: Icon(Icons.close_rounded, size: 16, color: muted),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget compact() => touch(
     external && compactTask != null
         ? tr('Открыть сессию', 'Open session')
@@ -1257,18 +1452,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                   opacity: banner,
                   child: Padding(
                     padding: const EdgeInsets.only(left: 12, right: 2),
-                    child: AnimatedSwitcher(
-                      duration: reduced
-                          ? Duration.zero
-                          : const Duration(milliseconds: 200),
-                      child: Text(
-                        snippet,
-                        key: ValueKey(snippet),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: ink, fontSize: 12, height: 1.2),
-                      ),
-                    ),
+                    child: noticeContent(),
                   ),
                 ),
               ),
@@ -1449,6 +1633,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           accent: accent,
           threadFor: journal.threadFor,
           source: statusSource(),
+          taskButton: taskButton,
           colors: prefs.colors,
         )
       : Column(
@@ -1482,6 +1667,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     ),
                   ),
                 ),
+                if (completedId case final id?) taskButton(id),
                 if (journal.threadFor(completedId) case final thread?)
                   CodexThreadButton(threadId: thread, color: accent),
                 statusSource(),
@@ -2246,34 +2432,36 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                         top: y,
                         child: Opacity(
                           opacity: ((d - 0.35) / 0.65).clamp(0.0, 1.0),
-                          child: Container(
-                            width: 42,
-                            height: 14,
-                            alignment: Alignment.topCenter,
-                            decoration: BoxDecoration(
-                              gradient: RadialGradient(
-                                center: const Alignment(0, -0.9),
-                                radius: 1.3,
-                                colors: [
-                                  accent.withValues(
-                                    alpha: unread ? 0.55 : 0.16,
+                          child: prefs.dropInfo
+                              ? dropStatus()
+                              : Container(
+                                  width: 42,
+                                  height: 14,
+                                  alignment: Alignment.topCenter,
+                                  decoration: BoxDecoration(
+                                    gradient: RadialGradient(
+                                      center: const Alignment(0, -0.9),
+                                      radius: 1.3,
+                                      colors: [
+                                        accent.withValues(
+                                          alpha: unread ? 0.55 : 0.16,
+                                        ),
+                                        Colors.transparent,
+                                      ],
+                                    ),
                                   ),
-                                  Colors.transparent,
-                                ],
-                              ),
-                            ),
-                            child: Container(
-                              margin: const EdgeInsets.only(top: 3),
-                              height: 3,
-                              width: unread ? 12 : 7,
-                              decoration: BoxDecoration(
-                                color: accent.withValues(
-                                  alpha: unread ? 1 : 0.62,
+                                  child: Container(
+                                    margin: const EdgeInsets.only(top: 3),
+                                    height: 3,
+                                    width: unread ? 12 : 7,
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(
+                                        alpha: unread ? 1 : 0.62,
+                                      ),
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
                                 ),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                            ),
-                          ),
                         ),
                       ),
                   ],

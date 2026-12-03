@@ -13,6 +13,8 @@ enum MascotEvent {
   wake,
   started,
   progress,
+  attention,
+  review,
   completed,
   interrupted,
   focusStart,
@@ -62,6 +64,8 @@ enum _Beat {
   type(1520),
   think(1820),
   point(1250),
+  ask(1870),
+  read(1660),
   celebrate(1740),
   listen(1370),
   dance(2250),
@@ -254,6 +258,7 @@ class _IslandMascotState extends State<IslandMascot>
     final important =
         event == MascotEvent.completed ||
         event == MascotEvent.interrupted ||
+        event == MascotEvent.attention ||
         event == MascotEvent.focusDone;
     if (_pointer != null || _personal) {
       if (important) _pending = event;
@@ -271,6 +276,8 @@ class _IslandMascotState extends State<IslandMascot>
       MascotEvent.wake => _Beat.wave,
       MascotEvent.started => _Beat.type,
       MascotEvent.progress => _Beat.point,
+      MascotEvent.attention => _Beat.ask,
+      MascotEvent.review => _Beat.read,
       MascotEvent.completed => _Beat.celebrate,
       MascotEvent.interrupted => _Beat.sigh,
       MascotEvent.focusStart => _Beat.focus,

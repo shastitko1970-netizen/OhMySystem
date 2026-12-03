@@ -18,6 +18,7 @@ class ActivityCard extends StatefulWidget {
     required this.accent,
     required this.source,
     this.threadFor,
+    this.taskButton,
   });
 
   final Map<String, DateTime> active;
@@ -28,6 +29,7 @@ class ActivityCard extends StatefulWidget {
   final Color accent;
   final IslandColors colors;
   final Widget source;
+  final Widget Function(String id)? taskButton;
   final String? Function(String? id)? threadFor;
 
   @override
@@ -398,6 +400,7 @@ class _ActivityCardState extends State<ActivityCard> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                if (widget.taskButton case final button?) button(id),
                 SizedBox(
                   width: 96,
                   child: FittedBox(

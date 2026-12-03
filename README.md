@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Windows-x64-91caff?style=flat-square)](#get-started)
 [![License](https://img.shields.io/badge/license-GPL--3.0-c7adff?style=flat-square)](LICENSE)
 
-[Windows x64 installer · 0.5.7](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.7/IslandBot-0.5.7-windows-x64-setup.exe) · [Portable ZIP](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.7/IslandBot-0.5.7-windows-x64.zip) · [Release notes](https://github.com/shastitko1970-netizen/IslandBot/releases/tag/v0.5.7) · [Руководство на русском](docs/guide.ru.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
+[Windows x64 installer · 0.5.8](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.8/IslandBot-0.5.8-windows-x64-setup.exe) · [Portable ZIP](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.8/IslandBot-0.5.8-windows-x64.zip) · [Release notes](https://github.com/shastitko1970-netizen/IslandBot/releases/tag/v0.5.8) · [Руководство на русском](docs/guide.ru.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
 
 </div>
 
@@ -36,11 +36,11 @@ While the island is visible, Windows reports a coarse direction when the pointer
 
 ## Get started
 
-IslandBot **0.5.7+15** is a Windows x64 preview. Click the gear and select **EN** or **RU** in the settings header. The language changes immediately and is saved for the next launch. The initial language is Russian.
+IslandBot **0.5.8+16** is a Windows x64 preview. Click the gear and select **EN** or **RU** in the settings header. The language changes immediately and is saved for the next launch. The initial language is Russian.
 
-- **Install** with the [English or Russian setup wizard](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.7/IslandBot-0.5.7-windows-x64-setup.exe). It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\IslandBot`. A desktop shortcut is optional.
-- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.7/IslandBot-0.5.7-windows-x64.zip) and opening `island_bot.exe`. Keep the DLL and both folders, `data` and `agents`, beside it. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. IslandBot checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.7/IslandBot-0.5.7-windows-x64-setup.exe.sha256).
+- **Install** with the [English or Russian setup wizard](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.8/IslandBot-0.5.8-windows-x64-setup.exe). It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\IslandBot`. A desktop shortcut is optional.
+- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.8/IslandBot-0.5.8-windows-x64.zip) and opening `island_bot.exe`. Keep the DLL and both folders, `data` and `agents`, beside it. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. IslandBot checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.8/IslandBot-0.5.8-windows-x64-setup.exe.sha256).
 
 | To do this | Use |
 | --- | --- |
@@ -79,6 +79,18 @@ Open **Settings → Events** and select **Volume**. The slider controls the curr
 Click a banner to dismiss it. Alerts appear on the pill and the regular expanded island. They are skipped while the workspace, Spotify, settings or palette is open. Windows notifications remain enabled. Hardware and drivers determine which sources are available. Detection can take a few seconds, and very brief changes can be missed.
 
 Choose a display time of 2, 3, 5 or 8 seconds, hide device names, use one accent or category colors, and decide whether alerts wake the drop. The low-battery threshold defaults to 20% and can be changed to 10, 15 or 30%. There is also a warning when the battery falls to 5% on battery power.
+
+### Act on agent updates
+
+Click the notification text to follow a linked Codex chat. The graph opens the exact session, the pin keeps it in the journal, and × dismisses the banner. A file counter replaces the graph when previews are available. The companion looks over edits and raises a hand when an adapter requests attention. Review permissions in the agent itself.
+
+Sessions show elapsed time and counts for the retained actions and comments (up to 96 steps). Search by filename and expand a row to read added and removed lines. Only completed, structured Codex Desktop edits in the detected IslandBot checkout qualify. The latest preview per file stays in memory for up to 24 files per task. Shell writes and other workspaces are outside this view. Treat previews as potentially private.
+
+**Settings → Island** lets you choose the original drop or a glance at remaining Codex limits. Each percentage belongs to the window beside it. Only local Codex samples from the project are used. The clock takes over after 20 minutes without a sample or when limits reset.
+
+**Bottom bar** is optional. Hover at the bottom of your work area to reach Windows voice typing, clipboard history and notes. Place your cursor in a text field first. The mic button invokes Win+H, which uses Microsoft's online speech service. IslandBot does not record audio. Local TinyASR is planned.
+
+**Settings → Events → Volume keys · β** optionally handles volume up, down and mute through Core Audio. Enable volume alerts first. Windows keeps control if registration fails. Turning it off or exiting releases the keys. Some devices can still show their own overlay. Brightness now checks the panel reading when a driver returns an ambiguous result.
 
 ### Keep widgets beside the island
 
@@ -146,12 +158,12 @@ flutter test --no-test-assets
 flutter build windows --release
 ```
 
-The release bundle is in `build/windows/x64/runner/Release`. Stage the portable ZIP with its guides, licenses and `agents` directory. [Build and test the installer](docs/updates.md) with Inno Setup, then upload the ZIP, setup EXE and both SHA-256 files manually to GitHub Releases. No GitHub Actions workflow publishes builds. The next patch after `0.5.7` is `0.5.8`.
+The release bundle is in `build/windows/x64/runner/Release`. Stage the portable ZIP with its guides, licenses and `agents` directory. [Build and test the installer](docs/updates.md) with Inno Setup, then upload the ZIP, setup EXE and both SHA-256 files manually to GitHub Releases. No GitHub Actions workflow publishes builds. The next patch after `0.5.8` is `0.5.9`.
 
-To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.7/IslandBot-0.5.7-windows-x64.zip.sha256).
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.8/IslandBot-0.5.8-windows-x64.zip.sha256).
 
 ```powershell
-$zip = "IslandBot-0.5.7-windows-x64.zip"
+$zip = "IslandBot-0.5.8-windows-x64.zip"
 $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```

@@ -8,6 +8,7 @@ project(runner LANGUAGES CXX)
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
+  "dictation_bar.cpp"
   "media_bridge.cpp"
   "spotify_storage.cpp"
   "workspace_bridge.cpp"
@@ -44,7 +45,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "windowsapp.lib" "advapi32.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE windowscodecs ole32 oleaut32 uiautomationcore shell32 uuid crypt32)
-target_link_libraries(${BINARY_NAME} PRIVATE setupapi wbemuuid)
+target_link_libraries(${BINARY_NAME} PRIVATE setupapi wbemuuid gdiplus)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

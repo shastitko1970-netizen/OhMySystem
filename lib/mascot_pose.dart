@@ -79,6 +79,22 @@ _Pose _pose(_Beat beat, double t, double side, Offset pull, double hand) {
   }
 
   switch (beat) {
+    case _Beat.ask:
+      // Lean in, raise a hand twice, then look toward the action.
+      angle = -.14 * p;
+      wide = p;
+      y = -2.3 * p;
+      gx = _hold(t, .28, 1);
+      move(1, (3.2 + 2 * sin(3 * a)) * p, -(17 - 4 * cos(2 * a)) * p);
+      move(-1, 4 * p, -3 * p);
+      worry = .42 * p;
+    case _Beat.read:
+      gx = .85 * sin(2 * a) * p;
+      gy = .65 * p;
+      y = 2 * p;
+      angle = .075 * gx;
+      both(-3.3 * p, 6 * p, lag: 1.8 * gx);
+      smile = _hold(t, .64, 1, .12);
     case _Beat.breathe:
       y = -1.45 * sin(a / 2);
       squish = -.038 * sin(a / 2);

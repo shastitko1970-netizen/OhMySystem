@@ -1,3 +1,5 @@
+import 'package:island_bot/task_changes.dart';
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -89,6 +91,47 @@ void main() {
     await t.tap(f);
     await t.pumpAndSettle();
   }
+
+  testWidgets('file tab opens direct, latest edits stay out of snapshots', (
+    t,
+  ) async {
+    await journal.setPersistence(true);
+    journal
+      ..record(start)
+      ..record(
+        const CodexEvent(
+          'hash',
+          CodexPhase.progress,
+          '',
+          null,
+          true,
+          'Проект',
+          'Изменены файлы',
+          'Изменены файлы',
+          false,
+          thread,
+          [
+            TaskChange('lib/one.dart', 'update', 1, 1, ['-old', '+new'], false),
+          ],
+        ),
+      )
+      ..record(end)
+      ..requested = 'hash'
+      ..requestFiles = true;
+    expect(journal.fileCount('hash'), 1);
+    expect(journal.togglePin('hash'), isTrue);
+    expect(journal.isPinned('hash'), isTrue);
+    await journal.flush();
+    expect(store.snapshot.toString(), isNot(contains('one.dart')));
+    expect(store.snapshot.toString(), isNot(contains('+new')));
+    await mount(t);
+    expect(find.textContaining('Действия · 1'), findsOneWidget);
+    expect(find.text('Файлы · 1'), findsOneWidget);
+    await tap(t, find.text('lib/one.dart'));
+    expect(find.byType(SelectableText), findsOneWidget);
+    await tap(t, find.text('Ответ'));
+    expect(find.text('Готово'), findsOneWidget);
+  });
 
   testWidgets(
     'opt in, restore pinned details and clear the encrypted snapshot',

@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'task_changes.dart';
+import 'agent_quota.dart';
+
 enum CodexPhase { started, completed, interrupted, progress }
 
 class CodexEvent {
@@ -15,6 +18,8 @@ class CodexEvent {
     this.action,
     this.comment = false,
     this.threadId,
+    this.changes = const [],
+    this.quota,
   ]);
   final String id;
   final CodexPhase phase;
@@ -25,6 +30,8 @@ class CodexEvent {
   final String? project, progress, action;
   // The local Desktop thread UUID is distinct from the opaque turn hash.
   final String? threadId;
+  final List<TaskChange> changes;
+  final AgentQuota? quota;
 }
 
 final _eventName = RegExp(r'^([A-F0-9]{64})\.(start|reply|cancel)$');

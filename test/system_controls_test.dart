@@ -167,10 +167,66 @@ void main() {
       calls.where((c) => c.method == 'setBrightness').single.arguments,
       65,
     );
-    expect(find.textContaining('Windows не выполнила'), findsOneWidget);
+    expect(find.textContaining('Windows не подтвердила'), findsNothing);
+    await t.pump(const Duration(milliseconds: 650));
+    await t.pump(const Duration(milliseconds: 650));
+    await t.pump();
+    expect(find.textContaining('Windows не подтвердила'), findsOneWidget);
     expect(find.text('47%'), findsOneWidget);
     await end(t);
   });
+  testWidgets('delayed brightness confirmation wins over missing WMI result', (
+    t,
+  ) async {
+    handle = (_) async => false;
+    await display(t, SystemKind.brightness);
+    final slider = t.widget<Slider>(find.byType(Slider));
+    slider.onChangeStart!(47);
+    slider.onChanged!(56);
+    slider.onChangeEnd!(56);
+    await t.pump();
+    stats['brightness'] = 56;
+    await t.pump(const Duration(milliseconds: 610));
+    await t.pump(const Duration(milliseconds: 700));
+    await t.pump();
+    expect(find.text('56%'), findsOneWidget);
+    expect(find.textContaining('Windows did not confirm'), findsNothing);
+    expect(calls.where((c) => c.method == 'setBrightness'), hasLength(1));
+    await end(t);
+  });
+  testWidgets(
+    'volume keys require opt-in, volume alerts and successful registration',
+    (t) async {
+      final monitor = SystemMonitor((_) {});
+      final messenger = t.binding.defaultBinaryMessenger;
+      var registered = false;
+      messenger.setMockMethodCallHandler(SystemMonitor.channel, (call) async {
+        calls.add(call);
+        if (call.method == 'available') return {'volumeKeys': registered};
+        return true;
+      });
+      final initial = EventPreferences.read({'volumeKeys': 'true'});
+      expect(initial.volumeKeys, isFalse);
+      final enabled = EventPreferences.read(
+        initial.copyWith(volumeKeys: true).toJson(),
+      );
+      expect(enabled.volumeKeys, isTrue);
+      await monitor.configure(initial);
+      await monitor.configure(enabled);
+      expect(monitor.available.value['volumeKeys'], isFalse);
+      registered = true;
+      await monitor.configure(enabled);
+      expect(monitor.available.value['volumeKeys'], isTrue);
+      await monitor.configure(enabled.copyWith(disabled: {SystemKind.volume}));
+      expect(
+        calls
+            .where((c) => c.method == 'configure')
+            .map((c) => c.arguments['volumeKeys']),
+        [false, true, true, false],
+      );
+      monitor.dispose();
+    },
+  );
   testWidgets(
     'unsupported batteries do not get a fake charged status and device samples are labeled',
     (t) async {

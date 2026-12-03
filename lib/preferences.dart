@@ -83,6 +83,8 @@ class IslandPreferences {
     this.accent = 'mint',
     this.english = false,
     this.horizontal = true,
+    this.dropInfo = true,
+    this.voiceBar = false,
     this.agent = Assistant.codex,
     this.idleSeconds = 60,
     this.desktopStatus = true,
@@ -96,7 +98,7 @@ class IslandPreferences {
   });
 
   final String accent;
-  final bool english, horizontal;
+  final bool english, horizontal, dropInfo, voiceBar;
   final Assistant agent;
   final int idleSeconds;
   final bool desktopStatus;
@@ -125,6 +127,8 @@ class IslandPreferences {
     String? accent,
     bool? english,
     bool? horizontal,
+    bool? dropInfo,
+    bool? voiceBar,
     Assistant? agent,
     int? idleSeconds,
     bool? desktopStatus,
@@ -139,6 +143,8 @@ class IslandPreferences {
   }) => IslandPreferences(
     english: english ?? this.english,
     horizontal: horizontal ?? this.horizontal,
+    dropInfo: dropInfo ?? this.dropInfo,
+    voiceBar: voiceBar ?? this.voiceBar,
     agent: agent ?? this.agent,
     accent: resetColors ? 'mint' : accent ?? this.accent,
     idleSeconds: idleSeconds ?? this.idleSeconds,
@@ -187,6 +193,8 @@ class IslandPreferences {
         idleSeconds: idle,
         english: data['language'] == 'en',
         horizontal: data['horizontal'] != false,
+        dropInfo: data['dropInfo'] != false,
+        voiceBar: data['voiceBar'] == true,
         agent: Assistant.read(data['agent']),
         desktopStatus: data['desktopStatus'] != false,
         clipboardEnabled: data['clipboardEnabled'] == true,
@@ -241,6 +249,8 @@ class IslandPreferences {
           'idleSeconds': idleSeconds,
           'language': english ? 'en' : 'ru',
           'horizontal': horizontal,
+          'dropInfo': dropInfo,
+          'voiceBar': voiceBar,
           'agent': agent.name,
           'desktopStatus': desktopStatus,
           'clipboardEnabled': clipboardEnabled,

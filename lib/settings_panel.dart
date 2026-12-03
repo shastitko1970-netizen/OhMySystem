@@ -247,6 +247,26 @@ class _SettingsState extends State<SettingsPanel> {
                 )
               : null,
         ),
+      toggle(
+        tr('Клавиши громкости · β', 'Volume keys · β'),
+        e.volumeKeys,
+        () => events(e.copyWith(volumeKeys: !e.volumeKeys)),
+        icon: Icons.keyboard_rounded,
+        sub: e.disabled.contains(SystemKind.volume)
+            ? tr(
+                'Для работы включите «Громкость»',
+                'Enable Volume above to use this',
+              )
+            : e.volumeKeys && available['volumeKeys'] == false
+            ? tr(
+                'Клавиши недоступны. Ими управляет Windows. Выключите и включите для повтора.',
+                'Keys unavailable. Windows handles them. Toggle off and on to retry.',
+              )
+            : tr(
+                'Островок обрабатывает +, − и отключение звука без плашки Windows. Зависит от клавиатуры.',
+                'Handle volume up, down and mute without the Windows popup. Depends on your keyboard.',
+              ),
+      ),
       caption(tr('Показывать в течение', 'Show for')),
       variants(
         [2, 3, 5, 8],
@@ -279,8 +299,8 @@ class _SettingsState extends State<SettingsPanel> {
       ),
       caption(
         tr(
-          'Яркость доступна для поддерживаемых встроенных дисплеев. Островок не отключает стандартные уведомления Windows.',
-          'Brightness requires a supported built-in display. Windows notifications remain enabled.',
+          'Яркость доступна для поддерживаемых встроенных дисплеев.',
+          'Brightness requires a supported built-in display.',
         ),
       ),
     ];
@@ -666,6 +686,30 @@ class _SettingsState extends State<SettingsPanel> {
     ),
   ];
   List<Widget> general() => [
+    toggle(
+      tr('Лимиты в капле', 'Limits in the drop'),
+      widget.prefs.dropInfo,
+      () => widget.change(
+        widget.prefs.copyWith(dropInfo: !widget.prefs.dropInfo),
+      ),
+      icon: Icons.timelapse_rounded,
+      sub: tr(
+        'Остаток Codex за каждый период. Без свежих данных — часы.',
+        'Remaining Codex quota by window. Shows the time without recent data.',
+      ),
+    ),
+    toggle(
+      tr('Нижняя панель', 'Bottom bar'),
+      widget.prefs.voiceBar,
+      () => widget.change(
+        widget.prefs.copyWith(voiceBar: !widget.prefs.voiceBar),
+      ),
+      icon: Icons.mic_none_rounded,
+      sub: tr(
+        'Буфер, заметки и голосовой ввод Windows (Win+H). При нажатии на микрофон Windows использует онлайн-распознавание.',
+        'Clipboard, notes and Windows voice typing (Win+H). Clicking the mic uses Windows online speech recognition.',
+      ),
+    ),
     toggle(
       tr('Свернуть по клику снаружи', 'Collapse on outside click'),
       e.outside,

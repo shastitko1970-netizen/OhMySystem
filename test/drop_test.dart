@@ -40,7 +40,7 @@ void main() {
     await tester.pumpWidget(
       IslandApp(
         events: events.stream,
-        preferences: IslandPreferences(idleSeconds: seconds),
+        preferences: IslandPreferences(idleSeconds: seconds, dropInfo: false),
         save: (v) async {
           changes.add(v);
         },
@@ -554,10 +554,18 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(shapes.last.first, inExclusiveRange(156, 360));
+    expect(shapes.last.first, inExclusiveRange(156, 420));
     await animate(tester);
-    expect(shapes.last.first, 360);
+    expect(shapes.last.first, 420);
     expect(find.text('Первая проверка'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.push_pin_outlined));
+    await tester.pump();
+    expect(find.byIcon(Icons.push_pin), findsOneWidget);
+    expect(find.byIcon(Icons.insights_rounded), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await animate(tester);
+    expect(shapes.last.first, 156);
+    expect(find.byIcon(Icons.push_pin), findsNothing);
     await tester.pump(const Duration(seconds: 8));
     await animate(tester);
     expect(shapes.last.first, 156);

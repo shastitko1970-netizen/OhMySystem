@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'codex_thread.dart' show openCodexWebLink;
 
-const islandVersion = '0.5.7';
+const islandVersion = '0.5.8';
 const _repository = 'shastitko1970-netizen/IslandBot';
 const _releases = 'https://github.com/$_repository/releases';
 const _maxSetup = 128 * 1024 * 1024;

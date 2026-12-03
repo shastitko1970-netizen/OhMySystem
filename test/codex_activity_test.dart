@@ -72,6 +72,68 @@ void main() {
   }
 
   test(
+    'only completed trusted FileChange items yield bounded local previews',
+    () {
+      String fileChange(String session, String status) => jsonEncode({
+        'timestamp': now.toIso8601String(),
+        'type': 'event_msg',
+        'payload': {
+          'type': 'item_completed',
+          'thread_id': session,
+          'turn_id': turn,
+          'item': {
+            'type': 'FileChange',
+            'id': 'call_test',
+            'status': status,
+            'stdout': privateText,
+            'changes': {
+              project.uri.resolve('lib/ёж.dart').toFilePath(): {
+                'type': 'update',
+                'unified_diff':
+                    '--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n unchanged\n',
+              },
+              'notes.md': {'type': 'add', 'content': 'a\n' * 300},
+              'gone.txt': {'type': 'delete', 'content': 'one\ntwo'},
+              for (final path in [
+                '../outside',
+                '.env',
+                'c:/other/file',
+                'src/.git/config',
+                'lib/secrets.json',
+              ])
+                path: {'type': 'add', 'content': privateText},
+            },
+          },
+        },
+      });
+      rollout(sessionA, [
+        event('task_started'),
+        fileChange(sessionA, 'failed'),
+        fileChange(sessionA, 'completed'),
+      ]);
+      rollout(sessionB, [
+        event('task_started'),
+        fileChange(sessionB, 'completed'),
+      ], cwd: root.path);
+      final events = scanner.poll(now);
+      final changed = events.where((e) => e.changes.isNotEmpty).single;
+      expect(changed.id, id(sessionA));
+      expect(changed.changes.map((c) => c.path), [
+        'lib/ёж.dart',
+        'notes.md',
+        'gone.txt',
+      ]);
+      expect(changed.changes.first.lines, ['-old', '+new']);
+      expect(changed.changes.first.removed, 1);
+      expect(changed.changes[1].added, 300);
+      expect(changed.changes[1].truncated, isTrue);
+      expect(changed.changes[1].lines, hasLength(60));
+      expect(changed.changes.last.removed, 2);
+      expect(scanner.poll(now), isEmpty);
+    },
+  );
+
+  test(
     'startup restores two live Desktop chats without conflating their turns',
     () {
       final first = rollout(sessionA, [event('task_started', ordinal: 7)]);

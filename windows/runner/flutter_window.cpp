@@ -18,6 +18,7 @@
 #include "clipboard_bridge.h"
 #include "vault_bridge.h"
 #include "system_bridge.h"
+#include "dictation_bar.h"
 #include "resource.h"
 
 namespace {
@@ -413,6 +414,30 @@ bool FlutterWindow::OnCreate() {
         }
       }
       result->Error("invalid_shape", "Expected width and height in DIPs.");
+    } else if (call.method_name() == "setDictationBar") {
+      const auto* enabled = std::get_if<bool>(call.arguments());
+      if (!enabled) {
+        result->Error("invalid_bar_state", "Expected a boolean.");
+        return;
+      }
+      if (!*enabled) {
+        dictation_bar_.reset();
+      } else if (!dictation_bar_) {
+        auto bar = std::make_unique<DictationBar>();
+        if (bar->Create(GetHandle(), english_, [this](bool notes) {
+              if (closing_ || own_dialog_ || !channel_ ||
+                  (workspace_ && workspace_->busy())) return;
+              if (notes) {
+                RestoreIsland();
+                channel_->InvokeMethod("openNotes", nullptr);
+              } else {
+                OpenClipboardHistory();
+              }
+            })) {
+          dictation_bar_ = std::move(bar);
+        }
+      }
+      result->Success(flutter::EncodableValue(!*enabled || !!dictation_bar_));
     } else if (call.method_name() == "clipboardHotkey") {
       result->Success(flutter::EncodableValue(ShortcutName(clipboard_hotkey_)));
     } else if (call.method_name() == "setClipboardHotkey") {
@@ -431,6 +456,7 @@ bool FlutterWindow::OnCreate() {
       result->Success(flutter::EncodableValue(ShortcutName(clipboard_hotkey_)));
     } else if (call.method_name() == "setEnglish") {
       if (const auto* value = std::get_if<bool>(call.arguments())) english_ = *value;
+      if (dictation_bar_) dictation_bar_->SetEnglish(english_);
       result->Success();
     } else if (call.method_name() == "watchOutside") {
       const auto* enabled = std::get_if<bool>(call.arguments());
@@ -493,6 +519,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  dictation_bar_.reset();
   KillTimer(GetHandle(), kOutsideClick);
   system_.reset();
   KillTimer(GetHandle(), kNearbyCursor);
@@ -537,6 +564,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
   switch (message) {
+    case WM_WINDOWPOSCHANGED: {
+      const auto flags = reinterpret_cast<const WINDOWPOS*>(lparam)->flags;
+      if (dictation_bar_ && (flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW)))
+        dictation_bar_->Show((flags & SWP_HIDEWINDOW) == 0);
+      break;
+    }
     case WM_CLIPBOARDUPDATE:
       if (clipboard_) clipboard_->Changed();
       return 0;

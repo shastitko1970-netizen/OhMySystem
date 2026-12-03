@@ -1,4 +1,5 @@
 import 'agents.dart';
+import 'task_changes.dart';
 import 'l10n.dart';
 
 import 'dart:async';
@@ -55,6 +56,8 @@ class _Task {
   bool pinned = false, expired = false, interrupted = false;
   bool fromHook = false, trimmed = false;
   final steps = <_Step>[];
+  // Latest edit per path. Neither filenames nor previews go into snapshots.
+  final files = <String, TaskChange>{};
 
   bool get active => ended == null && !detached;
   Assistant get agent => Assistant.forTask(id);
@@ -143,6 +146,11 @@ class _Task {
   }
 
   void progress(CodexEvent event, DateTime at) {
+    for (final change in event.changes) {
+      files.remove(change.path);
+      files[change.path] = change;
+      if (files.length > 24) files.remove(files.keys.first);
+    }
     final raw =
         (event.comment ? event.progress : event.action ?? event.progress)
             ?.trim();
@@ -181,6 +189,17 @@ class SessionJournal extends ChangeNotifier {
   int get activeCount => _tasks.values.where((t) => t.active).length;
   int get length => _tasks.length;
   String? requested;
+  bool requestFiles = false;
+  int fileCount(String? id) => _tasks[id]?.files.length ?? 0;
+  bool isPinned(String? id) => _tasks[id]?.pinned ?? false;
+  bool togglePin(String? id) {
+    final task = _tasks[id];
+    if (task == null) return false;
+    final before = task.pinned;
+    _pin(task);
+    return before != task.pinned;
+  }
+
   int get waiting => _tasks.values.where((t) => t.active && t.attention).length;
   ({int completed, int projects, int steps}) today(DateTime now) {
     final done = _tasks.values
@@ -514,9 +533,13 @@ class _SessionBoardState extends State<SessionBoard> {
     super.initState();
     selected = journal.requested;
     journal.requested = null;
+    showFiles = journal.requestFiles && journal.fileCount(selected) > 0;
+    journal.requestFiles = false;
   }
 
   bool? showAnswer;
+  bool showFiles = false;
+  String? file;
   bool confirm = false, confirmStorage = false;
   Uri? failedLink;
   Timer? feedback;
@@ -540,6 +563,8 @@ class _SessionBoardState extends State<SessionBoard> {
       failedLink = null;
       confirm = false;
       showAnswer = null;
+      showFiles = false;
+      file = null;
       copyStatus = null;
     });
   }
@@ -668,6 +693,7 @@ class _SessionBoardState extends State<SessionBoard> {
               match(t.title) ||
               match('#' + t.number.toString()) ||
               match(t.answer) ||
+              t.files.keys.any(match) ||
               t.steps.any((s) => match(s.text)));
     }).toList();
     return tasks..sort((a, b) {
@@ -1048,8 +1074,195 @@ class _SessionBoardState extends State<SessionBoard> {
     ),
   );
 
+  Widget _stats(_Task t) {
+    final start = t.started;
+    final end = t.expired || t.detached ? t.updated : t.ended ?? DateTime.now();
+    final comments = t.steps.where((s) => s.comment).length;
+    final count = t.steps.length - comments;
+    final parts = <String>[];
+    if (start != null && !end.isBefore(start)) {
+      final span = end.difference(start);
+      String two(int n) => n.toString().padLeft(2, '0');
+      parts.add(
+        [
+          if (span.inHours > 0) two(span.inHours),
+          two(span.inMinutes % 60),
+          two(span.inSeconds % 60),
+        ].join(':'),
+      );
+    }
+    parts.add(tr('Действия · $count', 'Actions · $count'));
+    parts.add(tr('Комментарии · $comments', 'Comments · $comments'));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Icon(Icons.timer_outlined, color: c.muted, size: 15),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: label(parts.join('     '), size: 12, color: c.muted),
+              ),
+            ),
+          ),
+          if (t.trimmed)
+            Tooltip(
+              message: tr(
+                'Статистика последних 96 шагов',
+                'Counts for the last 96 steps',
+              ),
+              child: Icon(Icons.info_outline, color: c.muted, size: 15),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _files(_Task t) {
+    final dark = c.panel.computeLuminance() < 0.4;
+    final plus = dark ? const Color(0xff8de1b7) : const Color(0xff125c37);
+    final minus = dark ? const Color(0xffffa99f) : const Color(0xff98231e);
+    return ListView(
+      key: ValueKey(('files', t.id)),
+      padding: EdgeInsets.zero,
+      children: [
+        Text(
+          tr(
+            'Последняя правка каждого файла · до 24 файлов в памяти',
+            'Latest edit per file · up to 24 files in memory',
+          ),
+          style: TextStyle(color: c.muted, fontSize: 11),
+        ),
+        const SizedBox(height: 6),
+        for (final edit in t.files.values.toList().reversed)
+          Builder(
+            builder: (context) {
+              final opened = file == edit.path;
+              final operation = switch (edit.kind) {
+                'add' => tr('Создан', 'Added'),
+                'delete' => tr('Удалён', 'Deleted'),
+                'move' => tr('Перемещён', 'Moved'),
+                _ => tr('Изменён', 'Modified'),
+              };
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Material(
+                    color: opened ? c.background : Colors.transparent,
+                    borderRadius: BorderRadius.circular(9),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(9),
+                      onTap: () =>
+                          setState(() => file = opened ? null : edit.path),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 9,
+                          horizontal: 6,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              opened ? Icons.expand_more : Icons.chevron_right,
+                              size: 18,
+                              color: c.accent,
+                            ),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Tooltip(
+                                message: edit.path,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      edit.path,
+                                      maxLines: opened ? null : 1,
+                                      overflow: opened
+                                          ? TextOverflow.visible
+                                          : TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: c.text,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    label(operation, size: 11, color: c.muted),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            label(
+                              '+${edit.added}',
+                              size: 12,
+                              color: plus,
+                              bold: true,
+                            ),
+                            const SizedBox(width: 8),
+                            label(
+                              '−${edit.removed}',
+                              size: 12,
+                              color: minus,
+                              bold: true,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (opened)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (edit.lines.isNotEmpty)
+                            SelectableText.rich(
+                              TextSpan(
+                                style: const TextStyle(
+                                  fontFamily: 'Consolas',
+                                  fontSize: 12,
+                                  height: 1.45,
+                                ),
+                                children: [
+                                  for (final line in edit.lines)
+                                    TextSpan(
+                                      text: '$line\n',
+                                      style: TextStyle(
+                                        color: line.startsWith('+')
+                                            ? plus
+                                            : minus,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          if (edit.truncated || edit.lines.isEmpty)
+                            label(
+                              edit.lines.isEmpty
+                                  ? tr('Нет превью строк', 'No line preview')
+                                  : tr(
+                                      'Показана часть правки',
+                                      'Partial preview',
+                                    ),
+                              size: 11,
+                              color: c.muted,
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+      ],
+    );
+  }
+
   Widget _details(_Task t) {
-    final answer = t.answer.isNotEmpty && (showAnswer ?? true);
+    final answer = !showFiles && t.answer.isNotEmpty && (showAnswer ?? true);
     return Column(
       children: [
         Row(
@@ -1099,16 +1312,29 @@ class _SessionBoardState extends State<SessionBoard> {
               pill(
                 tr('Ответ', 'Reply'),
                 answer,
-                () => setState(() => showAnswer = true),
+                () => setState(() {
+                  showAnswer = true;
+                  showFiles = false;
+                }),
               ),
             pill(
               tr('Ход работы · ', 'Progress · ') + t.steps.length.toString(),
-              !answer,
-              () => setState(() => showAnswer = false),
+              !answer && !showFiles,
+              () => setState(() {
+                showAnswer = false;
+                showFiles = false;
+              }),
             ),
+            if (t.files.isNotEmpty)
+              pill(
+                tr('Файлы · ', 'Files · ') + t.files.length.toString(),
+                showFiles,
+                () => setState(() => showFiles = true),
+              ),
           ],
         ),
         const SizedBox(height: 8),
+        _stats(t),
         if (failedLink != null)
           Row(
             children: [
@@ -1140,7 +1366,9 @@ class _SessionBoardState extends State<SessionBoard> {
               borderRadius: BorderRadius.circular(14),
             ),
             padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
-            child: answer
+            child: showFiles
+                ? _files(t)
+                : answer
                 ? SingleChildScrollView(
                     key: ValueKey(('answer', t.id)),
                     child: CodexMarkdown(text: t.answer, colors: c),
