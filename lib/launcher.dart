@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'l10n.dart';
+import 'connections.dart';
 import 'preferences.dart';
 
 enum CommandGroup { island, windows, app }
@@ -330,6 +331,19 @@ List<LauncherEntry> commands(String agent, bool hasTask) {
     'Представление задач',
     'Перегляд завдань',
   );
+  add('connections', Icons.hub_outlined, 'Connected services', 'Сервисы', 'Сервіси', 'integrations accounts интеграции інтеграції');
+  for (final service in ConnectionService.values) {
+    final keywords = switch (service) {
+      ConnectionService.gmail => 'mail inbox email письма почта пошта листи',
+      ConnectionService.drive => 'files облако диск хмара',
+      ConnectionService.calendar => 'schedule events календарь календар',
+      ConnectionService.telegram => 'messages чат сообщения повідомлення телеграм',
+      ConnectionService.notion => 'notebook pages заметки нотатки ноушен',
+      ConnectionService.chatgpt => 'openai чатгпт',
+      _ => 'dot cloud дот дотс',
+    };
+    add(service.id, service.icon, 'Open ${service.title}', 'Открыть ${service.title}', 'Відкрити ${service.title}', keywords);
+  }
   return entries;
 }
 

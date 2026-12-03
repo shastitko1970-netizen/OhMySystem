@@ -1,4 +1,6 @@
 import 'voice.dart';
+import 'connections.dart';
+import 'codex_thread.dart' show openCodexWebLink;
 import 'launcher.dart';
 import 'voice_options.dart';
 import 'voice_editor.dart';
@@ -93,6 +95,7 @@ class _SettingsState extends State<SettingsPanel> {
     (tr('Диктовка', 'Dictation'), Icons.mic_none_rounded),
     (tr('Обновления', 'Updates'), Icons.system_update_alt_rounded),
     ('OMS Launcher', Icons.search_rounded),
+    (tr('Сервисы', 'Services', 'Сервіси'), Icons.hub_outlined),
   ];
   Widget txt(
     String value, {
@@ -994,6 +997,19 @@ class _SettingsState extends State<SettingsPanel> {
     ];
   }
 
+  List<Widget> services() => [
+    caption(tr('Ссылки открываются в браузере. OMS не читает данные аккаунтов.', 'Web shortcuts only. OMS cannot read your accounts.', 'Посилання відкриваються в браузері. OMS не читає дані облікових записів.')),
+    for (final service in ConnectionService.values)
+      row(service.title, Icon(Icons.open_in_new_rounded, size: 16, color: c.muted),
+          icon: service.icon, sub: service.description, tap: () async {
+            try {
+              await openCodexWebLink(service.landing);
+            } on Exception {
+              if (mounted) setState(() => hint = tr('Не удалось открыть браузер', 'Could not open browser', 'Не вдалося відкрити браузер'));
+            }
+          }),
+  ];
+
   List<Widget> launcherOptions() {
     final launcher = widget.launcher;
     final prefs = widget.prefs;
@@ -1312,6 +1328,7 @@ class _SettingsState extends State<SettingsPanel> {
                                     5 => general(),
                                     6 => dictation(),
                                     8 => launcherOptions(),
+                                    9 => services(),
                                     _ => [UpdatesPanel(english: english)],
                                   },
                                 ),

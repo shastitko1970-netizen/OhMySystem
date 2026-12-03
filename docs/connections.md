@@ -1,0 +1,38 @@
+# Services and account adapters
+
+## What works today
+
+Search for Gmail, Google Drive, Google Calendar, ChatGPT, ChatGPT Dots, Notion or Telegram in Launcher. **Settings → Services** lists the same web destinations. To use a native app such as Telegram Desktop or ChatGPT, select its installed application result in Launcher. Opening a shortcut does not sign OMS in.
+
+In Notes, use the share icon on a text note, then choose **Copy and open**. OMS places the title and text on the Windows clipboard and opens a fixed web address. Choose a destination, paste with Ctrl+V, review and send or save there. The text can enter clipboard history. No note, query or account identifier goes into the URL. If a browser fails to open, the copy remains available.
+
+## Adapter contract
+
+[ConnectionService](../lib/connections.dart) declares the maximum permissions for each provider. No account provider ships enabled. An adapter binds one service and one account. The future account picker should create one ConnectionAccess per account after consent. Grant lists, full content and writes separately. Never share one account's search results, caches or drafts with another.
+
+- Launcher requests summaries on demand. A detail view requests one body when opened. Keep private results out of the default search and show only a count on the island unless the user enables previews.
+- A reply or publication uses a single-use draft. Show the exact service, account, destination and text before approval. Editing any of those fields requires a new draft. A timeout must lead to checking the remote state before another attempt.
+- Disconnect disables local access immediately and discards late reads. The provider must cancel its workers, release its session and purge its local cache. A submitted operation might already be accepted remotely.
+- Providers should use the system browser for consent, Windows account-protected storage for credentials and bounded background work with backoff. Never package a shared client secret. Local notes remain available offline.
+
+## Proposed provider implementations
+
+These are design targets. No live mailbox, cloud files or messages are loaded by this release.
+
+| Service | First useful flow | Access boundary |
+| --- | --- | --- |
+| Google account | Choose one identity, then enable only the products wanted | [Desktop OAuth with PKCE](https://developers.google.com/identity/protocols/oauth2/native-app). Request additional access when activating a feature. |
+| Gmail | Unread count → thread → read → review a reply | [gmail.readonly](https://developers.google.com/workspace/gmail/api/auth/scopes) for reading. A reply also needs send permission. Plan for Google's restricted-scope verification before public rollout. |
+| Drive | Select a file and open it from search | Prefer [Google Picker and drive.file](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) for chosen files. The scope can permit modifications, so OMS should expose read operations only. A whole-drive index requires separate consent. |
+| Calendar | Show next event and open the calendar | [calendar.events.readonly](https://developers.google.com/workspace/calendar/api/auth). Keep attendees and details hidden in compact mode. |
+| Notion | Choose a parent page and publish one note after preview | [Notion authorization](https://developers.notion.com/guides/authorization/overview). Keep the local note ID, remote page ID and last confirmed revisions together. On conflicting edits offer a comparison or a copy. Never propagate a deletion automatically. |
+| Telegram | Unread dialogs → open a thread → confirm a reply | [TDLib](https://core.telegram.org/tdlib) with a [registered application](https://core.telegram.org/api/obtaining_api_id) and separate sign-in. Do not reuse Telegram Desktop session data. |
+| ChatGPT and Dots | Open [Dots](https://chatgpt.com/dots), paste a task and read its response in ChatGPT | [OpenAI documents Dots and connected apps](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot). No public API to read a personal Dot's threads was identified. An API conversation created by OMS would be independent. |
+
+### An optional return path for Dots
+
+A shared Notion page could act as an explicit exchange point if your Dot and OMS both have the necessary permissions. Give a task a unique reference, ask the Dot to save its result there and show a link to the updated page in OMS. Label the content as a Notion page, verify its source and show the edit time. No automatic execution of instructions from the page. This needs a real account test and does not expose private ChatGPT conversations.
+
+## Verification
+
+Run `flutter test test/connections_test.dart test/notebook_test.dart`. Tests use synthetic records and mocked browser and clipboard calls. Before enabling a real adapter, test revoked access, two accounts with matching object IDs, offline recovery, double submission, stale responses and a cancelled review.

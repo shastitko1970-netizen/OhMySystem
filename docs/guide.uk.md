@@ -1,8 +1,8 @@
 # Oh My System для Windows
 
-**OMS 0.5.13+21** · Windows x64 · Попередня версія
+**OMS 0.5.14+22** · Windows x64 · Попередня версія
 
-[Інсталятор EXE](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64-setup.exe) · [SHA-256 інсталятора](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64-setup.exe.sha256) · [Портативний ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64.zip) · [SHA-256 архіву](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64.zip.sha256) · [Сторінка випуску](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.13)
+[Інсталятор EXE](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64-setup.exe) · [SHA-256 інсталятора](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64-setup.exe.sha256) · [Портативний ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64.zip) · [SHA-256 архіву](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64.zip.sha256) · [Сторінка випуску](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.14)
 
 ## Перший запуск
 
@@ -26,6 +26,8 @@
 Повторний запуск поверне приховане вікно. Якщо інша програма вже зайняла **Ctrl+Alt+I**, скорочення біля пункту «Робоча панель» зникне. Відкрити панель можна з меню або кнопкою із сіткою.
 
 ## OMS Launcher
+
+**Налаштування → Сервіси** відкриває Gmail, Диск, Календар, ChatGPT, Dots, Notion і Telegram у браузері. У нотатках виберіть **Скопіювати й відкрити**, потім вставте текст через Ctrl+V. OMS не читає облікові записи й нічого не надсилає.
 
 Натисніть **Ctrl+Alt+L**, виберіть лупу на острівці або пункт **OMS Launcher** в області сповіщень. Пошук відкриється в окремому напівпрозорому вікні в центрі екрана під вказівником. Острівець залишиться вгорі. Можна відразу вводити запит. Переміщуйтеся між результатами клавішами ↑ і ↓. **Enter** виконує дію, **Ctrl+K** показує інші дії, **Esc** повертає на крок назад.
 
@@ -274,7 +276,7 @@ flutter build windows --release
 
 Щоб оновити піктограму з віджета персонажа, перед складанням виконайте `flutter test tools/render_icon.dart`. Код вікна, меню та системних діалогів міститься у `windows/runner`.
 
-Зберіть і перевірте програму локально. Додайте до портативного ZIP файли програми, документацію, ліцензії та папку `agents`. [Створіть і перевірте інсталятор](updates.md) через Inno Setup. Опублікуйте ZIP, EXE й обидві контрольні суми SHA-256 вручну в GitHub Releases без GitHub Actions. Наступний номер після `0.5.13` — `0.5.14`.
+Зберіть і перевірте програму локально. Додайте до портативного ZIP файли програми, документацію, ліцензії та папку `agents`. [Створіть і перевірте інсталятор](updates.md) через Inno Setup. Опублікуйте ZIP, EXE й обидві контрольні суми SHA-256 вручну в GitHub Releases без GitHub Actions. Наступний номер після `0.5.14` — `0.5.15`.
 
 ## Джерела натхнення
 

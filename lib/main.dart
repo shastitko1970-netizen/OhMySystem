@@ -1,5 +1,6 @@
 import 'voice.dart';
 import 'launcher.dart';
+import 'connections.dart';
 import 'launcher_custom.dart';
 import 'palette.dart';
 import 'palette_process.dart';
@@ -452,6 +453,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         journal.latestFor(prefs.agent) != null,
       ).where((e) => e.id == id).firstOrNull;
       if (e == null) return false;
+      if (ConnectionService.fromId(id) != null) return runCommand(e);
       await Desktop.channel.invokeMethod<void>('restoreModule');
       if (!mounted) return false;
       if (!expanded) toggle();
@@ -503,6 +505,19 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       openSettings(8);
       return true;
     }
+    final service = ConnectionService.fromId(e.id);
+    if (service != null) {
+      try {
+        await openCodexWebLink(service.landing);
+        if (mounted) {
+          launcher.remember(e.id);
+          if (searching) closeLauncher();
+        }
+        return true;
+      } on Exception {
+        return false;
+      }
+    }
     if (e.group != CommandGroup.island) {
       if (!await launcher.launch(e.id)) return false;
       if (!mounted) return true;
@@ -528,6 +543,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       showSheet(true, appearance: true);
     } else if (e.id == 'latest') {
       reviewTask(journal.latestFor(prefs.agent)?.id ?? currentTask ?? '');
+    } else if (e.id == 'connections') {
+      openSettings(9);
     } else if (e.id == 'preferences' ||
         e.id == 'voice' ||
         e.id == 'shortcuts' ||

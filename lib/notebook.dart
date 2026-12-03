@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'island_storage.dart';
+import 'connections.dart';
 import 'preferences.dart';
 
 /// The same check is used at edit time and immediately before launching a URL.
@@ -476,6 +477,22 @@ class _NotebookState extends State<Notebook> {
     }
   }
 
+  Future<void> _handoff(NotebookEntry item, ConnectionService destination) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: item.copyText));
+    } on Exception {
+      if (mounted) setState(() => error = tr('Не удалось скопировать', 'Could not copy'));
+      return;
+    }
+    if (!mounted) return;
+    try {
+      await (widget.openUrl ?? _openBrowser)(destination.landing);
+      _say(tr('Скопировано. Вставьте через Ctrl+V', 'Copied. Paste with Ctrl+V', 'Скопійовано. Вставте через Ctrl+V'));
+    } on Exception {
+      if (mounted) setState(() => error = tr('Текст скопирован. Браузер не открылся', 'Copied, but the browser could not open', 'Текст скопійовано. Браузер не відкрився'));
+    }
+  }
+
   Future<void> _open(NotebookEntry item) async {
     final url = notebookWebUri(item.link);
     if (url == null) {
@@ -813,6 +830,20 @@ class _NotebookState extends State<Notebook> {
                 ),
               ),
             ),
+            if (!item.isLink)
+              PopupMenuButton<ConnectionService>(
+                tooltip: tr('Копировать и открыть…', 'Copy and open…', 'Скопіювати й відкрити…'),
+                icon: Icon(Icons.ios_share_rounded, color: c.muted, size: 17),
+                constraints: const BoxConstraints(maxWidth: 290),
+                padding: EdgeInsets.zero,
+                color: c.panel,
+                enabled: !saving,
+                onSelected: (service) => _handoff(item, service),
+                itemBuilder: (_) => [
+                  for (final service in [ConnectionService.notion, ConnectionService.dots, ConnectionService.gmail, ConnectionService.telegram])
+                    PopupMenuItem(value: service, child: Text(tr('Копировать и открыть ${service.title}', 'Copy and open ${service.title}', 'Скопіювати й відкрити ${service.title}'), style: TextStyle(fontSize: 13, color: c.text))),
+                ],
+              ),
             if (item.isLink)
               _icon(
                 tr('Открыть в браузере', 'Open in browser'),

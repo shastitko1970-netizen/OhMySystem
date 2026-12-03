@@ -69,6 +69,24 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 
 void main() {
   setUp(() => uiLanguage = 'ru');
+  testWidgets('manual Dots handoff copies a note but sends no data in the URL', (t) async {
+    final opened = <Uri>[];
+    final copies = <String>[];
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copies.add(call.arguments['text'] as String);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await _mount(t, _Memory([_note]), open: (u) async => opened.add(u));
+    await _tap(t, find.byTooltip('Копировать и открыть…'));
+    expect(copies, isEmpty);
+    expect(opened, isEmpty);
+    await _tap(t, find.text('Копировать и открыть ChatGPT Dots'));
+    expect(copies, [_note.copyText]);
+    expect(opened.single.toString(), 'https://chatgpt.com/dots');
+    await t.pump(const Duration(seconds: 4));
+  });
   testWidgets(
     'new draft survives panel disposal in memory, explicit back discards it',
     (t) async {

@@ -8,11 +8,11 @@
 
 [Launcher](#oms-launcher) &nbsp;·&nbsp; [Island](#oms-island) &nbsp;·&nbsp; [Voice](#oms-voice) &nbsp;·&nbsp; [Workspace](#workspace) &nbsp;·&nbsp; [Extensions](docs/extensions.md)
 
-<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64-setup.exe"><img src="docs/badges/setup.svg" alt="Install for Windows x64"></a>&nbsp;
-<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64.zip"><img src="docs/badges/portable.svg" alt="Download portable ZIP"></a>&nbsp;
+<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64-setup.exe"><img src="docs/badges/setup.svg" alt="Install for Windows x64"></a>&nbsp;
+<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64.zip"><img src="docs/badges/portable.svg" alt="Download portable ZIP"></a>&nbsp;
 <a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.12/OMS-Launcher.mp4"><img src="docs/badges/watch.svg" alt="Watch the Launcher demo (MP4)"></a>
 
-<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.13"><img src="docs/badges/release.svg" alt="Release v0.5.13"></a>
+<a href="https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.5.14"><img src="docs/badges/release.svg" alt="Release v0.5.14"></a>
 <a href="#get-started"><img src="docs/badges/platform.svg" alt="Windows x64"></a>
 <a href="LICENSE"><img src="docs/badges/license.svg" alt="AGPL-3.0-only"></a>
 
@@ -32,6 +32,8 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>I</kbd> | **Workspace** brings up your widgets, sessions, files, notes and clipboard history. |
 
 ## OMS Launcher
+
+**[Services](docs/connections.md)** opens Gmail, Drive, Calendar, ChatGPT, Dots, Notion and Telegram on the web. In Notes, choose **Copy and open** to prepare a handoff, then paste and review it yourself. OMS has no account access.
 
 Open the launcher from the magnifying glass, tray menu or **Ctrl+Alt+L**. Start typing immediately. Move with **↑** and **↓**, press **Enter** to run the highlighted result and **Esc** to go back. **Ctrl+K** opens actions for the selected item. **Ctrl+,** opens **Customize launcher**.
 
@@ -91,11 +93,11 @@ Windows supplies a rough direction while the pointer is nearby. OMS keeps no cur
 
 ## Get started
 
-**0.5.13+21** is a Windows x64 preview. New installations start in English. Choose **EN**, **UK** or **RU** in Settings to switch languages immediately. Updates keep your saved choice.
+**0.5.14+22** is a Windows x64 preview. New installations start in English. Choose **EN**, **UK** or **RU** in Settings to switch languages immediately. Updates keep your saved choice.
 
-- **Install** with the [setup wizard](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64-setup.exe). Choose English, Ukrainian or Russian in the installer. It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\OhMySystem`. A desktop shortcut is optional.
-- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64.zip) and opening `OhMySystem.exe`. Keep the libraries, voice models, `data` and `agents` folders together. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. OMS checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64-setup.exe.sha256).
+- **Install** with the [setup wizard](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64-setup.exe). Choose English, Ukrainian or Russian in the installer. It creates a Start menu shortcut and installs for your Windows account under `%LOCALAPPDATA%\Programs\OhMySystem`. A desktop shortcut is optional.
+- **Run portably** by extracting the [entire ZIP](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64.zip) and opening `OhMySystem.exe`. Keep the libraries, voice models, `data` and `agents` folders together. If a runtime is missing, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- **Update** from **Settings → Updates → Check for updates**. Leave previews enabled for 0.5.x. Save drafts and temporary files, then click **Download and install** and keep the panel open. OMS checks the size and SHA-256 supplied by GitHub and launches the wizard. Your existing portable folder stays in place. The installer is unsigned. See [installation and update details](docs/updates.md) and the [installer checksum](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64-setup.exe.sha256).
 
 | To do this | Use |
 | --- | --- |
@@ -259,10 +261,10 @@ flutter build windows --release
 
 The release bundle is in `build/windows/x64/runner/Release`. Stage the portable ZIP with its guides, licenses and `agents` directory. [Build and test the installer](docs/updates.md) with Inno Setup, then upload the ZIP, setup EXE and both SHA-256 files manually to GitHub Releases.
 
-To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.13/OhMySystem-0.5.13-windows-x64.zip.sha256).
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/OhMySystem/releases/download/v0.5.14/OhMySystem-0.5.14-windows-x64.zip.sha256).
 
 ```powershell
-$zip = "OhMySystem-0.5.13-windows-x64.zip"
+$zip = "OhMySystem-0.5.14-windows-x64.zip"
 $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```
