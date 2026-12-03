@@ -6,11 +6,10 @@
 
 **Codex updates, music and a focus timer at the top of your Windows desktop.**
 
-[![Windows](https://github.com/shastitko1970-netizen/IslandBot/actions/workflows/windows.yml/badge.svg)](https://github.com/shastitko1970-netizen/IslandBot/actions/workflows/windows.yml)
 [![Platform](https://img.shields.io/badge/Windows-x64-91caff?style=flat-square)](#get-started)
 [![License](https://img.shields.io/badge/license-GPL--3.0-c7adff?style=flat-square)](LICENSE)
 
-[Windows builds](https://github.com/shastitko1970-netizen/IslandBot/releases) · [Руководство на русском](docs/guide.ru.md) · [Spotify setup](docs/spotify.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
+[Download Windows x64 · 0.5.0](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.0/IslandBot-0.5.0-windows-x64.zip) · [Releases](https://github.com/shastitko1970-netizen/IslandBot/releases) · [Руководство на русском](docs/guide.ru.md) · [Spotify setup](docs/spotify.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
 
 </div>
 
@@ -63,7 +62,15 @@ flutter test --no-test-assets
 flutter build windows --release
 ```
 
-The complete bundle is in `build/windows/x64/runner/Release`. The [Windows workflow](.github/workflows/windows.yml) also publishes a build artifact for each successful run.
+The complete bundle is in `build/windows/x64/runner/Release`. Release ZIPs are built and tested locally, then uploaded directly to GitHub Releases with a SHA-256 checksum.
+
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.0/IslandBot-0.5.0-windows-x64.zip.sha256).
+
+```powershell
+$zip = "IslandBot-0.5.0-windows-x64.zip"
+$expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
+(Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
+```
 
 ## Limitations and contributions
 
