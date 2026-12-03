@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'spotify_panel.dart';
 import 'workspace.dart';
+import 'clipboard_history.dart';
 import 'session_board.dart';
 import 'pocket.dart';
 import 'codex_activity.dart';
@@ -233,6 +234,18 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       accent.computeLuminance() > 0.179 ? Colors.black : Colors.white;
   final journal = SessionJournal();
   final pocket = Pocket();
+  late final clips = ClipboardHistory(
+    onOpen: () {
+      if (!mounted) return;
+      section.value = 3;
+      openWorkspace();
+      clipRequest.value++;
+    },
+    onEnabled: (enabled) {
+      if (mounted) configure(prefs.copyWith(clipboardEnabled: enabled));
+    },
+  );
+  final clipRequest = ValueNotifier<int>(0);
   final section = ValueNotifier<int>(0);
   bool deskOpen = false;
   String? completedId;
@@ -560,6 +573,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     movement.addListener(resize);
+    unawaited(clips.start(prefs.clipboardEnabled));
     playback.addListener(playbackChanged);
     pocket.addListener(pocketChanged);
     sheet.addListener(resize);
@@ -696,6 +710,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     pocket.dispose();
     journal.dispose();
     section.dispose();
+    clips.dispose();
+    clipRequest.dispose();
     Desktop.channel.setMethodCallHandler(null);
     hideComment?.cancel();
     movement.removeListener(resize);
@@ -1339,6 +1355,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                               journal: journal,
                               pocket: pocket,
                               section: section,
+                              clips: clips,
+                              clipRequest: clipRequest,
                               onClose: () => showSheet(false),
                             )
                           : settings

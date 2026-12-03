@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Windows-x64-91caff?style=flat-square)](#get-started)
 [![License](https://img.shields.io/badge/license-GPL--3.0-c7adff?style=flat-square)](LICENSE)
 
-[Download Windows x64 · 0.5.3](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.3/IslandBot-0.5.3-windows-x64.zip) · [Releases](https://github.com/shastitko1970-netizen/IslandBot/releases) · [Руководство на русском](docs/guide.ru.md) · [Spotify setup](docs/spotify.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
+[Download Windows x64 · 0.5.4](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.4/IslandBot-0.5.4-windows-x64.zip) · [Releases](https://github.com/shastitko1970-netizen/IslandBot/releases) · [Руководство на русском](docs/guide.ru.md) · [Spotify setup](docs/spotify.md) · [Report an issue](https://github.com/shastitko1970-netizen/IslandBot/issues/new/choose)
 
 </div>
 
@@ -42,7 +42,8 @@ This is a Windows x64 preview with a Russian interface. Extract the entire relea
 | --- | --- |
 | Show a hidden island | Click its tray icon or launch the executable again |
 | Open the workspace | Press **Ctrl+Alt+I**, click the grid next to the palette, or right-click the island or tray icon and select **Рабочая панель** |
-| Switch workspace tabs | **Ctrl+1** for sessions, **Ctrl+2** for files, **Ctrl+3** for notes |
+| Switch workspace tabs | **Ctrl+1** for sessions, **Ctrl+2** for files, **Ctrl+3** for notes, **Ctrl+4** for clipboard history |
+| Paste from history | Focus the destination, press **Ctrl+Alt+V**, search and press **Enter**. **Ctrl+Enter** only copies |
 | Return to the island | Click **К островку** or press **Esc** |
 | Review a task | Select Codex, use the step arrows and click the counter to follow the latest update |
 | Control the current Windows player | Select the music note |
@@ -61,6 +62,8 @@ Follow a Codex turn while watching your focus countdown and controlling the curr
 **Файлы · Files.** Drop files onto the island or click **Добавить**. The pocket holds up to 100 local file references until you quit. Drag a file out to copy it, reveal it in Explorer or copy its path. Select files to create a ZIP, or leave everything unselected to archive the whole pocket. Use a new ZIP filename. Duplicate names get numbered inside the archive. Removing a reference leaves the original intact. Folders, network paths and reparse points are unsupported.
 
 **Draft a Codex message.** Open the intended chat in Codex for Windows. In the pocket select one or more files, or leave a single file in the list. **В Codex** replaces the Windows clipboard with those file references and attempts a paste into the visible Codex editor. It never presses Enter. If the target is ambiguous, paste manually with Ctrl+V. Check the draft before sending. **Копировать** only copies files. The small copy icon on each row copies its path as text.
+
+**Буфер · Clipboard history.** Enable capture in the fourth workspace tab. Search by content, source app or file name. Filter text, code, links, colors, files and images. Preview links locally without contacting the site. Pin with **Ctrl+P**, pause recording before copying sensitive data and clear entries when done. Filtering cannot catch every secret. History and pins live in memory until exit, with a limit of 150 entries, 20 pins and a 32 MiB payload budget. Long previews load in chunks. Text is limited to 4,194,304 UTF-16 code units per entry. Only the enabled setting persists. Pasting replaces the Windows clipboard. If Windows cannot restore the original target, use **Ctrl+V** yourself.
 
 **Заметки · Notes.** Save a note or HTTP(S) link with **Ctrl+Enter**. Search, edit, pin, copy or undo a deletion. Links open in your default browser on request. Saved entries persist in plain text in `%LOCALAPPDATA%\IslandBot\notebook.json`. Keep sensitive information out of notes.
 
@@ -87,12 +90,12 @@ flutter test --no-test-assets
 flutter build windows --release
 ```
 
-The complete bundle is in `build/windows/x64/runner/Release`. Releases are manual. Build and test locally, ZIP the contents of the release directory and upload the archive and its SHA-256 checksum directly to GitHub Releases. No GitHub Actions workflow publishes builds. Increment only the patch number for the next release, from `0.5.3` to `0.5.4`.
+The complete bundle is in `build/windows/x64/runner/Release`. Releases are manual. Build and test locally, ZIP the contents of the release directory and upload the archive and its SHA-256 checksum directly to GitHub Releases. No GitHub Actions workflow publishes builds. Increment only the patch number for the next release, from `0.5.4` to `0.5.5`.
 
-To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.3/IslandBot-0.5.3-windows-x64.zip.sha256).
+To verify a downloaded ZIP in PowerShell, run the following commands in the download directory alongside the matching [checksum file](https://github.com/shastitko1970-netizen/IslandBot/releases/download/v0.5.4/IslandBot-0.5.4-windows-x64.zip.sha256).
 
 ```powershell
-$zip = "IslandBot-0.5.3-windows-x64.zip"
+$zip = "IslandBot-0.5.4-windows-x64.zip"
 $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```
@@ -100,7 +103,7 @@ $expected = (Get-Content "$zip.sha256" -Raw).Split(" ")[0]
 ## Limitations and contributions
 
 - The primary monitor is the only supported display. Focus sessions reset when the app exits.
-- If another program owns **Ctrl+Alt+I**, use the grid or the context menu. The menu displays the shortcut only when Windows registered it successfully.
+- If **Ctrl+Alt+V** is taken, look for **Ctrl+Alt+Shift+V** in the tray menu. If another program owns **Ctrl+Alt+I**, use the grid or the context menu. The menu displays the shortcut only when Windows registered it successfully.
 - Flutter on Windows can crash while an accessibility client reads a changing interface. See [Flutter issue 195399](https://github.com/flutter/flutter/issues/195399). Relaunch IslandBot if it disappears.
 - Please include Windows version, scaling and reproduction steps in bug reports. Remove private messages, account names, local paths and credentials. For UI changes, include a screenshot and a reduced-motion check.
 

@@ -12,6 +12,7 @@
 
 class MediaBridge;
 class WorkspaceBridge;
+class ClipboardBridge;
 
 // Windows shell for the Flutter island.
 class FlutterWindow : public Win32Window {
@@ -41,6 +42,9 @@ class FlutterWindow : public Win32Window {
   void AddTrayIcon();
   void ToggleVisibility();
   void OpenWorkspace();
+  void OpenClipboardHistory();
+  bool clipboard_hotkey_ = false;
+  bool clipboard_alternate_ = false;
   void ShowMenu();
 
   double width_ = 156;
@@ -61,6 +65,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> spotify_storage_;
   std::unique_ptr<MediaBridge> media_;
   std::unique_ptr<WorkspaceBridge> workspace_;
+  std::unique_ptr<ClipboardBridge> clipboard_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

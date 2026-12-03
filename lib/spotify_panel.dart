@@ -41,16 +41,25 @@ class SpotifyPanel extends StatefulWidget {
 }
 
 class _SpotifyPanelState extends State<SpotifyPanel> {
-  late final api = widget.client ?? SpotifyClient();
+  // The desktop app owns one Connect session across panel closes. Reuse
+  // its HTTP connection pool, access token and server-imposed rate limits.
+  static final _desktopClient = SpotifyClient();
+  late final api = widget.client ?? _desktopClient;
   final query = TextEditingController(), clientId = TextEditingController();
   bool busy = false, connected = false, configured = false, editing = false;
-  bool visible = true, refreshing = false, more = false;
+  bool visible = true, more = false;
   bool confirmingLogout = false;
   String? error, notice;
   String account = '', lastQuery = '';
-  Timer? poll, feedback, clock;
+  Timer? poll, feedback, clock, sync;
+  final _transportQueue = <({String? key, Future<void> Function() send})>[];
+  bool sending = false;
   bool? saved;
   int revision = 0, category = 0, offset = 0;
+  int _libraryRevision = 0, _accountRevision = 0, _searchOffset = 0;
+  bool browsing = false;
+  final _pages = <_Tab, ({DateTime loaded, List<_Json> data})>{};
+  final _fetches = <_Tab, Future<List<_Json>>>{};
   _Tab tab = _Tab.search;
   _Json player = {}, search = {};
   _Json? collection;
@@ -114,17 +123,16 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
   }
 
   Future<void> _poll() async {
-    if (!mounted || !visible || !connected || busy || refreshing) return;
-    final snapshot = revision;
-    refreshing = true;
+    if (!mounted || !visible || !connected || sending || confirmingLogout)
+      return;
+    final snapshot = ++revision;
     try {
       final result = await api.current();
       if (mounted && snapshot == revision) setState(() => _update(result));
     } catch (e) {
       if (mounted && snapshot == revision) setState(() => _fail(e));
     } finally {
-      refreshing = false;
-      _schedule();
+      if (snapshot == revision) _schedule();
     }
   }
 
@@ -156,12 +164,19 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
     error = e is SpotifyException
         ? e.message
         : 'Не удалось связаться со Spotify. Проверьте подключение.';
-    if (e is SpotifyException && e.status == 401) connected = false;
+    if (e is SpotifyException && e.status == 401) {
+      _transportQueue.clear();
+      connected = false;
+      revision++;
+      _clearLibrary();
+      poll?.cancel();
+      clock?.cancel();
+      sync?.cancel();
+    }
   }
 
   Future<void> _run(Future<void> Function() action) async {
     if (busy || !mounted) return;
-    revision++;
     poll?.cancel();
     feedback?.cancel();
     setState(() {
@@ -192,9 +207,40 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
   Future<void> _load() async {
     if (!mounted) return;
     connected = true;
-    final user = await api.account();
-    account = user['display_name'] ?? user['id'] ?? 'Мой аккаунт';
-    if (mounted) _update(await api.current());
+    // Library navigation does not depend on the profile or the current track.
+    // An already linked account can browse while both requests are in flight.
+    unawaited(_poll());
+    unawaited(_profile(++_accountRevision));
+  }
+
+  Future<void> _profile(int snapshot) async {
+    try {
+      final user = await api.account();
+      if (mounted && connected && snapshot == _accountRevision) {
+        setState(
+          () => account = user['display_name'] ?? user['id'] ?? 'Мой аккаунт',
+        );
+      }
+    } catch (e) {
+      if (mounted && snapshot == _accountRevision) setState(() => _fail(e));
+    }
+  }
+
+  void _clearLibrary() {
+    _libraryRevision++;
+    _accountRevision++;
+    browsing = false;
+    _pages.clear();
+    _fetches.clear();
+    account = lastQuery = '';
+    player = {};
+    search = {};
+    saved = null;
+    collection = null;
+    rows = [];
+    entries = [];
+    category = offset = _searchOffset = 0;
+    tab = _Tab.search;
   }
 
   Future<void> _login() => _run(() async {
@@ -215,111 +261,222 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
   });
 
   Future<void> _logout() => _run(() async {
-    confirmingLogout = false;
-    await api.logout();
-    if (!mounted) return;
+    revision++;
+    sync?.cancel();
+    _transportQueue.clear();
+    _clearLibrary();
     connected = false;
-    account = lastQuery = '';
-    player = {};
-    search = {};
-    collection = null;
-    rows = [];
-    entries = [];
-    category = offset = 0;
+    confirmingLogout = false;
     query.clear();
-    tab = _Tab.search;
+    await api.logout();
   });
 
-  // Send each user command once. Spotify Connect can take a moment to update.
-  void _command(Future<void> Function() send) => _run(() async {
-    await send();
-    await Future<void>.delayed(const Duration(milliseconds: 450));
-    if (mounted) _update(await api.current());
-  });
+  // The transport and the library are independent. Render absolute changes
+  // immediately, order writes, then read Connect once after the burst.
+  void _command(Future<void> Function() send, {String? key, _Json? patch}) {
+    if (!mounted || !connected || confirmingLogout) return;
+    if (key != null) _transportQueue.removeWhere((c) => c.key == key);
+    if (_transportQueue.length >= 8) {
+      _say('Дождитесь ответа плеера');
+      return;
+    }
+    final before = player;
+    final beforeTime = received;
+    revision++;
+    poll?.cancel();
+    sync?.cancel();
+    feedback?.cancel();
+    setState(() {
+      notice = error = null;
+      if (patch != null) {
+        player = {...player, 'progress_ms': elapsed, ...patch};
+        received = DateTime.now();
+      }
+      _transportQueue.add((key: key, send: send));
+    });
+    if (!sending) unawaited(_sendCommands(before, beforeTime));
+  }
 
-  Future<void> _browse(_Tab next, {bool append = false, _Json? parent}) =>
-      _run(() async {
-        final start = append ? offset : 0;
-        final text = query.text.trim();
-        if (next == _Tab.search && parent == null && !append && text.isEmpty) {
-          tab = next;
-          collection = null;
-          search = {};
-          lastQuery = '';
-          category = 0;
-          return;
-        }
-        List<_Json> data = [];
-        bool hasMore = false;
-        int count = 0;
-        if (parent != null) {
-          final album = parent['type'] == 'album';
-          final id = parent['id'] as String;
-          final result = album
-              ? await api.album(id, offset: start)
-              : await api.playlist(id, offset: start);
-          final page = _map(result[album ? 'tracks' : 'items']);
-          final raw = page['items'] as List? ?? [];
-          count = raw.length;
-          hasMore = page['next'] != null;
-          for (final (index, value) in raw.indexed) {
-            final row = _map(value);
-            final item = album ? row : _map(row['item'] ?? row['track']);
-            if (item.isNotEmpty) data.add({...item, '_index': start + index});
-          }
-        } else {
-          switch (next) {
-            case _Tab.search:
-              final q = append ? lastQuery : text;
-              final results = await api.search(q, offset: start);
-              if (!append) {
-                category = 0;
-                search = {};
-              }
-              lastQuery = q;
-              for (final key in _categories) {
-                final page = _map(results[key]);
-                search[key] = {
-                  ...page,
-                  'items': [
-                    if (append) ..._items(_map(search[key])['items']),
-                    ..._items(page['items']),
-                  ],
-                };
-              }
-              count = 10;
-            case _Tab.playlists:
-              data = await api.playlists(offset: start);
-              count = data.length;
-              hasMore = count == 50;
-            case _Tab.liked:
-              data = await api.liked(offset: start);
-              count = data.length;
-              hasMore = count == 50;
-            case _Tab.queue:
-              data = _items((await api.queue())['queue']);
-            case _Tab.devices:
-              data = await api.devices();
-          }
-        }
+  Future<void> _sendCommands(_Json before, DateTime beforeTime) async {
+    sending = true;
+    try {
+      while (mounted && _transportQueue.isNotEmpty) {
+        final command = _transportQueue.removeAt(0);
+        await command.send();
+      }
+    } catch (e) {
+      _transportQueue.clear();
+      if (mounted)
+        setState(() {
+          player = before;
+          received = beforeTime;
+          _fail(e);
+        });
+    } finally {
+      if (mounted) setState(() => sending = false);
+      if (mounted && connected) {
+        _schedule();
+        sync?.cancel();
+        sync = Timer(const Duration(milliseconds: 350), _poll);
+      }
+    }
+  }
+
+  // Cache just the first library page for a minute, in this panel only.
+  // If a user hops back before the first request finishes, share that read.
+  Future<List<_Json>> _firstPage(_Tab next) async {
+    final cached = _pages[next];
+    if (cached != null &&
+        DateTime.now().difference(cached.loaded) < const Duration(minutes: 1)) {
+      return cached.data;
+    }
+    final read = _fetches[next] ??= next == _Tab.liked
+        ? api.liked()
+        : api.playlists();
+    try {
+      final data = await read;
+      if (mounted && identical(read, _fetches[next])) {
+        _pages[next] = (loaded: DateTime.now(), data: data);
+      }
+      return data;
+    } finally {
+      if (identical(read, _fetches[next])) _fetches.remove(next);
+    }
+  }
+
+  void _selectTab(_Tab next) {
+    if (next == _Tab.search) {
+      setState(() {
+        _libraryRevision++;
+        browsing = false;
+        error = notice = null;
         tab = next;
+        collection = null;
+        offset = _searchOffset;
+      });
+      return;
+    }
+    if (next == tab && collection == null) {
+      if (browsing) return;
+      _pages.remove(next); // Explicit re-selection refreshes the page.
+    }
+    _browse(next);
+  }
+
+  Future<void> _browse(_Tab next, {bool append = false, _Json? parent}) async {
+    if (!mounted || !connected || (append && browsing)) return;
+    final ticket = ++_libraryRevision;
+    final start = append ? offset : 0;
+    final text = query.text.trim();
+    setState(() {
+      error = notice = null;
+      browsing = true;
+      if (!append) {
         if (parent != null && collection == null) {
           _previousOffset = offset;
           _previousMore = more;
         }
+        tab = next;
         collection = parent;
-        offset = start + count;
-        more = hasMore;
+        more = false;
+        offset = 0;
         if (parent != null) {
-          entries = [if (append) ...entries, ...data];
-        } else {
-          rows = [if (append) ...rows, ...data];
+          entries = [];
+        } else if (next != _Tab.search) {
+          rows = [];
         }
-      });
+      }
+    });
+    try {
+      if (next == _Tab.search && parent == null && !append && text.isEmpty) {
+        tab = next;
+        collection = null;
+        search = {};
+        lastQuery = '';
+        _searchOffset = category = 0;
+        return;
+      }
+      List<_Json> data = [];
+      bool hasMore = false;
+      int count = 0;
+      if (parent != null) {
+        final album = parent['type'] == 'album';
+        final id = parent['id'] as String;
+        final result = album
+            ? await api.album(id, offset: start)
+            : await api.playlist(id, offset: start);
+        final page = _map(result[album ? 'tracks' : 'items']);
+        final raw = page['items'] as List? ?? [];
+        count = raw.length;
+        hasMore = page['next'] != null;
+        for (final (index, value) in raw.indexed) {
+          final row = _map(value);
+          final item = album ? row : _map(row['item'] ?? row['track']);
+          if (item.isNotEmpty) data.add({...item, '_index': start + index});
+        }
+      } else {
+        switch (next) {
+          case _Tab.search:
+            final q = append ? lastQuery : text;
+            final results = await api.search(q, offset: start);
+            if (!mounted || ticket != _libraryRevision) return;
+            if (!append) {
+              category = 0;
+              search = {};
+            }
+            lastQuery = q;
+            for (final key in _categories) {
+              final page = _map(results[key]);
+              search[key] = {
+                ...page,
+                'items': [
+                  if (append) ..._items(_map(search[key])['items']),
+                  ..._items(page['items']),
+                ],
+              };
+            }
+            count = 10;
+          case _Tab.playlists:
+            data = append
+                ? await api.playlists(offset: start)
+                : await _firstPage(next);
+            count = data.length;
+            hasMore = count == 50;
+          case _Tab.liked:
+            data = append
+                ? await api.liked(offset: start)
+                : await _firstPage(next);
+            count = data.length;
+            hasMore = count == 50;
+          case _Tab.queue:
+            data = _items((await api.queue())['queue']);
+          case _Tab.devices:
+            data = await api.devices();
+        }
+      }
+      if (!mounted || ticket != _libraryRevision) return;
+      offset = start + count;
+      more = hasMore;
+      if (parent != null) {
+        entries = [if (append) ...entries, ...data];
+      } else if (next == _Tab.search) {
+        _searchOffset = offset;
+      } else {
+        rows = [if (append) ...rows, ...data];
+      }
+    } catch (e) {
+      if (mounted && ticket == _libraryRevision) setState(() => _fail(e));
+    } finally {
+      if (mounted && ticket == _libraryRevision)
+        setState(() => browsing = false);
+    }
+  }
 
   int _previousOffset = 0;
   bool _previousMore = false;
   void _back() => setState(() {
+    _libraryRevision++;
+    browsing = false;
     collection = null;
     offset = _previousOffset;
     more = _previousMore;
@@ -330,6 +487,8 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
     poll?.cancel();
     clock?.cancel();
     feedback?.cancel();
+    sync?.cancel();
+    _transportQueue.clear();
     query.dispose();
     clientId.dispose();
     super.dispose();
@@ -358,9 +517,10 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
     VoidCallback? action, {
     bool selected = false,
     bool primary = false,
+    bool transport = false,
   }) => IconButton(
     tooltip: tip,
-    onPressed: busy ? null : action,
+    onPressed: busy && !transport ? null : action,
     style: IconButton.styleFrom(
       minimumSize: const Size.square(34),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -496,8 +656,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
         size: 20,
       ),
     );
-    final uri = item['uri'];
-    final art = SizedBox.square(
+    return SizedBox.square(
       dimension: size,
       child: url != null && url.startsWith('https://')
           ? Image.network(
@@ -507,14 +666,6 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               errorBuilder: (_, _, _) => fallback,
             )
           : fallback,
-    );
-    if (uri is! String) return art;
-    return Tooltip(
-      message: 'Открыть в Spotify',
-      child: InkWell(
-        onTap: busy ? null : () => _run(() => api.openItem(uri)),
-        child: art,
-      ),
     );
   }
 
@@ -547,12 +698,9 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
         : type == 'playlist'
         ? _map(item['owner'])['display_name'] ?? 'Плейлист'
         : _artists(item);
+    final parentUri = collection?['uri'] as String?;
     void play() => _command(
-      () => api.play(
-        uri!,
-        contextUri: collection?['uri'],
-        offset: item['_index'],
-      ),
+      () => api.play(uri!, contextUri: parentUri, offset: item['_index']),
     );
     void open() => _browse(tab, parent: item);
     final canOpen = group && item['id'] != null;
@@ -656,6 +804,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
   );
 
   Widget _library() {
+    final collectionUri = collection?['uri'] as String?;
     final searching = tab == _Tab.search && collection == null;
     final results = _map(search[_categories[category]]);
     final list = collection != null
@@ -690,7 +839,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                 _pill(
                   name,
                   tab.index == index,
-                  () => _browse(_Tab.values[index]),
+                  () => _selectTab(_Tab.values[index]),
                 ),
             ],
           ),
@@ -703,11 +852,11 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               Expanded(
                 child: _label(collection!['name'] ?? 'Треки', bold: true),
               ),
-              if (collection!['uri'] != null)
+              if (collectionUri != null)
                 _button(
                   Icons.play_arrow_rounded,
                   'Слушать всё',
-                  () => _command(() => api.play(collection!['uri'])),
+                  () => _command(() => api.play(collectionUri)),
                   primary: true,
                 ),
             ],
@@ -759,17 +908,19 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
             key: ValueKey((tab, category, collection?['id'], lastQuery)),
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
-                : const Duration(milliseconds: 260),
+                : const Duration(milliseconds: 150),
             curve: Curves.easeOutCubic,
             tween: Tween(begin: 0, end: 1),
             builder: (context, t, child) => Opacity(
-              opacity: t,
+              opacity: 0.65 + 0.35 * t,
               child: Transform.translate(
-                offset: Offset(0, 9 * (1 - t)),
+                offset: Offset(0, 5 * (1 - t)),
                 child: child,
               ),
             ),
-            child: list.isEmpty && !canLoad
+            child: browsing && list.isEmpty
+                ? Center(child: _label('Загружаю…', color: _quiet))
+                : list.isEmpty && !canLoad
                 ? Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -804,7 +955,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                             style: TextButton.styleFrom(
                               foregroundColor: accent,
                             ),
-                            onPressed: busy
+                            onPressed: busy || browsing
                                 ? null
                                 : () => _browse(
                                     tab,
@@ -839,7 +990,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
         max: max,
         activeColor: accent,
         inactiveColor: _text.withValues(alpha: 0.14),
-        onChanged: busy || max == 0 ? null : change,
+        onChanged: max == 0 ? null : change,
         onChangeEnd: commit,
       ),
     ),
@@ -860,11 +1011,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
             device['name'] ?? 'Нет активного плеера',
             'Откройте Spotify и выберите устройство',
           ),
-          _button(
-            Icons.refresh_rounded,
-            'Обновить плеер',
-            () => _run(() async => _update(await api.current())),
-          ),
+          _button(Icons.refresh_rounded, 'Обновить плеер', _poll),
         ],
       );
     }
@@ -895,7 +1042,9 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                 () => _run(() async {
                   final add = saved != true;
                   await api.save(uri, add);
-                  saved = add;
+                  _pages.remove(_Tab.liked);
+                  _fetches.remove(_Tab.liked);
+                  if (track['uri'] == uri) saved = add;
                   if (!add && tab == _Tab.liked) {
                     rows.removeWhere((row) => row['uri'] == uri);
                     if (offset > 0) offset--;
@@ -918,7 +1067,13 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                   (v) => setState(() => adjusting = v),
                   (v) {
                     adjusting = null;
-                    _command(() => api.volume(v.round()));
+                    _command(
+                      () => api.volume(v.round()),
+                      key: 'volume',
+                      patch: {
+                        'device': {...device, 'volume_percent': v.round()},
+                      },
+                    );
                   },
                 ),
               ),
@@ -934,7 +1089,11 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                 (v) => setState(() => dragging = v),
                 (v) {
                   dragging = null;
-                  _command(() => api.seek(v.round()));
+                  _command(
+                    () => api.seek(v.round()),
+                    key: 'seek',
+                    patch: {'progress_ms': v.round()},
+                  );
                 },
               ),
             ),
@@ -947,7 +1106,12 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
             _button(
               Icons.shuffle_rounded,
               'Перемешать',
-              () => _command(() => api.shuffle(!random)),
+              () => _command(
+                () => api.shuffle(!random),
+                key: 'shuffle',
+                patch: {'shuffle_state': !random},
+              ),
+              transport: true,
               selected: random,
             ),
             const SizedBox(width: 15),
@@ -955,12 +1119,18 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               Icons.skip_previous_rounded,
               'Предыдущий трек',
               () => _command(api.previous),
+              transport: true,
             ),
             const SizedBox(width: 5),
             _button(
               playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
               playing ? 'Пауза' : 'Продолжить',
-              () => _command(playing ? api.pause : api.resume),
+              () => _command(
+                playing ? api.pause : api.resume,
+                key: 'playing',
+                patch: {'is_playing': !playing},
+              ),
+              transport: true,
               primary: true,
             ),
             const SizedBox(width: 5),
@@ -968,6 +1138,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               Icons.skip_next_rounded,
               'Следующий трек',
               () => _command(api.next),
+              transport: true,
             ),
             const SizedBox(width: 15),
             _button(
@@ -975,7 +1146,12 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
                   ? Icons.repeat_one_rounded
                   : Icons.repeat_rounded,
               'Повтор',
-              () => _command(() => api.repeat(nextRepeat)),
+              () => _command(
+                () => api.repeat(nextRepeat),
+                key: 'repeat',
+                patch: {'repeat_state': nextRepeat},
+              ),
+              transport: true,
               selected: repeat == 'track' || repeat == 'context',
             ),
           ],
@@ -1024,23 +1200,15 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
         ),
       ),
       const SizedBox(width: 14),
-      Expanded(
-        child: Tooltip(
-          message: 'Открыть приложение Spotify',
-          child: InkWell(
-            onTap: busy || confirmingLogout
-                ? null
-                : () => _run(api.openSpotify),
-            child: Row(
-              children: [
-                Icon(Icons.graphic_eq_rounded, color: accent, size: 21),
-                const SizedBox(width: 6),
-                _titles('Spotify', connected ? account : ''),
-              ],
-            ),
-          ),
+      Icon(Icons.graphic_eq_rounded, color: accent, size: 21),
+      const SizedBox(width: 6),
+      _titles('Spotify', connected ? account : ''),
+      if (!confirmingLogout)
+        _button(
+          Icons.open_in_new_rounded,
+          'Открыть приложение Spotify',
+          () => _run(api.openSpotify),
         ),
-      ),
       if (widget.codexStatus case final String status) ...[
         const SizedBox(width: 6),
         Icon(Icons.circle, color: accent, size: 6),
@@ -1054,11 +1222,15 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
         const SizedBox(width: 4),
       ],
       if (connected && !confirmingLogout) ...[
-        _button(Icons.refresh_rounded, 'Обновить', () => _run(_load)),
+        _button(
+          Icons.refresh_rounded,
+          'Обновить',
+          sending ? null : () => _run(_load),
+        ),
         _button(
           Icons.logout_rounded,
           'Выйти из Spotify',
-          () => _confirmLogout(true),
+          sending ? null : () => _confirmLogout(true),
         ),
       ],
     ],
@@ -1126,7 +1298,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
             _header(),
             SizedBox(
               height: 6,
-              child: busy
+              child: busy || browsing || sending
                   ? Center(
                       child: LinearProgressIndicator(
                         minHeight: 2,

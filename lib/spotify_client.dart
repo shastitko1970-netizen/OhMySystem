@@ -39,21 +39,18 @@ class SpotifyClient {
     SpotifyStorage? storage,
     Future<void> Function(Uri)? launcher,
     Directory? settingsDirectory,
-    Future<void> Function(Duration)? delay,
-  }) : _transport = transport,
+  }) : _transport = transport ?? http.Client(),
        _storage = storage ?? const SpotifyStorage(),
        _launchUri = launcher ?? _launch,
-       _directory = settingsDirectory,
-       _delay = delay ?? Future<void>.delayed;
+       _directory = settingsDirectory;
   static const redirectUri = 'http://127.0.0.1:43821/callback';
   static const dashboardUrl = 'https://developer.spotify.com/dashboard';
   static const _define = String.fromEnvironment('SPOTIFY_CLIENT_ID');
   static final _validId = RegExp(r'^[a-zA-Z0-9]{32}$');
   static const _signIn = SpotifyException('Войдите в Spotify ещё раз.', 401);
-  final http.Client? _transport;
+  final http.Client _transport;
   final SpotifyStorage _storage;
   final Future<void> Function(Uri) _launchUri;
-  final Future<void> Function(Duration) _delay;
   final Directory? _directory;
   String? _access;
   DateTime _expiry = DateTime(1970);
@@ -220,10 +217,9 @@ class SpotifyClient {
   }
 
   Future<http.Response> _send(http.Request request) async {
-    final client = _transport ?? http.Client();
     request.followRedirects = false;
     try {
-      return await client
+      return await _transport
           .send(request)
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 15));
@@ -233,8 +229,6 @@ class SpotifyClient {
       throw const SpotifyException('Нет соединения со Spotify.');
     } on IOException {
       throw const SpotifyException('Проверьте подключение к интернету.');
-    } finally {
-      if (_transport == null) client.close();
     }
   }
 
@@ -296,7 +290,10 @@ class SpotifyClient {
           403,
         );
       if (status == 404 && path.startsWith('me/player'))
-        throw const SpotifyException('Нет активного устройства Spotify.', 404);
+        throw const SpotifyException(
+          'Выберите устройство или откройте Spotify кнопкой ↗ вверху.',
+          404,
+        );
       throw SpotifyException('Spotify не выполнил запрос ($status).', status);
     }
     throw _signIn;
@@ -423,43 +420,7 @@ class SpotifyClient {
   }
 
   Future<void> resume() => _play(null);
-  Future<void> _play(_Json? body) async {
-    final epoch = _generation;
-    try {
-      await _command('/play', body: body);
-      return;
-    } on SpotifyException catch (e) {
-      if (e.status != 404) rethrow;
-    }
-    if (epoch != _generation) throw _signIn;
-    final previous = await devices();
-    final known = previous.map((d) => d['id']).toSet();
-    await openSpotify();
-    for (var i = 0; i < 8; i++) {
-      await _delay(Duration(seconds: i == 0 ? 1 : 2));
-      if (epoch != _generation) throw _signIn;
-      final available = (await devices()).where(
-        (d) =>
-            d['is_restricted'] != true &&
-            d['id'] is String &&
-            (d['is_active'] == true ||
-                (d['type'] == 'Computer' && !known.contains(d['id']))),
-      );
-      if (available.isEmpty) continue;
-      final target = available.firstWhere(
-        (d) => d['is_active'] == true,
-        orElse: () => available.first,
-      );
-      try {
-        await _command('/play', body: body, query: {'device_id': target['id']});
-        return;
-      } on SpotifyException catch (e) {
-        if (e.status != 404) rethrow;
-      }
-    }
-    throw const SpotifyException(
-      'Откройте Spotify, войдите в аккаунт и выберите устройство.',
-      404,
-    );
-  }
+  // A missing Connect endpoint is not permission to raise the desktop app.
+  // Opening the Spotify URI is reserved for the explicit launch button.
+  Future<void> _play(_Json? body) => _command('/play', body: body);
 }

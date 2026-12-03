@@ -14,7 +14,7 @@ class MediaController extends ChangeNotifier {
   bool _running = false, _busy = false, _loading = true, _error = false;
   bool _disposed = false;
   bool _polling = false;
-  String? _queued;
+  int _revision = 0;
 
   Map<String, Object?>? get track => _track;
   bool get busy => _busy;
@@ -29,19 +29,22 @@ class MediaController extends ChangeNotifier {
 
   void stop() {
     _running = false;
-    _queued = null;
+    _revision++;
     _refresh?.cancel();
   }
 
-  Future<void> request([String method = 'current']) async {
-    if (!_running) return;
-    if (_busy) {
-      if (_polling && method != 'current' && _track != null) _queued ??= method;
-      return;
-    }
+  void _schedule(Duration delay) {
     _refresh?.cancel();
-    _busy = true;
-    _polling = method == 'current';
+    if (_running && !_busy && !_polling) _refresh = Timer(delay, request);
+  }
+
+  Future<void> request([String method = 'current']) async {
+    if (!_running || _busy) return;
+    if (method != 'current') return _command(method);
+    if (_polling) return;
+    _refresh?.cancel();
+    _polling = true;
+    final revision = _revision;
     final previous = _track;
     final known = previous != null && previous['artwork'] is Uint8List
         ? previous['artworkId']
@@ -50,7 +53,7 @@ class MediaController extends ChangeNotifier {
     var failed = false;
     try {
       final reply = await _channel
-          .invokeMapMethod<String, Object?>(method, known)
+          .invokeMapMethod<String, Object?>('current', known)
           .timeout(const Duration(seconds: 5));
       if (reply != null) {
         result = Map.of(reply);
@@ -67,32 +70,57 @@ class MediaController extends ChangeNotifier {
     } on TimeoutException {
       failed = true;
     }
-    _busy = false;
     _polling = false;
-    final queued = _queued;
-    _queued = null;
     if (!_running) return;
+    if (revision != _revision) {
+      // A click or a stop/start invalidated this snapshot. Never let a slow
+      // metadata provider undo a transport action, even after its ack.
+      _schedule(const Duration(milliseconds: 160));
+      return;
+    }
     _track = result;
     _loading = false;
     _error = failed;
-    // Only repeat reads. A failed playback command must not be retried.
-    _refresh = Timer(
-      Duration(seconds: result?['playing'] == true ? 1 : 3),
-      request,
-    );
+    _schedule(Duration(seconds: result?['playing'] == true ? 1 : 3));
     notifyListeners();
-    // Keep one tap across a periodic read, but never redirect it to a new
-    // player or reverse a play/pause change made elsewhere during that read.
-    if (queued != null &&
-        previous != null &&
-        result != null &&
-        previous['sessionId'] != null &&
-        previous['sessionId'] == result['sessionId'] &&
-        previous['title'] == result['title'] &&
-        previous['artist'] == result['artist'] &&
-        (queued != 'toggle' || previous['playing'] == result['playing'])) {
-      await request(queued);
+  }
+
+  Future<void> _command(String method) async {
+    final previous = _track;
+    if (previous == null) return;
+    final revision = ++_revision;
+    _refresh?.cancel();
+    _busy = true;
+    final playing = previous['playing'] == true;
+    if (method == 'toggle') {
+      _track = {...previous, 'playing': !playing};
+      notifyListeners();
     }
+    var accepted = false;
+    try {
+      final ack = await _channel
+          .invokeMapMethod<String, Object?>(method, {
+            'sessionId': previous['sessionId'],
+            'playing': playing,
+          })
+          .timeout(const Duration(seconds: 3));
+      accepted = ack != null && ack['accepted'] != false;
+    } on PlatformException {
+      // The session changed, the command was disabled or the player exited.
+    } on MissingPluginException {
+      // The bridge is unavailable.
+    } on TimeoutException {
+      // A delayed toggle must never be replayed.
+    }
+    _busy = false;
+    if (!_running) return;
+    if (revision == _revision) {
+      if (!accepted) _track = previous;
+      _error = !accepted;
+      notifyListeners();
+    }
+    // Refresh metadata only once the app has had time to apply the command.
+    _schedule(const Duration(milliseconds: 160));
   }
 
   @override

@@ -156,7 +156,14 @@ bool Win32Window::Show() {
 }
 
 void Win32Window::SetInteractive(bool enabled) {
-  if (interactive_ == enabled) return;
+  if (interactive_ == enabled) {
+    // The workspace may still be open when invoked from another app.
+    if (enabled && GetForegroundWindow() != window_handle_) {
+      previous_foreground_ = GetForegroundWindow();
+      if (SetForegroundWindow(window_handle_) && child_content_) SetFocus(child_content_);
+    }
+    return;
+  }
   interactive_ = enabled;
   const LONG_PTR style = GetWindowLongPtr(window_handle_, GWL_EXSTYLE);
   constexpr LONG_PTR no_activate = WS_EX_NOACTIVATE;

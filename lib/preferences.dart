@@ -79,12 +79,14 @@ class IslandPreferences {
     this.accent = 'mint',
     this.idleSeconds = 60,
     this.desktopStatus = true,
+    this.clipboardEnabled = false,
     this.customColors,
   });
 
   final String accent;
   final int idleSeconds;
   final bool desktopStatus;
+  final bool clipboardEnabled;
   final IslandColors? customColors;
   IslandColors get colors =>
       customColors ??
@@ -94,12 +96,14 @@ class IslandPreferences {
     String? accent,
     int? idleSeconds,
     bool? desktopStatus,
+    bool? clipboardEnabled,
     IslandColors? colors,
     bool resetColors = false,
   }) => IslandPreferences(
     accent: resetColors ? 'mint' : accent ?? this.accent,
     idleSeconds: idleSeconds ?? this.idleSeconds,
     desktopStatus: desktopStatus ?? this.desktopStatus,
+    clipboardEnabled: clipboardEnabled ?? this.clipboardEnabled,
     customColors: resetColors ? null : colors ?? customColors,
   );
 
@@ -137,6 +141,7 @@ class IslandPreferences {
         accent: accent,
         idleSeconds: idle,
         desktopStatus: data['desktopStatus'] != false,
+        clipboardEnabled: data['clipboardEnabled'] == true,
         customColors: IslandColors.fromJson(data['colors']),
       );
     } on FileSystemException {
@@ -164,6 +169,7 @@ class IslandPreferences {
           'accent': accent,
           'idleSeconds': idleSeconds,
           'desktopStatus': desktopStatus,
+          'clipboardEnabled': clipboardEnabled,
           if (customColors != null) 'colors': customColors!.toJson(),
         }),
         flush: true,

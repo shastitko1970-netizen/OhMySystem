@@ -11,6 +11,7 @@
 #include "media_bridge.h"
 #include "spotify_storage.h"
 #include "workspace_bridge.h"
+#include "clipboard_bridge.h"
 #include "resource.h"
 
 namespace {
@@ -21,6 +22,8 @@ constexpr UINT_PTR kRetryTray = WM_APP + 3;
 constexpr UINT kToggle = 1;
 constexpr UINT kExit = 2;
 constexpr UINT kWorkspace = 3;
+constexpr UINT kClipboard = 4;
+constexpr int kClipboardHotkey = 0x492;
 constexpr int kTopGap = 10;
 
 // Blend the horizontal outline at each row. The inverse cosine describes
@@ -175,6 +178,12 @@ void FlutterWindow::OpenWorkspace() {
   workspace_->Open();
 }
 
+void FlutterWindow::OpenClipboardHistory() {
+  if (!clipboard_ || (workspace_ && workspace_->busy())) return;
+  RestoreIsland();
+  clipboard_->Open();
+}
+
 void FlutterWindow::ShowMenu() {
   POINT cursor{};
   GetCursorPos(&cursor);
@@ -184,6 +193,9 @@ void FlutterWindow::ShowMenu() {
               workspace_ && workspace_->hotkey_ready()
                   ? L"Рабочая панель\tCtrl+Alt+I"
                   : L"Рабочая панель");
+  AppendMenuW(menu, MF_STRING, kClipboard, clipboard_hotkey_ ?
+              (clipboard_alternate_ ? L"История буфера обмена\tCtrl+Alt+Shift+V" :
+              L"История буфера обмена\tCtrl+Alt+V") : L"История буфера обмена");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (tray_.hWnd ? MF_ENABLED : MF_GRAYED), kToggle,
               IsWindowVisible(GetHandle()) ? L"Скрыть" : L"Показать");
@@ -194,6 +206,7 @@ void FlutterWindow::ShowMenu() {
       cursor.y, GetHandle(), nullptr);
   DestroyMenu(menu);
   PostMessage(GetHandle(), WM_NULL, 0, 0);
+  if (selection == kClipboard) OpenClipboardHistory();
   if (selection == kWorkspace) OpenWorkspace();
   if (selection == kToggle) ToggleVisibility();
   if (selection == kExit) PostMessage(GetHandle(), WM_CLOSE, 0, 0);
@@ -220,6 +233,14 @@ bool FlutterWindow::OnCreate() {
   workspace_ = std::make_unique<WorkspaceBridge>(
       flutter_controller_->engine()->messenger(), GetHandle(),
       flutter_controller_->view()->GetNativeWindow());
+  clipboard_ = std::make_unique<ClipboardBridge>(
+      flutter_controller_->engine()->messenger(), GetHandle());
+  clipboard_hotkey_ = RegisterHotKey(GetHandle(), kClipboardHotkey,
+      MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'V') != FALSE;
+  if (!clipboard_hotkey_) {
+    clipboard_alternate_ = clipboard_hotkey_ = RegisterHotKey(GetHandle(), kClipboardHotkey,
+        MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'V') != FALSE;
+  }
   media_ = std::make_unique<MediaBridge>(flutter_controller_->engine()->messenger());
   spotify_storage_ = std::make_unique<flutter::MethodChannel<>>(
       flutter_controller_->engine()->messenger(), "island/spotify-storage",
@@ -251,8 +272,14 @@ bool FlutterWindow::OnCreate() {
         }
       }
       result->Error("invalid_shape", "Expected width and height in DIPs.");
+    } else if (call.method_name() == "clipboardHotkey") {
+      result->Success(flutter::EncodableValue(std::string(!clipboard_hotkey_ ? "" :
+          clipboard_alternate_ ? "Ctrl + Alt + Shift + V" : "Ctrl + Alt + V")));
     } else if (call.method_name() == "interactive") {
       if (const auto* enabled = std::get_if<bool>(call.arguments())) {
+        if (*enabled && clipboard_ && GetForegroundWindow() != GetHandle()) {
+          clipboard_->RememberTarget(GetForegroundWindow());
+        }
         SetInteractive(*enabled);
         result->Success();
       } else {
@@ -282,6 +309,8 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   KillTimer(GetHandle(), kNearbyCursor);
+  if (clipboard_hotkey_) UnregisterHotKey(GetHandle(), kClipboardHotkey);
+  clipboard_.reset();
   workspace_.reset();
   if (spotify_storage_) {
     spotify_storage_->SetMethodCallHandler(nullptr);
@@ -307,13 +336,21 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (clipboard_ && clipboard_->HandleMessage(message, wparam)) return 0;
   if (message == taskbar_created_ && taskbar_created_ && flutter_controller_) {
     PositionIsland();
     AddTrayIcon();
     return 0;
   }
   switch (message) {
+    case WM_CLIPBOARDUPDATE:
+      if (clipboard_) clipboard_->Changed();
+      return 0;
     case WM_HOTKEY:
+      if (wparam == kClipboardHotkey) {
+        OpenClipboardHistory();
+        return 0;
+      }
       if (wparam == WorkspaceBridge::kHotkey) {
         OpenWorkspace();
         return 0;

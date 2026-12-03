@@ -33,35 +33,74 @@ Widget _panel({bool visible = true}) => MaterialApp(
 );
 
 void main() {
-  testWidgets('a tap during polling stays with the displayed session', (
+  testWidgets('transport bypasses a stalled read and ignores its late reply', (
     tester,
   ) async {
     final feed = MediaController();
     addTearDown(feed.dispose);
     final calls = <String>[];
-    var pending = Completer<Object?>();
+    final pending = Completer<Object?>();
+    final command = Completer<Object?>();
     final initial = {..._song, 'sessionId': 1};
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (
       call,
     ) async {
       calls.add(call.method);
-      if (calls.length == 1 || call.method != 'current') return initial;
-      return pending.future;
+      if (call.method == 'toggle') {
+        expect(call.arguments, {'sessionId': 1, 'playing': true});
+        return command.future;
+      }
+      if (calls.length == 1) return initial;
+      if (calls.length == 2) return pending.future;
+      return {...initial, 'sessionId': 2, 'title': 'Новый плеер'};
     });
     feed.start();
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    await feed.request('next');
-    await feed.request('next');
+    unawaited(feed.request('toggle'));
+    await feed.request('toggle');
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(calls, ['current', 'current', 'toggle']);
+    expect(feed.track?['playing'], false);
+    command.complete({'accepted': true});
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(feed.busy, false);
+    expect(pending.isCompleted, false);
     pending.complete(initial);
     await tester.pump();
-    expect(calls, ['current', 'current', 'next']);
-    pending = Completer<Object?>();
-    await tester.pump(const Duration(seconds: 1));
-    await feed.request('next');
-    pending.complete({...initial, 'sessionId': 2});
+    expect(feed.track?['playing'], false);
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(feed.track?['title'], 'Новый плеер');
+    expect(calls, ['current', 'current', 'toggle', 'current']);
+    feed.stop();
+  });
+
+  testWidgets('rejected transport restores the original state without retry', (
+    tester,
+  ) async {
+    final feed = MediaController();
+    addTearDown(feed.dispose);
+    final calls = <String>[];
+    final command = Completer<Object?>();
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (
+      call,
+    ) async {
+      calls.add(call.method);
+      if (call.method == 'toggle') return command.future;
+      return {..._song, 'sessionId': 3};
+    });
+    feed.start();
     await tester.pump();
-    expect(calls, ['current', 'current', 'next', 'current']);
+    unawaited(feed.request('toggle'));
+    await tester.pump();
+    expect(feed.track?['playing'], false);
+    command.completeError(PlatformException(code: 'media_command_failed'));
+    await tester.pump();
+    expect(feed.track?['playing'], true);
+    expect(feed.error, true);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(calls, ['current', 'toggle', 'current']);
+    expect(feed.error, false);
     feed.stop();
   });
 

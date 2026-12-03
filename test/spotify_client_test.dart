@@ -43,7 +43,6 @@ void main() {
     client = SpotifyClient(
       storage: storage,
       settingsDirectory: profile,
-      delay: (_) async {},
       launcher: (uri) async {
         launches.add(uri.toString());
       },
@@ -172,38 +171,34 @@ void main() {
   );
 
   test(
-    'only explicit play wakes Spotify and retries the requested context',
+    'inactive playback never opens the app, polls devices or repeats play',
     () async {
-      var reads = 0;
-      respond = (r) {
-        if (r.url.path.endsWith('/devices')) {
-          reads++;
-          return http.Response(
-            reads == 1
-                ? '{"devices":[]}'
-                : '{"devices":[{"id":"pc","type":"Computer"}]}',
-            200,
-          );
-        }
-        if (r.url.path.endsWith('/play')) {
-          expect(jsonDecode(r.body), {
-            'context_uri': 'spotify:album:abc',
-            'offset': {'position': 2},
-          });
-          if (r.url.queryParameters['device_id'] != 'pc')
-            return http.Response('{}', 404);
-        }
-        return http.Response('', 204);
-      };
-      expect(await client.current(), isEmpty);
-      expect(launches, isEmpty);
-      await client.play(
-        'spotify:track:song',
-        contextUri: 'spotify:album:abc',
-        offset: 2,
+      respond = (_) => http.Response('{}', 404);
+      final missing = throwsA(
+        isA<SpotifyException>().having((e) => e.status, 'status', 404),
       );
+      await expectLater(
+        client.play(
+          'spotify:track:song',
+          contextUri: 'spotify:album:abc',
+          offset: 2,
+        ),
+        missing,
+      );
+      expect(jsonDecode(requests.last.body), {
+        'context_uri': 'spotify:album:abc',
+        'offset': {'position': 2},
+      });
+      await expectLater(client.resume(), missing);
+      expect(
+        requests
+            .where((r) => r.url.host == 'api.spotify.com')
+            .map((r) => r.url.path),
+        ['/v1/me/player/play', '/v1/me/player/play'],
+      );
+      expect(launches, isEmpty);
+      await client.openSpotify();
       expect(launches, ['spotify:']);
-      expect(reads, 2);
     },
   );
 

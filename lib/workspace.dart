@@ -2,6 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'notebook.dart';
+import 'desktop.dart';
+import 'clipboard_history.dart';
+import 'clipboard_panel.dart';
 import 'pocket.dart';
 import 'preferences.dart';
 import 'session_board.dart';
@@ -13,12 +16,15 @@ class WorkspacePanel extends StatefulWidget {
     required this.journal,
     required this.pocket,
     required this.section,
+    required this.clips,
+    required this.clipRequest,
     required this.onClose,
   });
   final IslandColors colors;
   final SessionJournal journal;
   final Pocket pocket;
-  final ValueNotifier<int> section;
+  final ValueNotifier<int> section, clipRequest;
+  final ClipboardHistory clips;
   final VoidCallback onClose;
   @override
   State<WorkspacePanel> createState() => _WorkspacePanelState();
@@ -26,6 +32,7 @@ class WorkspacePanel extends StatefulWidget {
 
 class _WorkspacePanelState extends State<WorkspacePanel> {
   bool hotkey = false;
+  String clipHotkey = '';
   final visited = <int>{};
   @override
   void initState() {
@@ -37,6 +44,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
 
   Future<void> checkShortcut() async {
     try {
+      final ck = await Desktop.channel.invokeMethod<String>('clipboardHotkey');
+      if (mounted && ck != null) setState(() => clipHotkey = ck);
       final ready = await workspaceChannel.invokeMethod<bool>('hotkeyReady');
       if (mounted && ready == true) setState(() => hotkey = true);
     } on PlatformException {
@@ -70,8 +79,9 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
       Icons.terminal_rounded,
       Icons.folder_open_rounded,
       Icons.edit_note_rounded,
+      Icons.content_paste_rounded,
     ];
-    const labels = ['Сессии', 'Файлы', 'Заметки'];
+    const labels = ['Сессии', 'Файлы', 'Заметки', 'Буфер'];
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.digit1, control: true): () =>
@@ -80,6 +90,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
             widget.section.value = 1,
         const SingleActivator(LogicalKeyboardKey.digit3, control: true): () =>
             widget.section.value = 2,
+        const SingleActivator(LogicalKeyboardKey.digit4, control: true): () =>
+            widget.section.value = 3,
       },
       child: Focus(
         autofocus: true,
@@ -117,7 +129,11 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                         ),
                         const Spacer(),
                         Text(
-                          hotkey ? 'Ctrl + Alt + I' : 'Рабочая панель',
+                          index == 3 && clipHotkey.isNotEmpty
+                              ? clipHotkey
+                              : hotkey
+                              ? 'Ctrl + Alt + I'
+                              : 'Рабочая панель',
                           style: TextStyle(color: c.muted, fontSize: 12),
                         ),
                         const SizedBox(width: 10),
@@ -138,9 +154,9 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                         AnimatedAlign(
                           duration: speed,
                           curve: Curves.easeOutCubic,
-                          alignment: Alignment(index - 1.0, 0),
+                          alignment: Alignment(index * 2 / 3 - 1.0, 0),
                           child: FractionallySizedBox(
-                            widthFactor: 1 / 3,
+                            widthFactor: 1 / 4,
                             heightFactor: 1,
                             child: DecoratedBox(
                               decoration: BoxDecoration(
@@ -157,7 +173,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                           ]),
                           builder: (_, _) => Row(
                             children: [
-                              for (int i = 0; i < 3; i++)
+                              for (int i = 0; i < 4; i++)
                                 Expanded(
                                   child: Semantics(
                                     selected: index == i,
@@ -165,59 +181,62 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                                     child: InkWell(
                                       borderRadius: BorderRadius.circular(16),
                                       onTap: () => widget.section.value = i,
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            icons[i],
-                                            size: 17,
-                                            color: index == i
-                                                ? c.accent
-                                                : c.muted,
-                                          ),
-                                          const SizedBox(width: 7),
-                                          AnimatedDefaultTextStyle(
-                                            duration: speed,
-                                            style: TextStyle(
-                                              fontFamily: 'Segoe UI',
-                                              fontWeight: FontWeight.w600,
-                                              fontSize: 13,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              icons[i],
+                                              size: 17,
                                               color: index == i
-                                                  ? c.text
+                                                  ? c.accent
                                                   : c.muted,
                                             ),
-                                            child: Text(labels[i]),
-                                          ),
-                                          if ((i == 0 &&
-                                                  widget.journal.activeCount >
-                                                      0) ||
-                                              (i == 1 &&
-                                                  widget
-                                                      .pocket
-                                                      .items
-                                                      .isNotEmpty))
-                                            Padding(
-                                              padding: const EdgeInsets.only(
-                                                left: 6,
+                                            const SizedBox(width: 7),
+                                            AnimatedDefaultTextStyle(
+                                              duration: speed,
+                                              style: TextStyle(
+                                                fontFamily: 'Segoe UI',
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 13,
+                                                color: index == i
+                                                    ? c.text
+                                                    : c.muted,
                                               ),
-                                              child: Text(
-                                                (i == 0
-                                                        ? widget
-                                                              .journal
-                                                              .activeCount
-                                                        : widget
-                                                              .pocket
-                                                              .items
-                                                              .length)
-                                                    .toString(),
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color: c.accent,
+                                              child: Text(labels[i]),
+                                            ),
+                                            if ((i == 0 &&
+                                                    widget.journal.activeCount >
+                                                        0) ||
+                                                (i == 1 &&
+                                                    widget
+                                                        .pocket
+                                                        .items
+                                                        .isNotEmpty))
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  left: 6,
+                                                ),
+                                                child: Text(
+                                                  (i == 0
+                                                          ? widget
+                                                                .journal
+                                                                .activeCount
+                                                          : widget
+                                                                .pocket
+                                                                .items
+                                                                .length)
+                                                      .toString(),
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: c.accent,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -234,7 +253,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                       index: index,
                       sizing: StackFit.expand,
                       children: [
-                        for (int i = 0; i < 3; i++)
+                        for (int i = 0; i < 4; i++)
                           TickerMode(
                             enabled: index == i,
                             child: ExcludeFocus(
@@ -259,7 +278,14 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                                             pocket: widget.pocket,
                                             colors: c,
                                           ),
-                                          _ => Notebook(colors: c),
+                                          2 => Notebook(colors: c),
+                                          _ => ClipboardPanel(
+                                            history: widget.clips,
+                                            colors: c,
+                                            active: index == 3,
+                                            request: widget.clipRequest,
+                                            onPasted: widget.onClose,
+                                          ),
                                         },
                                 ),
                               ),

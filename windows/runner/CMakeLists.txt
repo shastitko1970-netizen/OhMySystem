@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME} WIN32
   "media_bridge.cpp"
   "spotify_storage.cpp"
   "workspace_bridge.cpp"
+  "clipboard_bridge.cpp"
   "codex_paste.cpp"
   "main.cpp"
   "utils.cpp"
@@ -40,7 +41,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "windowsapp.lib" "advapi32.lib")
-target_link_libraries(${BINARY_NAME} PRIVATE ole32 oleaut32 uiautomationcore shell32 uuid)
+target_link_libraries(${BINARY_NAME} PRIVATE windowscodecs ole32 oleaut32 uiautomationcore shell32 uuid)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

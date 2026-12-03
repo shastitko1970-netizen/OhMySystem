@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:island_bot/preferences.dart';
 import 'package:island_bot/spotify_client.dart';
@@ -92,6 +94,50 @@ class _Fake implements SpotifyClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Slow extends _Fake {
+  final profile = Completer<Json>();
+  final playlistsPage = Completer<List<Json>>();
+  final pauseRequest = Completer<void>();
+  final stale = Completer<Json>();
+  int currentReads = 0, playlistReads = 0, likedReads = 0;
+  bool slowPoll = false;
+  @override
+  Future<Json> account() => profile.future;
+  @override
+  Future<Json> current() {
+    currentReads++;
+    if (slowPoll) return stale.future;
+    return super.current();
+  }
+
+  @override
+  Future<List<Json>> playlists({int offset = 0, int limit = 50}) {
+    playlistReads++;
+    return playlistsPage.future;
+  }
+
+  @override
+  Future<List<Json>> liked({int offset = 0, int limit = 50}) async {
+    likedReads++;
+    return [song];
+  }
+
+  @override
+  Future<void> pause() {
+    calls.add('pause');
+    return pauseRequest.future;
+  }
+
+  @override
+  Future<void> resume() async => calls.add('resume');
+  @override
+  Future<void> next() async => calls.add('next');
+  @override
+  Future<void> openSpotify() async => calls.add('launch');
+  @override
+  Future<void> openItem(String uri) async => calls.add('item $uri');
+}
+
 Future<void> mount(
   WidgetTester t,
   _Fake api, {
@@ -126,6 +172,94 @@ Future<void> tap(WidgetTester t, Finder f) async {
 }
 
 void main() {
+  testWidgets(
+    'slow profile and playlists do not stall tabs or open the desktop app',
+    (t) async {
+      final api = _Slow();
+      await mount(t, api);
+      expect(api.currentReads, 1);
+      expect(api.profile.isCompleted, isFalse);
+      await t.tap(find.text('Плейлисты'));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(api.playlistReads, 1);
+      expect(find.text('Загружаю…'), findsOneWidget);
+      await t.tap(find.text('Любимые'));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(find.text('Маяк'), findsOneWidget);
+      await t.tap(find.text('Плейлисты'));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(api.playlistReads, 1);
+      await t.tap(find.text('Любимые'));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(api.likedReads, 1);
+      await t.pump(const Duration(seconds: 2));
+      api.playlistsPage.complete([
+        {'name': 'Понедельник', 'type': 'playlist', 'id': 'abc'},
+      ]);
+      api.profile.complete({'display_name': 'Ира'});
+      await t.pumpAndSettle();
+      expect(find.text('Понедельник'), findsNothing);
+      expect(find.text('Маяк'), findsOneWidget);
+      expect(find.text('Ира'), findsOneWidget);
+      await t.tap(find.text('Плейлисты'));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(find.text('Понедельник'), findsOneWidget);
+      expect(api.playlistReads, 1);
+      await t.tap(find.text('Spotify'));
+      await t.pump();
+      expect(api.calls, isEmpty);
+      await tap(t, find.byTooltip('Открыть приложение Spotify'));
+      expect(api.calls, ['launch']);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'transport responds in the next frame and reconciles once after quick taps',
+    (t) async {
+      final api = _Slow();
+      await mount(t, api);
+      await t.tap(find.byTooltip('Пауза'));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(find.byTooltip('Продолжить'), findsOneWidget);
+      expect(api.calls, ['pause']);
+      await t.tap(find.byTooltip('Продолжить'));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(find.byTooltip('Пауза'), findsOneWidget);
+      await t.tap(find.byTooltip('Следующий трек'));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(api.currentReads, 1);
+      await t.tap(find.text('Любимые'));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(find.text('Маяк'), findsOneWidget);
+      api.pauseRequest.complete();
+      await t.pump();
+      expect(api.calls, ['pause', 'resume', 'next']);
+      expect(api.currentReads, 1);
+      await t.pump(const Duration(milliseconds: 360));
+      expect(api.currentReads, 2);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('late player results cannot undo optimistic controls', (t) async {
+    final api = _Slow();
+    await mount(t, api);
+    api.slowPoll = true;
+    await t.pump(const Duration(seconds: 13));
+    expect(api.currentReads, 2);
+    await t.tap(find.byTooltip('Пауза'));
+    await t.pump();
+    api.stale.complete({'is_playing': true, 'item': song});
+    await t.pump();
+    expect(find.byTooltip('Продолжить'), findsOneWidget);
+    api.pauseRequest.completeError(
+      const SpotifyException('Ошибка управления', 404),
+    );
+    await t.pump();
+    expect(find.byTooltip('Пауза'), findsOneWidget);
+    expect(find.text('Ошибка управления'), findsOneWidget);
+    expect(api.calls, ['pause']);
+    await t.pumpWidget(const SizedBox());
+  });
   testWidgets('Setup requires explicit input, permits login and logout', (
     t,
   ) async {
