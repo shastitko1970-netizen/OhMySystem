@@ -13,6 +13,10 @@ enum TileKind {
   battery,
   volume,
   calculator,
+  telegram,
+  gmail,
+  drive,
+  agenda,
 }
 
 enum TileSize { small, wide, large, tall }
@@ -126,6 +130,14 @@ const starterTiles = [
 ];
 final tileDefaults = {
   for (final t in starterTiles) t.kind: t,
+  TileKind.telegram: TileSpec(
+    TileKind.telegram,
+    base: 0x122139,
+    accent: 0x7ecfff,
+  ),
+  TileKind.gmail: TileSpec(TileKind.gmail, base: 0x301e26, accent: 0xffa49d),
+  TileKind.drive: TileSpec(TileKind.drive, base: 0x132b27, accent: 0x93e7c1),
+  TileKind.agenda: TileSpec(TileKind.agenda, base: 0x22243a, accent: 0xbabaff),
   TileKind.system: TileSpec(TileKind.system, base: 0x19283c, accent: 0x83d6ff),
   TileKind.volume: TileSpec(TileKind.volume, base: 0x24233c, accent: 0xb9b4ff),
   TileKind.battery: TileSpec(

@@ -33,6 +33,13 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.6.10 Experimental · Command builder and live drop** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.10)
+
+- Press **Ctrl+B** inside Launcher, name your command and choose its input and destination. For example, choose Launcher text → Create note and enter “Extract decisions and tasks with owners”. Save, search by name, review the exact request and send it. Only **Create note** saves the returned draft. **Ctrl+Enter** saves the editor or opens review. **Esc** goes back.
+- **Ctrl+K → My commands** uses a selected search result. The sparkle button in a Google preview passes the visible excerpt or loaded message. Clipboard and dictation are imported only on click. Command names, instructions, preferences and the last handoff ID are stored locally in search-actions.json. Keep secrets out of templates. Text sent through Codex CLI uses your ChatGPT plan.
+- Choose **ChatGPT Dots** or an agent as a manual destination. Review, copy, paste and send yourself. Dots opens its website. Codex can open the latest linked thread. Other agents use a clipboard handoff. To bring a reply back, copy it including its initial OMS ID, reopen the command and import it. Only the last ID per command matches. The ID correlates replies and does not verify their author. OMS has no access to your Dot inbox or task status.
+- **Settings → AI agent** adds optional background feeds to Sessions and Projects. Each project shows the latest session per agent. **Settings → Island** controls quiet work and optional track announcements. The live drop shows task count, focus, audio, watched Telegram counts and rounded time until quota reset. Add Gmail, Calendar, Drive or Telegram in the widget editor.
+
 **0.6.9 Experimental · Telegram and Little One** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.9)
 
 Open Telegram in the island or Launcher to browse chats and review a text reply before sending. Choose which chats can wake the island. Message previews start hidden. [Set up your own Telegram application](docs/connections.md#telegram-desktop-setup).

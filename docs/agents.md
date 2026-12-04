@@ -2,7 +2,9 @@
 
 ![OMS agent settings with sample data](agents.png)
 
-Choose **Settings → AI agent**. The name on the pill, activity card and widget follows the selected source. Click **Sessions** to search retained tasks by agent name, project, step, reply or number. The counts for today only cover tasks and steps still in this journal. Switching the source leaves old records in place and stops following their live status.
+Choose **Settings → AI agent**. The name on the pill, activity card and widget follows the selected source. Click **Sessions** to search retained tasks by agent name, project, step, reply or number. The counts for today only cover tasks and steps still in this journal. The primary source drives the island. Additional sources are opt-in and require their respective adapters. Background sources update Sessions and Projects without taking over the island. When switching the primary source, old sessions remain in the journal. Projects groups the most recent session per agent by project name and avoids linking ambiguous folder names. Only a validated Codex thread ID opens a native chat. Other rows open the recorded OMS session.
+
+In Launcher use **Ctrl+B** to build a reusable handoff. Select an agent or [ChatGPT Dots](https://chatgpt.com/dots), review the task and copy it with a reference. Paste and submit it yourself. Copy the response including its ID and import it from the same command. This exchange is manual. Dots availability depends on [ChatGPT workspace eligibility](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot).
 
 **Codex Desktop** is the default. See the [privacy and project settings](../README.md#codex-and-privacy) for the scope of local monitoring, optional hooks and chat links. Keep Codex selected to use file paste into the visible Codex draft.
 

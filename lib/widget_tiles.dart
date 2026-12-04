@@ -25,6 +25,10 @@ Map<TileKind, (String, IconData)> get tileLabels => ukrainian
         TileKind.system: ('Система', Icons.monitor_heart_outlined),
         TileKind.battery: ('Батарея', Icons.battery_std_rounded),
         TileKind.volume: ('Гучність', Icons.volume_up_rounded),
+        TileKind.telegram: ('Telegram', Icons.send_rounded),
+        TileKind.gmail: ('Gmail', Icons.mail_outline_rounded),
+        TileKind.drive: ('Google Drive', Icons.cloud_outlined),
+        TileKind.agenda: ('Google Calendar', Icons.event_outlined),
         TileKind.calculator: ('Windows', Icons.apps_rounded),
       }
     : english
@@ -40,6 +44,10 @@ Map<TileKind, (String, IconData)> get tileLabels => ukrainian
         TileKind.system: ('System', Icons.monitor_heart_outlined),
         TileKind.battery: ('Battery', Icons.battery_std_rounded),
         TileKind.volume: ('Volume', Icons.volume_up_rounded),
+        TileKind.telegram: ('Telegram', Icons.send_rounded),
+        TileKind.gmail: ('Gmail', Icons.mail_outline_rounded),
+        TileKind.drive: ('Google Drive', Icons.cloud_outlined),
+        TileKind.agenda: ('Google Calendar', Icons.event_outlined),
         TileKind.calculator: ('Windows', Icons.apps_rounded),
       }
     : const {
@@ -54,6 +62,10 @@ Map<TileKind, (String, IconData)> get tileLabels => ukrainian
         TileKind.system: ('Система', Icons.monitor_heart_outlined),
         TileKind.battery: ('Батарея', Icons.battery_std_rounded),
         TileKind.volume: ('Громкость', Icons.volume_up_rounded),
+        TileKind.telegram: ('Telegram', Icons.send_rounded),
+        TileKind.gmail: ('Gmail', Icons.mail_outline_rounded),
+        TileKind.drive: ('Google Drive', Icons.cloud_outlined),
+        TileKind.agenda: ('Google Calendar', Icons.event_outlined),
         TileKind.calculator: ('Windows', Icons.apps_rounded),
       };
 List<String> get months => ukrainian
@@ -143,6 +155,9 @@ class TileData {
     required this.pocket,
     required this.lastFile,
     required this.copies,
+    this.telegramCount = 0,
+    this.telegramReady = false,
+    this.reminder = '',
     this.agentName = 'Codex',
     required this.recording,
   });
@@ -152,7 +167,9 @@ class TileData {
   final VoidCallback toggleTimer;
   final ValueChanged<TileKind> open;
   final String project, task, lastFile, agentName;
-  final int tasks, pocket, copies;
+  final int tasks, pocket, copies, telegramCount;
+  final bool telegramReady;
+  final String reminder;
   final bool recording;
 }
 
@@ -528,6 +545,26 @@ class LiveTile extends StatelessWidget {
         tall: tall,
       );
     final (heading, detail) = switch (k) {
+      TileKind.telegram => (
+        data.telegramReady
+            ? '${data.telegramCount}'
+            : tr('Подключить', 'Connect', 'Підключити'),
+        tr('Непрочитанные · чаты', 'Unread · chats', 'Непрочитані · чати'),
+      ),
+      TileKind.gmail => (
+        tr('Входящие', 'Inbox', 'Вхідні'),
+        tr('Найти письмо', 'Find email', 'Знайти лист'),
+      ),
+      TileKind.drive => (
+        tr('Мой диск', 'My Drive', 'Мій диск'),
+        tr('Найти файл', 'Find a file', 'Знайти файл'),
+      ),
+      TileKind.agenda => (
+        data.reminder.isEmpty
+            ? tr('События', 'Events', 'Події')
+            : data.reminder,
+        tr('Открыть календарь', 'Open calendar', 'Відкрити календар'),
+      ),
       TileKind.codex => (
         data.project.isEmpty ? data.agentName : data.project,
         data.task.isEmpty ? tr('Открыть сессии', 'Open sessions') : data.task,

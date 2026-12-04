@@ -48,7 +48,7 @@ void main() {
           events: events.stream,
         ),
       );
-      expect(shapes.last, [156.0, 48.0]);
+      expect(shapes.last, [156.0, 40.0]);
       await tester.tapAt(const Offset(190, 24));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
@@ -62,7 +62,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.expand_less_rounded));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
-      expect(shapes.last, [156.0, 48.0]);
+      expect(shapes.last, [156.0, 40.0]);
       events.add(const CodexEvent('a', CodexPhase.completed, 'Привет'));
       await tester.pump();
       await tester.pump();

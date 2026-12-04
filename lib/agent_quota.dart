@@ -13,15 +13,16 @@ class AgentQuota {
     final labels = <String>[];
     for (final w in windows) {
       if (!w.reset.isAfter(now)) continue;
-      final unit = w.minutes % 1440 == 0
-          ? '${w.minutes ~/ 1440}${english ? "d" : "д"}'
-          : w.minutes % 60 == 0
-          ? '${w.minutes ~/ 60}${english
+      final seconds = (w.reset.difference(now).inMilliseconds / 1000).ceil();
+      final unit = seconds >= 86400
+          ? '${(seconds / 86400).ceil()}${english ? "d" : "д"}'
+          : seconds >= 3600
+          ? '${(seconds / 3600).ceil()}${english
                 ? "h"
                 : l10n.ukrainian
                 ? "год"
                 : "ч"}'
-          : '${w.minutes}${english
+          : '${(seconds / 60).ceil()}${english
                 ? "m"
                 : l10n.ukrainian
                 ? "хв"

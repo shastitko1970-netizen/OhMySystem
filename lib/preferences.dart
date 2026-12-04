@@ -89,9 +89,12 @@ class IslandPreferences {
     this.copilotApp = '',
     this.horizontal = true,
     this.dropInfo = true,
+    this.quietAgent = true,
+    this.trackPeek = false,
     this.voiceBar = false,
     this.voice = const VoiceOptions(),
     this.agent = Assistant.codex,
+    this.backgroundAgents = const {},
     this.idleSeconds = 60,
     this.desktopStatus = true,
     this.startWithoutRepeat = false,
@@ -106,9 +109,16 @@ class IslandPreferences {
 
   final String accent, language, copilotApp;
   bool get english => language == 'en';
-  final bool launcherReady, launcherWin, horizontal, dropInfo, voiceBar;
+  final bool launcherReady,
+      launcherWin,
+      horizontal,
+      dropInfo,
+      quietAgent,
+      trackPeek,
+      voiceBar;
   final VoiceOptions voice;
   final Assistant agent;
+  final Set<Assistant> backgroundAgents;
   final int idleSeconds;
   final bool desktopStatus;
   final bool startWithoutRepeat;
@@ -142,9 +152,12 @@ class IslandPreferences {
     bool? launcherWin,
     bool? horizontal,
     bool? dropInfo,
+    bool? quietAgent,
+    bool? trackPeek,
     bool? voiceBar,
     VoiceOptions? voice,
     Assistant? agent,
+    Set<Assistant>? backgroundAgents,
     int? idleSeconds,
     bool? desktopStatus,
     bool? startWithoutRepeat,
@@ -169,9 +182,12 @@ class IslandPreferences {
     copilotApp: copilotApp ?? this.copilotApp,
     horizontal: horizontal ?? this.horizontal,
     dropInfo: dropInfo ?? this.dropInfo,
+    quietAgent: quietAgent ?? this.quietAgent,
+    trackPeek: trackPeek ?? this.trackPeek,
     voiceBar: voiceBar ?? this.voiceBar,
     voice: voice ?? this.voice,
     agent: agent ?? this.agent,
+    backgroundAgents: backgroundAgents ?? this.backgroundAgents,
     accent: resetColors ? 'mint' : accent ?? this.accent,
     idleSeconds: idleSeconds ?? this.idleSeconds,
     desktopStatus: desktopStatus ?? this.desktopStatus,
@@ -232,9 +248,17 @@ class IslandPreferences {
             : '',
         horizontal: data['horizontal'] != false,
         dropInfo: data['dropInfo'] != false,
+        quietAgent: data['quietAgent'] != false,
+        trackPeek: data['trackPeek'] == true,
         voiceBar: data['voiceBar'] == true,
         voice: VoiceOptions.read(data['voice']),
         agent: Assistant.read(data['agent']),
+        backgroundAgents: {
+          for (final a in Assistant.values)
+            if (data['backgroundAgents'] is List &&
+                (data['backgroundAgents'] as List).contains(a.name))
+              a,
+        },
         desktopStatus: data['desktopStatus'] != false,
         startWithoutRepeat: data['startWithoutRepeat'] == true,
         clipboardEnabled: data['clipboardEnabled'] == true,
@@ -293,9 +317,12 @@ class IslandPreferences {
           'copilotApp': copilotApp,
           'horizontal': horizontal,
           'dropInfo': dropInfo,
+          'quietAgent': quietAgent,
+          'trackPeek': trackPeek,
           'voiceBar': voiceBar,
           'voice': voice.toJson(),
           'agent': agent.name,
+          'backgroundAgents': [for (final a in backgroundAgents) a.name],
           'desktopStatus': desktopStatus,
           'startWithoutRepeat': startWithoutRepeat,
           'clipboardEnabled': clipboardEnabled,

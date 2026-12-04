@@ -53,6 +53,10 @@ These are design targets. No live mailbox, cloud files or messages are loaded by
 | Telegram | Unread dialogs → open a thread → confirm a reply | [TDLib](https://core.telegram.org/tdlib) with a [registered application](https://core.telegram.org/api/obtaining_api_id) and separate sign-in. Do not reuse Telegram Desktop session data. |
 | ChatGPT and Dots | Open [Dots](https://chatgpt.com/dots), paste a task and read its response in ChatGPT | [OpenAI documents Dots and connected apps](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot). No public API to read a personal Dot's threads was identified. An API conversation created by OMS would be independent. |
 
+### Manual Dots exchange · 0.6.10 Experimental
+
+Launcher → Ctrl+B → ChatGPT Dots prepares a task with a reference. The browser opens the fixed Dots URL without your message in the URL. Review and paste the task in ChatGPT. Copy the response with its original reference and import it from the same OMS command. The last reference persists per command. Check the text before creating a note. No connected service is polled for responses.
+
 ### An optional return path for Dots
 
 A shared Notion page could act as an explicit exchange point if your Dot and OMS both have the necessary permissions. Give a task a unique reference, ask the Dot to save its result there and show a link to the updated page in OMS. Label the content as a Notion page, verify its source and show the edit time. No automatic execution of instructions from the page. This needs a real account test and does not expose private ChatGPT conversations.

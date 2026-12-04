@@ -52,6 +52,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   bool hotkey = false;
   String issue = '';
   final visited = <int>{};
+  int sessionRevision = 0;
   @override
   void initState() {
     super.initState();
@@ -74,6 +75,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   }
 
   void changed() {
+    if (widget.section.value == 0 && widget.journal.requested != null)
+      sessionRevision++;
     FocusManager.instance.primaryFocus?.unfocus(
       disposition: UnfocusDisposition.previouslyFocusedChild,
     );
@@ -403,6 +406,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                                       ? const SizedBox.shrink()
                                       : switch (i) {
                                           0 => SessionBoard(
+                                            key: ValueKey(sessionRevision),
                                             journal: widget.journal,
                                             colors: c,
                                           ),
@@ -415,6 +419,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                                           ),
                                           2 => Notebook(colors: c),
                                           5 => Projects(
+                                            onSession: () =>
+                                                widget.section.value = 0,
                                             colors: c,
                                             journal: widget.journal,
                                           ),

@@ -1043,7 +1043,7 @@ class _ClipboardPanelState extends State<ClipboardPanel> {
                     ),
                     icon(
                       tr('Только закреплённые', 'Pinned only'),
-                      pinned ? Icons.star_rounded : Icons.star_outline_rounded,
+                      pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
                       () {
                         pinned = !pinned;
                         reset();

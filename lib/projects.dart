@@ -18,7 +18,13 @@ Uri? projectPreview(String address) {
 }
 
 class Projects extends StatefulWidget {
-  const Projects({super.key, required this.colors, required this.journal});
+  final VoidCallback? onSession;
+  const Projects({
+    this.onSession,
+    super.key,
+    required this.colors,
+    required this.journal,
+  });
   final IslandColors colors;
   final SessionJournal journal;
   @override
@@ -294,10 +300,37 @@ class _ProjectsState extends State<Projects> {
                             )
                             .length >
                         1;
-                    final session = duplicate
-                        ? null
-                        : widget.journal.projectSession(title);
-                    final link = codexThreadUri(session?.thread);
+                    final sessions = widget.journal.projectAgents(title);
+                    if (!duplicate && sessions.isNotEmpty)
+                      return Column(
+                        children: [
+                          for (final item in sessions)
+                            ListTile(
+                              dense: true,
+                              tileColor: c.panel,
+                              leading: Icon(Icons.terminal, color: c.accent),
+                              title: Text(
+                                '${item.agent} · ${tr("Последняя сессия", "Latest session", "Остання сесія")}',
+                              ),
+                              subtitle: Text(item.status),
+                              trailing: Icon(
+                                item.thread == null
+                                    ? Icons.history
+                                    : Icons.open_in_new,
+                              ),
+                              onTap: () {
+                                final uri = codexThreadUri(item.thread);
+                                if (uri != null) {
+                                  run(() => openCodexThread(uri));
+                                } else {
+                                  widget.journal.requested = item.id;
+                                  widget.onSession?.call();
+                                }
+                              },
+                            ),
+                        ],
+                      );
+
                     return ListTile(
                       dense: true,
                       tileColor: c.panel,
@@ -316,19 +349,8 @@ class _ProjectsState extends State<Projects> {
                                 'Ambiguous folder name',
                                 'Однакові назви папок',
                               )
-                            : session?.status ??
-                                  tr(
-                                    'Нет сессий',
-                                    'No sessions',
-                                    'Немає сесій',
-                                  ),
+                            : tr('Нет сессий', 'No sessions', 'Немає сесій'),
                       ),
-                      trailing: link == null
-                          ? null
-                          : const Icon(Icons.open_in_new),
-                      onTap: link == null
-                          ? null
-                          : () => run(() => openCodexThread(link)),
                     );
                   },
                 ),

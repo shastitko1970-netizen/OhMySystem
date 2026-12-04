@@ -31,10 +31,10 @@ void main() {
   });
   test('remaining quota follows actual window, reset and freshness', () {
     final quota = AgentQuota.parse(sample(), now)!;
-    expect(quota.label(now, english: true), '7d 88%  ·  5h 1%');
+    expect(quota.label(now, english: true), '1h 88%  ·  1m 1%');
     expect(
       quota.label(now.add(const Duration(minutes: 1)), english: false),
-      '7д 88%',
+      '59м 88%',
     );
     expect(
       quota.label(now.add(const Duration(minutes: 20)), english: false),
@@ -54,7 +54,7 @@ void main() {
       }
       expect(
         AgentQuota.parse(sample(used: 101), now)!.label(now, english: true),
-        '5h 1%',
+        '1m 1%',
       );
     },
   );

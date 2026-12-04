@@ -70,8 +70,10 @@ class GoogleSearch extends StatefulWidget {
     this.c,
     this.back,
     this.settings, {
+    this.command,
     super.key,
   });
+  final ValueChanged<String>? command;
   final GooglePart initial;
   final IslandColors c;
   final VoidCallback back;
@@ -402,6 +404,22 @@ class _GoogleSearchState extends State<GoogleSearch> {
                   style: TextStyle(color: c.muted, fontSize: 12),
                 ),
                 const Spacer(),
+                if (widget.command != null && row != null)
+                  IconButton(
+                    tooltip: tr(
+                      'В конструктор команд',
+                      'Use in command builder',
+                      'У конструктор команд',
+                    ),
+                    icon: Icon(
+                      Icons.auto_awesome_outlined,
+                      color: c.accent,
+                      size: 18,
+                    ),
+                    onPressed: () => widget.command!(
+                      '${row!["title"]}\n${row!["sub"]}\n\n${full ?? row!["body"]}',
+                    ),
+                  ),
                 if (part == GooglePart.gmail)
                   TextButton(
                     onPressed: row == null ? null : () => open(),

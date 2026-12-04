@@ -499,12 +499,6 @@ class _SettingsState extends State<SettingsPanel> {
       setState(() => hint = '');
       widget.change(widget.prefs.copyWith(agent: v));
     }, (v) => v.label),
-    caption(
-      tr(
-        'Отслеживается выбранный агент. Прошлые задачи остаются в сессиях.',
-        'Monitor one agent at a time. Past tasks remain in Sessions.',
-      ),
-    ),
     row(
       agent.label,
       Icon(
@@ -555,6 +549,18 @@ class _SettingsState extends State<SettingsPanel> {
         ],
       ),
     ],
+    caption(
+      tr(
+        'В таблетке показан основной агент. Выберите дополнительные источники для сессий и проектов.',
+        'The pill follows the primary agent. Add other sources to Sessions and Projects.',
+        'Крапля показує основного агента. Додайте інші джерела до сесій і проєктів.',
+      ),
+    ),
+    Wrap(spacing:6,runSpacing:6,children:[for(final a in Assistant.values)if(a!=agent)
+      FilterChip(label:Text(a.label),selected:widget.prefs.backgroundAgents.contains(a),selectedColor:c.accent.withValues(alpha:.22),onSelected:(on){
+        final values={...widget.prefs.backgroundAgents};if(on){values.add(a);}else{values.remove(a);}
+        widget.change(widget.prefs.copyWith(backgroundAgents:values));
+      })]),
     if (agent == Assistant.codex)
       toggle(
         tr('Все проекты Codex', 'All Codex projects'),
@@ -1119,15 +1125,19 @@ class _SettingsState extends State<SettingsPanel> {
       icon:Icons.power_settings_new_rounded,sub:failed?tr('Ошибка автозапуска. Нажмите для повтора','Startup unavailable. Click to retry','Помилка автозапуску. Натисніть для повтору'):null);
     }),
     toggle(
-      tr('Лимиты в капле', 'Limits in the drop'),
+      tr('Сворачивать при работе агента','Collapse while agents work','Згортати під час роботи агента'),widget.prefs.quietAgent,()=>widget.change(widget.prefs.copyWith(quietAgent:!widget.prefs.quietAgent)),icon:Icons.bubble_chart_outlined,
+    ),
+    toggle(tr('Показывать смену трека','Show track changes','Показувати зміну треку'),widget.prefs.trackPeek,()=>widget.change(widget.prefs.copyWith(trackPeek:!widget.prefs.trackPeek)),icon:Icons.music_note_rounded),
+    toggle(
+      tr('Сводка в капле', 'Live drop', 'Зведення в краплі'),
       widget.prefs.dropInfo,
       () => widget.change(
         widget.prefs.copyWith(dropInfo: !widget.prefs.dropInfo),
       ),
       icon: Icons.timelapse_rounded,
       sub: tr(
-        'Остаток Codex за каждый период. Без свежих данных — часы.',
-        'Remaining Codex quota by window. Shows the time without recent data.',
+        'Задачи, фокус и остаток Codex со временем до сброса.',
+        'Tasks, focus and remaining Codex quota with time until reset.', 'Завдання, фокус і залишок Codex із часом до скидання.',
       ),
     ),
     toggle(

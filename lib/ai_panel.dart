@@ -12,6 +12,7 @@ class ActionPanel extends StatefulWidget {
     super.key,
     required this.dir,
     this.transcript,
+    this.builder,
     this.client,
     this.colors = const IslandColors(),
     required this.source,
@@ -22,6 +23,7 @@ class ActionPanel extends StatefulWidget {
   });
   final Future<String?> Function()? transcript;
   final OmsAi? client;
+  final ValueChanged<String>? builder;
   final IslandColors colors;
   final Directory? dir;
   final String source, scope;
@@ -545,6 +547,53 @@ class _Actions extends State<ActionPanel> {
                       child: ListView(
                         padding: const EdgeInsets.all(8),
                         children: [
+                          if (widget.builder != null)
+                            Tooltip(
+                              message:
+                                  tr(
+                                    'Мои команды',
+                                    'My commands',
+                                    'Мої команди',
+                                  ) +
+                                  '  Ctrl+B',
+                              child: InkWell(
+                                onTap: busy
+                                    ? null
+                                    : () => widget.builder!(
+                                        answer.isEmpty ? input.text : answer,
+                                      ),
+                                borderRadius: BorderRadius.circular(10),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                    horizontal: 10,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.add_rounded,
+                                        size: 18,
+                                        color: c.accent,
+                                      ),
+                                      if (!narrow) ...[
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            tr(
+                                              'Мои команды',
+                                              'My commands',
+                                              'Мої команди',
+                                            ),
+                                            style: TextStyle(color: c.accent),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                           for (int i = 0; i < 8; i++)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 4),

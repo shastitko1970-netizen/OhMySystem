@@ -194,7 +194,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       40 -
       extraWidth / 2 +
       (40 - expandedWidth / 2 + (portraitWidth + 8) / 2) * progress.value;
-  double get faceY => 34 + 76 * progress.value;
+  double get faceY => 30 + 80 * progress.value;
   double get pinnedHeight => prefs.pins.isEmpty || sideWidth > 0
       ? 0
       : prefs.pins.length == 3
@@ -303,6 +303,15 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       if (playback.error || current == lastTrack) return;
       if (current != null) {
         if (!expanded && sleep.isDismissed && lastTrack == null) arm();
+        if (prefs.trackPeek &&
+            lastTrack != null &&
+            !expanded &&
+            !editor &&
+            sleep.isCompleted) {
+          wake();
+          idle?.cancel();
+          idle = Timer(const Duration(seconds: 4), settle);
+        }
         react(video ? MascotEvent.video : MascotEvent.track);
       } else if (track != null) {
         react(MascotEvent.pause);
@@ -324,6 +333,13 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   bool doneNotice = false;
   void showComment(String message, String id, {bool done = false}) {
     if (!done && doneNotice && !notice.isDismissed) return;
+    if (!expanded && !editor) {
+      wake();
+      if (prefs.quietAgent && !hovering && prefs.idleSeconds > 0) {
+        idle?.cancel();
+        idle = Timer(const Duration(seconds: 9), settle);
+      }
+    }
     snippetId = id;
     doneNotice = done;
     if (done) hideHud();
@@ -400,6 +416,21 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   void openTile(TileKind kind) {
+    if (kind == TileKind.telegram) {
+      openTelegram();
+      return;
+    }
+    if (kind == TileKind.gmail ||
+        kind == TileKind.drive ||
+        kind == TileKind.agenda) {
+      selectedGoogle = kind == TileKind.gmail
+          ? GooglePart.gmail
+          : kind == TileKind.drive
+          ? GooglePart.drive
+          : GooglePart.calendar;
+      openSettings(9);
+      return;
+    }
     if (isUtilityTile(kind)) {
       openUtilityTile(kind);
       return;
@@ -463,6 +494,19 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       return googleLookup(await googleApi(), call.arguments as List);
     if (call.method == 'telegram')
       return telegram.handle(call.arguments as List);
+    if (call.method == 'recipe') {
+      final args = call.arguments as List;
+      if (args.first == 'voice') return voice.original;
+      if (args.first == 'thread')
+        return journal.threadFor(journal.latestFor(Assistant.codex)?.id);
+      if (args.first == 'note' &&
+          args.last is String &&
+          (args.last as String).trim().isNotEmpty) {
+        await const NotebookStore().addVoice(args.last);
+        return 'ok';
+      }
+      throw ArgumentError();
+    }
     if (call.method == 'voiceOriginal') return voice.original;
     if (call.method == 'private' || call.method == 'copyPrivate') {
       final copy = call.method == 'copyPrivate';
@@ -835,6 +879,43 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   String get agentName => prefs.agent.label;
   bool get external => prefs.agent != Assistant.codex;
   final lastSignal = ValueNotifier<DateTime?>(null);
+  final background =
+      <
+        Assistant,
+        ({AgentFeed? feed, StreamSubscription<CodexEvent> subscription})
+      >{};
+  void syncBackground({bool stop = false}) {
+    final wanted = <Assistant>{
+      if (!stop && widget.save != null) ...prefs.backgroundAgents,
+    }..remove(prefs.agent);
+    for (final a in background.keys.toList()) {
+      if (wanted.contains(a)) continue;
+      final reader = background.remove(a)!;
+      reader.feed?.close();
+      unawaited(reader.subscription.cancel());
+      if (!stop) journal.detachAgent(a);
+    }
+    for (final a in wanted) {
+      if (background.containsKey(a)) continue;
+      final feed = a == Assistant.codex ? null : AgentFeed(a);
+      final events =
+          feed?.listen() ??
+          (prefs.desktopStatus ? widget.activity?.call() : null);
+      if (events == null) continue;
+      background[a] = (
+        feed: feed,
+        subscription: events.listen((e) {
+          if (mounted &&
+              prefs.backgroundAgents.contains(a) &&
+              prefs.agent != a &&
+              e.quota == null &&
+              Assistant.forTask(e.id) == a)
+            journal.record(e);
+        }),
+      );
+    }
+  }
+
   AgentFeed? agentFeed;
   void monitor() {
     agentFeed?.close();
@@ -962,9 +1043,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     }
     final eventChange = prefs.events != value.events;
     final pinChange = prefs.pins != value.pins;
+    final previous = prefs.agent;
     setState(() => prefs = value);
+    syncBackground();
     if (switched) {
-      journal.detachActive();
+      journal.detachAgent(previous);
       active.clear();
       summaries.clear();
       history.clear();
@@ -1009,7 +1092,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     if (editor) return;
     if (expanded) {
       idle = Timer(const Duration(seconds: 20), () => toggle(automatic: true));
-    } else if (!busy &&
+    } else if ((!busy || prefs.quietAgent) &&
         motion.isDismissed &&
         (!hovering || autoCollapsed) &&
         prefs.idleSeconds > 0) {
@@ -1269,7 +1352,21 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             );
           unread = !expanded || !codex || editor || media;
       }
-      wake();
+      if (event.phase != CodexPhase.started || !prefs.quietAgent) {
+        wake();
+      }
+      if (prefs.quietAgent &&
+          !expanded &&
+          !editor &&
+          !hovering &&
+          prefs.idleSeconds > 0 &&
+          sleep.isDismissed) {
+        idle?.cancel();
+        idle = Timer(
+          Duration(seconds: event.phase == CodexPhase.started ? 4 : 9),
+          settle,
+        );
+      }
       if (!expanded) {
         settings = false;
         media = false;
@@ -1389,8 +1486,17 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       }
     });
     if (prefs.desktopStatus || external) monitor();
+    syncBackground();
     subscription = widget.events.listen(
-      onCodex,
+      (e) {
+        if (external &&
+            prefs.backgroundAgents.contains(Assistant.codex) &&
+            e.quota == null) {
+          journal.record(e);
+        } else {
+          onCodex(e);
+        }
+      },
       onDone: () {
         if (mounted) setState(() => readerOffline = true);
       },
@@ -1449,7 +1555,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         (156 +
         (expandedWidth - 156) * progress.value -
         (prefs.dropInfo
-                ? 12
+                ? -32
                 : playing || tgCount > 0
                 ? 80
                 : 110) *
@@ -1459,13 +1565,14 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       (normal + (336 - normal) * hudT * (1 - progress.value) * (1 - d)) *
               (1 - t) +
           sheetWidth * t,
-      (48 +
-                  (152 + shelfHeight + pinnedHeight) * progress.value -
+      (40 +
+                  8 * hudT * (1 - progress.value) * (1 - d) +
+                  (160 + shelfHeight + pinnedHeight) * progress.value -
                   (prefs.dropInfo
-                          ? 20
+                          ? 12
                           : playing || tgCount > 0
-                          ? 26
-                          : 34) *
+                          ? 18
+                          : 26) *
                       d +
                   stretch * 3) *
               (1 - t) +
@@ -1508,6 +1615,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     idle?.cancel();
     watchOutside(stop: true);
     hideSignal?.cancel();
+    syncBackground(stop: true);
     telegram.removeListener(telegramChanged);
     googleReminder.removeListener(calendarChanged);
     stopReminders();
@@ -1685,15 +1793,40 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
 
   Widget dropStatus() {
     final limit = quota?.label(now, english: english);
-    final text = limit ?? clockLabel(now.hour, now.minute);
+    final text =
+        limit ??
+        (timer.running || busy ? '' : clockLabel(now.hour, now.minute));
     return SizedBox(
-      width: 126,
-      height: 18,
+      width: 172,
+      height: 20,
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: const BoxDecoration(
+                color: Color(0xfffff6e8),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
+            if (busy)
+              Text(
+                '$agentName ×${active.length}  ',
+                style: TextStyle(
+                  color: accent,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            if (timer.running)
+              Text(
+                '${timer.label}  ',
+                style: TextStyle(color: ink, fontSize: 12),
+              ),
             if (tgCount > 0) ...[
               Icon(Icons.send_rounded, size: 12, color: accent),
               Text(' $tgCount  ', style: TextStyle(color: ink, fontSize: 11)),
@@ -2504,6 +2637,15 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   void openPin(TileKind k) {
+    if (const {
+      TileKind.gmail,
+      TileKind.drive,
+      TileKind.agenda,
+      TileKind.telegram,
+    }.contains(k)) {
+      openTile(k);
+      return;
+    }
     if (isUtilityTile(k)) {
       openUtilityTile(k);
       return;
@@ -2546,6 +2688,9 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     pocket: pocket.items.length,
     lastFile: pocket.items.lastOrNull?.name ?? '',
     copies: clips.items.length,
+    telegramCount: tgCount,
+    telegramReady: telegram.ready,
+    reminder: googleReminder.value,
     recording: clips.enabled,
   );
   String pinnedNote = '';
@@ -2970,7 +3115,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               final t = progress.value;
               final d = drop;
               final y = 10 * (1 - d);
-              final faceWidth = 44 + (portraitWidth - 48) * t;
+              final faceWidth = 35 + (portraitWidth - 39) * t;
               final faceHeight = faceWidth * 40 / 48;
               final small =
                   (1 - t / 0.48).clamp(0.0, 1.0) * (1 - d * 3).clamp(0.0, 1.0);
@@ -2997,7 +3142,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                   children: [
                     if (small > 0)
                       Positioned(
-                        top: y,
+                        top: y - 4,
                         width: tgAlert
                             ? 156 + extraWidth
                             : 156 +

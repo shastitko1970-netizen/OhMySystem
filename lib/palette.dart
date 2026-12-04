@@ -1,3 +1,5 @@
+import 'command_studio.dart';
+import 'ai_actions.dart';
 import 'telegram_panel.dart';
 import 'ai_panel.dart';
 import 'google_search.dart';
@@ -73,15 +75,31 @@ class _HostState extends State<_Host> {
           IslandColors.fromJson(Map<String, dynamic>.from(args[3] as Map)) ??
           const IslandColors();
       unawaited(custom.load());
-      page.value = PaletteScreen(
-        key: ValueKey(token),
-        controller: controller,
-        custom: custom,
-        calculator: calculator,
-        colors: colors,
-        agent: args[1],
-        hasTask: args[2],
-        close: () => _window.invokeMethod<void>('hide'),
+      page.value = Theme(
+        data: theme.copyWith(
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: colors.accent,
+            brightness: ThemeData.estimateBrightnessForColor(colors.background),
+            primary: colors.accent,
+            onPrimary: colors.background,
+            surface: colors.panel,
+            onSurface: colors.text,
+          ),
+          textSelectionTheme: TextSelectionThemeData(
+            cursorColor: colors.accent,
+            selectionColor: colors.accent.withValues(alpha: .3),
+          ),
+        ),
+        child: PaletteScreen(
+          key: ValueKey(token),
+          controller: controller,
+          custom: custom,
+          calculator: calculator,
+          colors: colors,
+          agent: args[1],
+          hasTask: args[2],
+          close: () => _window.invokeMethod<void>('hide'),
+        ),
       );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && token == version) _window.invokeMethod<void>('painted');
@@ -166,6 +184,34 @@ class _PaletteState extends State<PaletteScreen> {
       failed = false;
   String filter = 'all';
   bool tg = false;
+  String recipeId = '';
+  List<LauncherEntry> recipes = [];
+  Future<void> reloadRecipes() async {
+    try {
+      final prefs = SearchPrefs(custom.directory);
+      await prefs.read();
+      if (!mounted) return;
+      recipes = [
+        for (final r in Recipe.read(prefs.data))
+          LauncherEntry(
+            'recipe:${r.id}',
+            r.name,
+            Icons.auto_awesome_outlined,
+            CommandGroup.island,
+            'AI',
+          ),
+      ];
+      updated();
+    } catch (_) {
+      /* Built-in actions remain available if local preferences are unavailable. */
+    }
+  }
+
+  void studio([String id = '', String? value]) {
+    recipeId = id;
+    openPanel('studio', value);
+  }
+
   GooglePart? google;
   bool preview = false;
   String? panel, source;
@@ -214,6 +260,7 @@ class _PaletteState extends State<PaletteScreen> {
   void initState() {
     super.initState();
     items = [];
+    unawaited(reloadRecipes());
     host.addListener(updated);
     custom.addListener(updated);
     unawaited(host.refresh());
@@ -261,7 +308,23 @@ class _PaletteState extends State<PaletteScreen> {
     final ranked = fileMode
         ? <LauncherEntry>[]
         : _ranking ??= rankCommands(
-            _catalog ??= [...custom.entries, ...builtins, ...host.apps],
+            _catalog ??= [
+              ...custom.entries,
+              ...builtins,
+              ...recipes,
+              LauncherEntry(
+                'studio',
+                tr(
+                  'Конструктор ИИ-команд',
+                  'AI command builder',
+                  'Конструктор ШІ-команд',
+                ),
+                Icons.tune_rounded,
+                CommandGroup.island,
+                'AI commands recipes команды команди',
+              ),
+              ...host.apps,
+            ],
             q,
             host.recent,
           );
@@ -436,6 +499,11 @@ class _PaletteState extends State<PaletteScreen> {
       ),
     ('ai', 'AI Actions', Icons.auto_awesome_outlined),
     (
+      'builder',
+      tr('Мои команды', 'My commands', 'Мої команди'),
+      Icons.tune_rounded,
+    ),
+    (
       'manage',
       tr('Настроить поиск', 'Customize Launcher', 'Налаштувати пошук'),
       Icons.tune,
@@ -463,6 +531,14 @@ class _PaletteState extends State<PaletteScreen> {
 
   Future<void> execute(LauncherEntry e, [String mode = 'run']) async {
     if (pending) return;
+    if (mode == 'run' && (e.id == 'studio' || e.id.startsWith('recipe:'))) {
+      studio(e.id == 'studio' ? '' : e.id.substring(7), '');
+      return;
+    }
+    if (mode == 'builder') {
+      studio('', detail[e.id] ?? e.title);
+      return;
+    }
     if (mode == 'ai') {
       openPanel('ai', detail[e.id] ?? e.title);
       return;
@@ -609,9 +685,12 @@ class _PaletteState extends State<PaletteScreen> {
           LogicalKeyboardKey.keyP,
           LogicalKeyboardKey.keyD,
           LogicalKeyboardKey.keyJ,
+          LogicalKeyboardKey.keyB,
         ].contains(k)) {
       if (e is KeyDownEvent) {
-        if (k == LogicalKeyboardKey.keyP) {
+        if (k == LogicalKeyboardKey.keyB) {
+          studio();
+        } else if (k == LogicalKeyboardKey.keyP) {
           setState(() => preview = !preview);
         } else {
           openPanel(k == LogicalKeyboardKey.keyD ? 'saved' : 'ai');
@@ -1456,9 +1535,31 @@ class _PaletteState extends State<PaletteScreen> {
           await widget.close();
           await _api.invokeMethod('command', 'service:${part.name}');
         },
+        command: (v) {
+          google = null;
+          studio('', v);
+        },
+      );
+    if (panel == 'studio')
+      return CommandStudio(
+        colors: c,
+        dir: custom.directory,
+        initial: recipeId,
+        source: source ?? q,
+        close: () {
+          setState(() {
+            panel = null;
+            source = null;
+          });
+          unawaited(reloadRecipes());
+          focus();
+        },
+        search: (q) => restore(q, 'all'),
+        bridge: (op, value) => _api.invokeMethod<String>('recipe', [op, value]),
       );
     if (panel != null)
       return ActionPanel(
+        builder: (value) => studio('', value),
         transcript: () => _api.invokeMethod<String>('voiceOriginal'),
         colors: c,
         dir: custom.directory,

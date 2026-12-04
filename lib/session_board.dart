@@ -234,6 +234,26 @@ class SessionJournal extends ChangeNotifier {
         : (title: item.title, status: item.status, id: item.id);
   }
 
+  List<({String agent, String status, String? thread, String id})>
+  projectAgents(String name) {
+    final matches =
+        _tasks.values
+            .where((t) => t.project?.toLowerCase() == name.toLowerCase())
+            .toList()
+          ..sort((a, b) => b.updated.compareTo(a.updated));
+    final seen = <Assistant>{};
+    return [
+      for (final t in matches)
+        if (seen.add(t.agent))
+          (
+            agent: t.agent.label,
+            status: t.status,
+            id: t.id,
+            thread: t.agent == Assistant.codex ? threadFor(t.id) : null,
+          ),
+    ];
+  }
+
   ({String status, String? thread})? projectSession(String name) {
     _Task? found;
     for (final t in _tasks.values) {
@@ -474,6 +494,13 @@ class SessionJournal extends ChangeNotifier {
   }
 
   /// The main activity clock calls this after 30 minutes without updates.
+  void detachAgent(Assistant a) {
+    for (final t in _tasks.values) {
+      if (t.active && t.agent == a) t.detached = true;
+    }
+    _changed();
+  }
+
   void detachActive() {
     for (final t in _tasks.values) {
       if (t.active) t.detached = true;

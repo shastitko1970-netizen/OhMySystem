@@ -24,7 +24,11 @@ void main() {
   late StreamController<CodexEvent> events;
   final shapes = <List>[];
   final changes = <IslandPreferences>[];
-  Future<void> launch(WidgetTester tester, {int seconds = 15}) async {
+  Future<void> launch(
+    WidgetTester tester, {
+    int seconds = 15,
+    bool quiet = true,
+  }) async {
     tester.view.physicalSize = const Size(380, 210);
     tester.view.devicePixelRatio = 1;
     shapes.clear();
@@ -44,6 +48,7 @@ void main() {
           language: 'ru',
           idleSeconds: seconds,
           dropInfo: false,
+          quietAgent: quiet,
         ),
         save: (v) async {
           changes.add(v);
@@ -142,6 +147,34 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('quiet work stays in the drop until a fresh comment arrives', (
+    tester,
+  ) async {
+    await launch(tester);
+    await tester.pump(const Duration(seconds: 16));
+    await animate(tester);
+    events.add(const CodexEvent('quiet', CodexPhase.started));
+    await animate(tester);
+    expect(shapes.last, [46.0, 14.0, 1.0]);
+    events.add(
+      CodexEvent(
+        'quiet',
+        CodexPhase.progress,
+        '',
+        DateTime.now(),
+        true,
+        null,
+        'Update',
+        null,
+        true,
+      ),
+    );
+    await animate(tester);
+    await animate(tester);
+    expect(shapes.last[1], 40.0);
+    await finish(tester);
+  });
+
   testWidgets('continuous music sleeps and the next song keeps the live drop', (
     tester,
   ) async {
@@ -197,7 +230,7 @@ void main() {
     tester.view.physicalSize = const Size(500, 500);
     await animate(tester);
     await animate(tester);
-    expect(shapes.last, [260.0, 48.0]);
+    expect(shapes.last, [260.0, 40.0]);
     expect(mascot(tester).playing, isTrue);
     final track = mascot(tester).signal;
     expect(track?.event, MascotEvent.track);
@@ -233,7 +266,7 @@ void main() {
     expect(find.text('Codex работает'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.expand_less_rounded));
     await animate(tester);
-    expect(shapes.last, [336.0, 48.0]);
+    expect(shapes.last, [336.0, 40.0]);
     expect(focus, findsOneWidget);
     expect(miniToggle, findsOneWidget);
     events.add(
@@ -252,7 +285,7 @@ void main() {
     await animate(tester);
     // The idle pill no longer schedules continuous frames. Start the event ticker.
     await tester.pump(const Duration(milliseconds: 500));
-    expect(shapes.last, [500.0, 48.0]);
+    expect(shapes.last, [500.0, 40.0]);
     expect(find.text('Проверяю работу'), findsOneWidget);
     expect(miniToggle, findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('mini-open')));
@@ -271,7 +304,7 @@ void main() {
     expect(task, findsOneWidget);
     await tester.tap(find.byIcon(Icons.expand_less_rounded));
     await animate(tester);
-    expect(shapes.last, [232.0, 48.0]);
+    expect(shapes.last, [232.0, 40.0]);
     await finish(tester);
   });
 
@@ -325,14 +358,14 @@ void main() {
   testWidgets(
     'Codex progress wakes the island and keeps parallel turns separate',
     (tester) async {
-      await launch(tester);
+      await launch(tester, quiet: false);
       await tester.pump(const Duration(seconds: 16));
       await animate(tester);
       expect(shapes.last, [46.0, 14.0, 1.0]);
       events.add(const CodexEvent('first', CodexPhase.started));
       await animate(tester);
       await animate(tester);
-      expect(shapes.last, [156.0, 48.0]);
+      expect(shapes.last, [156.0, 40.0]);
       expect(
         find.byWidgetPredicate(
           (w) =>
@@ -343,7 +376,7 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 17));
       await animate(tester);
-      expect(shapes.last, [156.0, 48.0]);
+      expect(shapes.last, [156.0, 40.0]);
       await tester.tapAt(const Offset(190, 34));
       await animate(tester);
       expect(find.text('Codex работает'), findsOneWidget);
@@ -428,7 +461,7 @@ void main() {
     final face = find.byType(IslandMascot);
     final original = tester.state(face);
     final compact = tester.getRect(marker);
-    expect(compact.width, 44);
+    expect(compact.width, 35);
     await tester.tap(find.byIcon(Icons.expand_more_rounded));
     await animate(tester);
     final portrait = tester.getRect(marker);
@@ -459,10 +492,10 @@ void main() {
     await mouse.addPointer(location: const Offset(190, 5));
     await mouse.moveTo(const Offset(190, 6));
     await animate(tester);
-    expect(shapes.last, [156.0, 48.0]);
+    expect(shapes.last, [156.0, 40.0]);
     expect(mascot(tester).signal?.event, MascotEvent.wake);
     await tester.pump(const Duration(seconds: 20));
-    expect(shapes.last, [156.0, 48.0]);
+    expect(shapes.last, [156.0, 40.0]);
     await mouse.moveTo(const Offset(-5, -5));
     await tester.pump(const Duration(seconds: 16));
     await animate(tester);
@@ -470,7 +503,7 @@ void main() {
     events.add(const CodexEvent('a', CodexPhase.completed, 'Приватный текст'));
     await animate(tester);
     await animate(tester);
-    expect(shapes.last, [156.0, 48.0]);
+    expect(shapes.last, [156.0, 40.0]);
     expect(find.text('Приватный текст'), findsNothing);
     expect(find.byIcon(Icons.mark_chat_unread_rounded), findsOneWidget);
     await mouse.removePointer();
@@ -490,9 +523,9 @@ void main() {
       expect(shapes.last, [380.0, 200.0]);
       await tester.pump(const Duration(seconds: 1));
       await animate(tester);
-      expect(shapes.last, [156.0, 48.0]);
+      expect(shapes.last, [156.0, 40.0]);
       await tester.pump(const Duration(seconds: 14));
-      expect(shapes.last, [156.0, 48.0]);
+      expect(shapes.last, [156.0, 40.0]);
       await tester.pump(const Duration(seconds: 1));
       await animate(tester);
       expect(shapes.last, [46.0, 14.0, 1.0]);
@@ -509,10 +542,10 @@ void main() {
     await animate(tester);
     await tester.pump(const Duration(seconds: 20));
     await animate(tester);
-    expect(shapes.last, [156.0, 48.0]);
+    expect(shapes.last, [156.0, 40.0]);
     await tester.pump(const Duration(minutes: 5));
     await animate(tester);
-    expect(shapes.last, [156.0, 48.0]);
+    expect(shapes.last, [156.0, 40.0]);
     await finish(tester);
   });
 
@@ -638,7 +671,7 @@ void main() {
     expect(find.byIcon(Icons.push_pin), findsNothing);
     await tester.pump(const Duration(seconds: 8));
     await animate(tester);
-    expect(shapes.last.first, 156);
+    expect(shapes.last, [46.0, 14.0, 1.0]);
     events.add(
       CodexEvent(
         't',
