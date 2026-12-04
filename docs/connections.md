@@ -7,11 +7,17 @@
 3. Restart OMS, open Settings → Services, choose the services and sign in with Google. Testing mode may require a new sign-in after seven days. Disconnect clears the local grant and attempts remote revocation.
 4. Gmail reads up to ten threads per search, defaulting to unread inbox messages. It shows plain text or snippets for HTML-only messages. Drafts are saved to OMS Notes, never sent. Calendar lists up to twenty events in your primary calendar. Optional reminders check every three minutes. Review the local time and title before creating a 30-minute event from mail. Drive lists up to twenty files by metadata. Linking a file replaces the project's previous Drive link. The name and URL remain in the local project JSON after disconnect.
 
+## Notion sync
+
+1. In [Notion developer settings](https://www.notion.so/my-integrations), create an internal connection with Read, Insert and Update content. Give it access only to a dedicated private parent page. Keep the secret out of chat, logs and issues. Pause clipboard recording in other applications before copying it.
+2. Open Notes → sync arrows. Enter the connection secret and the parent page link. OMS stores the key and revision hashes in a Windows DPAPI vault. Imported notes use the same local notebook JSON as other notes.
+3. Choose Preview → Create page and sync, or import an accessible text page by URL. Import grants ongoing two-way sync for that page. Bookmarks and pins stay local. Use ordinary Markdown notes. Avoid embeds, attachments and nested pages. Incomplete reads stop sync. Notion may normalize Markdown.
+4. OMS checks at startup, after local saves and every three minutes while running. Offline edits stay in the notebook. Sync now retries manually. Compare conflicts and choose Keep both to keep an independent local copy and follow Notion on the linked note. Unlink before deleting to avoid a missing-page warning. Deletions never propagate. Disconnect removes the local mapping and key, leaving both copies intact. Revoke the connection in Notion to remove its workspace access.
+5. Notion title and body writes are separate. Avoid editing during an active push. If a create request times out, check the destination before retrying to prevent duplicates.
+
 ## Browser shortcuts
 
-## What works today
-
-Search for Gmail, Google Drive, Google Calendar, ChatGPT, ChatGPT Dots, Notion or Telegram in Launcher. **Settings → Services** lists the same web destinations. To use a native app such as Telegram Desktop or ChatGPT, select its installed application result in Launcher. Opening a shortcut does not sign OMS in.
+Launcher opens an in-app Google search with previews. Only searches typed inside a selected Google service go to Google. ChatGPT, ChatGPT Dots, Notion and Telegram also have web shortcuts. To use a native app such as Telegram Desktop or ChatGPT, select its installed application result in Launcher. Opening a shortcut does not sign OMS in.
 
 In Notes, use the share icon on a text note, then choose **Copy and open**. OMS places the title and text on the Windows clipboard and opens a fixed web address. Choose a destination, paste with Ctrl+V, review and send or save there. The text can enter clipboard history. No note, query or account identifier goes into the URL. If a browser fails to open, the copy remains available.
 

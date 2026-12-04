@@ -1,4 +1,6 @@
 import 'ai_panel.dart';
+import 'google_search.dart';
+import 'google_api.dart';
 
 import 'dart:async';
 
@@ -162,6 +164,7 @@ class _PaletteState extends State<PaletteScreen> {
       busy = false,
       failed = false;
   String filter = 'all';
+  GooglePart? google;
   bool preview = false;
   String? panel, source;
   void openPanel(String kind, [String? value]) => setState(() {
@@ -217,7 +220,8 @@ class _PaletteState extends State<PaletteScreen> {
   }
 
   void focus() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted && !managing && panel == null) input.requestFocus();
+    if (mounted && !managing && panel == null && google == null)
+      input.requestFocus();
   });
   @override
   void dispose() {
@@ -470,6 +474,15 @@ class _PaletteState extends State<PaletteScreen> {
     final id = e.id;
     try {
       final target = custom.target(id) ?? id;
+      if (mode == 'run' && googleCommand(target) != null) {
+        ok = true;
+        host.remember(id);
+        setState(() {
+          menu = false;
+          google = googleCommand(target);
+        });
+        return;
+      }
       if (mode == 'copy' || id == 'calc') {
         await Clipboard.setData(
           ClipboardData(text: file(e) ? detail[id]! : e.title),
@@ -827,6 +840,7 @@ class _PaletteState extends State<PaletteScreen> {
           : tr('Файл', 'File', 'Файл');
     }
     if (e.id == 'calc') return tr('Результат', 'Result', 'Результат');
+    if (googleCommand(e.id) != null) return 'Google';
     if (e.id.startsWith('service:')) return tr('Веб', 'Web', 'Веб');
     if (e.id.startsWith('note:')) return tr('Заметка', 'Note', 'Нотатка');
     if (e.id.startsWith('clip:')) return tr('Буфер', 'Clipboard', 'Буфер');
@@ -1200,6 +1214,17 @@ class _PaletteState extends State<PaletteScreen> {
               ),
             ),
             const Spacer(),
+            if (!narrow && q.isEmpty && !fileMode)
+              for (final part in GooglePart.values)
+                TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: c.muted,
+                    textStyle: const TextStyle(fontSize: 12),
+                    minimumSize: const Size(40, 28),
+                  ),
+                  onPressed: () => setState(() => google = part),
+                  child: Text(part.title),
+                ),
             if ((busy && showProgress) ||
                 (!fileMode && host.loading && items.isEmpty))
               SizedBox.square(
@@ -1387,6 +1412,19 @@ class _PaletteState extends State<PaletteScreen> {
       'Customize Launcher',
       'Налаштувати пошук',
     );
+    if (google != null)
+      return GoogleSearch(
+        google!,
+        c,
+        () {
+          setState(() => google = null);
+          focus();
+        },
+        (part) async {
+          await widget.close();
+          await _api.invokeMethod('command', 'service:${part.name}');
+        },
+      );
     if (panel != null)
       return ActionPanel(
         transcript: () => _api.invokeMethod<String>('voiceOriginal'),

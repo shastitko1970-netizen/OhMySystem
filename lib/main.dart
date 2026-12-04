@@ -24,6 +24,7 @@ import 'codex_thread.dart';
 import 'workspace.dart';
 import 'google_panel.dart';
 import 'google_api.dart';
+import 'google_search.dart';
 import 'widget_layout.dart';
 import 'widget_tiles.dart';
 import 'history_store.dart';
@@ -417,6 +418,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         call.arguments,
       );
     }
+    if (call.method == 'google')
+      return googleLookup(await googleApi(), call.arguments as List);
     if (call.method == 'voiceOriginal') return voice.original;
     if (call.method == 'private' || call.method == 'copyPrivate') {
       final copy = call.method == 'copyPrivate';
@@ -1233,6 +1236,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     uiLanguage = prefs.language;
     googleReminder.addListener(calendarChanged);
     unawaited(startReminders());
+    unawaited(notionSync.start());
     launcher.start(prefs, openLauncher);
     if (prefs.launcherReady) detached.keepReady(true);
 

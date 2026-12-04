@@ -33,6 +33,12 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.6.8 Experimental · Notion sync and Google search** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.8)
+
+Press **Ctrl+Alt+L**, then choose Gmail, Calendar or Drive. Search inside that service, move with ↑/↓ and press Enter to read a thread or open an event or file. **Ctrl+1/2/3** switch services. Esc restores the previous local query.
+
+In **Notes → ↻ Notion**, connect a dedicated parent page. Preview a note before publishing or import a page by URL. Changes sync both ways. Compare conflicting edits and keep both copies. [Setup and limits](docs/connections.md#notion-sync)
+
 **0.6.7 Experimental · Google and keyboard navigation** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.7)
 
 Open **Settings → Services** for Google. Each user supplies their own [Desktop OAuth client](docs/connections.md) and selects the services to connect. With the island panel in focus, Ctrl+1 through Ctrl+6 select Sessions, Files, Notes, Clipboard, Widgets and Projects. Both number rows and numpad digits work with Num Lock on.

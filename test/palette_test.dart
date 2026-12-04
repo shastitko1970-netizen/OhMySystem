@@ -61,6 +61,17 @@ class _Harness {
     m.setMockMethodCallHandler(LauncherController.channel, (call) async {
       calls.add(call);
       switch (call.method) {
+        case 'google':
+          if (call.arguments[1] == 'slow') return blocked.future;
+          return [
+            {
+              'id': '1',
+              'title': 'Sample subject',
+              'sub': 'Example',
+              'body': 'Sample preview',
+              'url': 'https://drive.google.com/',
+            },
+          ];
         case 'apps':
           return [
             {'name': 'Example Writer', 'id': 'app:writer'},
@@ -235,19 +246,31 @@ void main() {
     },
   );
 
-  testWidgets(
-    'a web service result opens its registered command, without sending the query',
-    (t) async {
-      final h = _Harness(t);
-      await h.start();
-      await h.search('gmail');
-      expect(find.text('Web'), findsOneWidget);
-      expect(find.text('Open Gmail', findRichText: true), findsOneWidget);
-      await h.key(LogicalKeyboardKey.enter);
-      expect(h.callsFor('command'), ['service:gmail']);
-      expect(h.callsFor('private'), isEmpty);
-    },
-  );
+  testWidgets('Google search is scoped and opens inside Launcher', (t) async {
+    final h = _Harness(t);
+    await h.start();
+    await h.search('gmail');
+    expect(find.text('Google'), findsOneWidget);
+    expect(find.text('Search Gmail', findRichText: true), findsOneWidget);
+    await h.key(LogicalKeyboardKey.enter);
+    await t.pump();
+    await t.pump();
+    expect(h.callsFor('command'), isEmpty);
+    await t.pump(const Duration(milliseconds: 10));
+    expect(h.callsFor('google'), ['[gmail, ]']);
+    expect(find.text('Sample subject'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'slow');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('Drive'));
+    await t.pump(const Duration(milliseconds: 10));
+    await t.pump();
+    h.blocked.complete([]);
+    await t.pump();
+    expect(h.callsFor('google').last, '[drive, ]');
+    expect(find.text('Sample subject'), findsOneWidget);
+    await h.key(LogicalKeyboardKey.escape);
+    expect(h.callsFor('private'), isEmpty);
+  });
 
   testWidgets('calculator preview supports action menu and click to copy', (
     t,

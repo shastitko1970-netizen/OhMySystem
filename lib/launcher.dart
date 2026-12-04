@@ -358,6 +358,21 @@ List<LauncherEntry> commands(String agent, bool hasTask) {
       ConnectionService.chatgpt => 'openai чатгпт',
       _ => 'dot cloud дот дотс',
     };
+    if ({
+      ConnectionService.gmail,
+      ConnectionService.drive,
+      ConnectionService.calendar,
+    }.contains(service)) {
+      add(
+        service.id,
+        service.icon,
+        'Search ${service.title}',
+        'Поиск в ${service.title}',
+        'Пошук у ${service.title}',
+        keywords,
+      );
+      continue;
+    }
     add(
       service.id,
       service.icon,

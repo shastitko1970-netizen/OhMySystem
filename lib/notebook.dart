@@ -1,5 +1,8 @@
 import 'l10n.dart';
 
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
@@ -9,8 +12,11 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'island_storage.dart';
+import 'history_store.dart';
 import 'connections.dart';
 import 'preferences.dart';
+part 'notion_sync.dart';
+part 'notion_panel.dart';
 
 /// The same check is used at edit time and immediately before launching a URL.
 Uri? notebookWebUri(String input) {
@@ -186,7 +192,6 @@ class NotebookStore {
       await _write(file, [item, ...current]);
     });
     if (directory == null) {
-      _voiceNotes.value = item;
       _storage.notesChanged();
     }
   }
@@ -211,8 +216,6 @@ class NotebookStore {
     }
   }
 }
-
-final _voiceNotes = ValueNotifier<NotebookEntry?>(null);
 
 enum _Filter { all, notes, links }
 
@@ -256,6 +259,7 @@ class _NotebookState extends State<Notebook> {
   List<NotebookEntry> records = [];
   final removed = <({int index, NotebookEntry entry})>[];
   _Filter filter = _Filter.all;
+  bool syncingView = false;
   bool loading = true,
       failed = false,
       saving = false,
@@ -276,14 +280,16 @@ class _NotebookState extends State<Notebook> {
   void initState() {
     super.initState();
     if (widget.directory == null && widget.store == null)
-      _voiceNotes.addListener(_newNote);
+      IslandStorage.instance.addListener(_newNote);
     _read();
   }
 
-  void _newNote() {
-    final note = _voiceNotes.value;
-    if (note != null && mounted && !loading && !failed)
-      setState(() => records = [note, ...records]);
+  void _newNote() async {
+    if (!mounted || loading || saving || failed || editing) return;
+    try {
+      final fresh = await store.load();
+      if (mounted && !editing && !saving) setState(() => records = fresh);
+    } catch (_) {}
   }
 
   Future<void> _read() async {
@@ -328,7 +334,7 @@ class _NotebookState extends State<Notebook> {
 
   @override
   void dispose() {
-    _voiceNotes.removeListener(_newNote);
+    IslandStorage.instance.removeListener(_newNote);
     dismiss?.cancel();
     for (final field in [search, title, body, address]) {
       field.dispose();
@@ -365,10 +371,19 @@ class _NotebookState extends State<Notebook> {
       if (widget.store == null && widget.directory == null) {
         next = await store._use((file) async {
           final current = await store._load(file);
+          for (final old in records) {
+            if (next.contains(old)) continue;
+            final now = current.where((x) => x.id == old.id).firstOrNull;
+            if (now?.digest != old.digest) throw StateError('note changed');
+          }
           final merged = [
             for (final e in current)
-              if (e.id.startsWith('voice-') && !before.contains(e.id)) e,
-            ...next,
+              if (!before.contains(e.id) && !next.any((n) => n.id == e.id)) e,
+            for (final e in next)
+              if (records.contains(e))
+                current.where((x) => x.id == e.id).firstOrNull ?? e
+              else
+                e,
           ];
           await store._write(file, merged);
           return merged;
@@ -411,6 +426,7 @@ class _NotebookState extends State<Notebook> {
       body.text = item?.body ?? '';
       error = notice = null;
     });
+    if (item != null) _remember();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && editing) (link ? addressFocus : bodyFocus).requestFocus();
     });
@@ -477,19 +493,36 @@ class _NotebookState extends State<Notebook> {
     }
   }
 
-  Future<void> _handoff(NotebookEntry item, ConnectionService destination) async {
+  Future<void> _handoff(
+    NotebookEntry item,
+    ConnectionService destination,
+  ) async {
     try {
       await Clipboard.setData(ClipboardData(text: item.copyText));
     } on Exception {
-      if (mounted) setState(() => error = tr('Не удалось скопировать', 'Could not copy'));
+      if (mounted)
+        setState(() => error = tr('Не удалось скопировать', 'Could not copy'));
       return;
     }
     if (!mounted) return;
     try {
       await (widget.openUrl ?? _openBrowser)(destination.landing);
-      _say(tr('Скопировано. Вставьте через Ctrl+V', 'Copied. Paste with Ctrl+V', 'Скопійовано. Вставте через Ctrl+V'));
+      _say(
+        tr(
+          'Скопировано. Вставьте через Ctrl+V',
+          'Copied. Paste with Ctrl+V',
+          'Скопійовано. Вставте через Ctrl+V',
+        ),
+      );
     } on Exception {
-      if (mounted) setState(() => error = tr('Текст скопирован. Браузер не открылся', 'Copied, but the browser could not open', 'Текст скопійовано. Браузер не відкрився'));
+      if (mounted)
+        setState(
+          () => error = tr(
+            'Текст скопирован. Браузер не открылся',
+            'Copied, but the browser could not open',
+            'Текст скопійовано. Браузер не відкрився',
+          ),
+        );
     }
   }
 
@@ -832,7 +865,11 @@ class _NotebookState extends State<Notebook> {
             ),
             if (!item.isLink)
               PopupMenuButton<ConnectionService>(
-                tooltip: tr('Копировать и открыть…', 'Copy and open…', 'Скопіювати й відкрити…'),
+                tooltip: tr(
+                  'Копировать и открыть…',
+                  'Copy and open…',
+                  'Скопіювати й відкрити…',
+                ),
                 icon: Icon(Icons.ios_share_rounded, color: c.muted, size: 17),
                 constraints: const BoxConstraints(maxWidth: 290),
                 padding: EdgeInsets.zero,
@@ -840,8 +877,23 @@ class _NotebookState extends State<Notebook> {
                 enabled: !saving,
                 onSelected: (service) => _handoff(item, service),
                 itemBuilder: (_) => [
-                  for (final service in [ConnectionService.notion, ConnectionService.dots, ConnectionService.gmail, ConnectionService.telegram])
-                    PopupMenuItem(value: service, child: Text(tr('Копировать и открыть ${service.title}', 'Copy and open ${service.title}', 'Скопіювати й відкрити ${service.title}'), style: TextStyle(fontSize: 13, color: c.text))),
+                  for (final service in [
+                    ConnectionService.notion,
+                    ConnectionService.dots,
+                    ConnectionService.gmail,
+                    ConnectionService.telegram,
+                  ])
+                    PopupMenuItem(
+                      value: service,
+                      child: Text(
+                        tr(
+                          'Копировать и открыть ${service.title}',
+                          'Copy and open ${service.title}',
+                          'Скопіювати й відкрити ${service.title}',
+                        ),
+                        style: TextStyle(fontSize: 13, color: c.text),
+                      ),
+                    ),
                 ],
               ),
             if (item.isLink)
@@ -966,6 +1018,11 @@ class _NotebookState extends State<Notebook> {
                           () => setState(search.clear),
                         ),
                 ),
+              ),
+              _icon(
+                'Notion',
+                Icons.sync_rounded,
+                () => setState(() => syncingView = true),
               ),
               const SizedBox(width: 8),
               SizedBox(
@@ -1130,6 +1187,12 @@ class _NotebookState extends State<Notebook> {
             }),
           ),
         ],
+      );
+    } else if (syncingView) {
+      page = _NotionPanel(
+        records,
+        c,
+        () => setState(() => syncingView = false),
       );
     } else {
       page = editing ? _editPage() : _browse();
