@@ -113,3 +113,8 @@ foreach(VOICE_FILE island_voice.dll en-ru-uk.tzf silero_vad.onnx)
   install(FILES "${VOICE_DIST}/${VOICE_FILE}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
 endforeach()
 install(FILES "../voice/TinyASR.txt" "../voice/GPL-3.0.txt" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+
+# Pinned Telegram client runtime, staged by tools/telegram.ps1.
+foreach(TG_FILE tdjson.dll libcrypto-3-x64.dll libssl-3-x64.dll libz.dll Telegram-LICENSE.txt)
+  install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../.tools/telegram/${TG_FILE}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+endforeach()

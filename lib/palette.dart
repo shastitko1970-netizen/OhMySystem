@@ -1,3 +1,4 @@
+import 'telegram_panel.dart';
 import 'ai_panel.dart';
 import 'google_search.dart';
 import 'google_api.dart';
@@ -164,6 +165,7 @@ class _PaletteState extends State<PaletteScreen> {
       busy = false,
       failed = false;
   String filter = 'all';
+  bool tg = false;
   GooglePart? google;
   bool preview = false;
   String? panel, source;
@@ -220,7 +222,7 @@ class _PaletteState extends State<PaletteScreen> {
   }
 
   void focus() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted && !managing && panel == null && google == null)
+    if (mounted && !tg && !managing && panel == null && google == null)
       input.requestFocus();
   });
   @override
@@ -474,6 +476,15 @@ class _PaletteState extends State<PaletteScreen> {
     final id = e.id;
     try {
       final target = custom.target(id) ?? id;
+      if (mode == 'run' && target == 'service:telegram') {
+        ok = true;
+        host.remember(id);
+        setState(() {
+          menu = false;
+          tg = true;
+        });
+        return;
+      }
       if (mode == 'run' && googleCommand(target) != null) {
         ok = true;
         host.remember(id);
@@ -840,6 +851,7 @@ class _PaletteState extends State<PaletteScreen> {
           : tr('Файл', 'File', 'Файл');
     }
     if (e.id == 'calc') return tr('Результат', 'Result', 'Результат');
+    if (e.id == 'service:telegram') return 'OMS';
     if (googleCommand(e.id) != null) return 'Google';
     if (e.id.startsWith('service:')) return tr('Веб', 'Web', 'Веб');
     if (e.id.startsWith('note:')) return tr('Заметка', 'Note', 'Нотатка');
@@ -1215,6 +1227,12 @@ class _PaletteState extends State<PaletteScreen> {
             ),
             const Spacer(),
             if (!narrow && q.isEmpty && !fileMode)
+              IconButton(
+                tooltip: 'Telegram',
+                icon: Icon(Icons.send_rounded, color: c.accent, size: 16),
+                onPressed: () => setState(() => tg = true),
+              ),
+            if (!narrow && q.isEmpty && !fileMode)
               for (final part in GooglePart.values)
                 TextButton(
                   style: TextButton.styleFrom(
@@ -1412,6 +1430,20 @@ class _PaletteState extends State<PaletteScreen> {
       'Customize Launcher',
       'Налаштувати пошук',
     );
+    if (tg)
+      return TelegramPanel(
+        c,
+        () {
+          setState(() => tg = false);
+          focus();
+        },
+        remote: (args) async =>
+            (await _api.invokeMethod<Map>('telegram', args))!,
+        connect: () async {
+          await widget.close();
+          await _api.invokeMethod('command', 'service:telegram');
+        },
+      );
     if (google != null)
       return GoogleSearch(
         google!,

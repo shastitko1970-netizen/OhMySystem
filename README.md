@@ -33,6 +33,12 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.6.9 Experimental · Telegram and Little One** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.9)
+
+Open Telegram in the island or Launcher to browse chats and review a text reply before sending. Choose which chats can wake the island. Message previews start hidden. [Set up your own Telegram application](docs/connections.md#telegram-desktop-setup).
+
+Music now plays through idle mode. The drop shows a small animated equalizer and stays compact when the track changes. Little One has more room on the left. Scroll over the character or click the middle mouse button to try the new gestures.
+
 **0.6.8 Experimental · Notion sync and Google search** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.8)
 
 Press **Ctrl+Alt+L**, then choose Gmail, Calendar or Drive. Search inside that service, move with ↑/↓ and press Enter to read a thread or open an event or file. **Ctrl+1/2/3** switch services. Esc restores the previous local query.
@@ -61,7 +67,7 @@ To start OMS at sign-in, open Settings → Island. The Windows installer also of
 
 **0.6.2 Experimental · Windows power commands.** Search for `shutdown`, `restart`, `sleep`, `hibernate`, `lock` or `logout`. Confirm in Windows or press Esc to cancel. Try `shutdown 30m` or `shutdown 2h`. The timer runs in OMS for up to 24 hours. Cancel with the × on the pill or `cancel shutdown`. Quitting OMS cancels it. Save work before confirming.
 
-**[Services](docs/connections.md)** includes the Google panel and web shortcuts for ChatGPT, Dots, Notion and Telegram. In Notes, choose **Copy and open** to prepare a handoff, then paste and review it yourself.
+**[Services](docs/connections.md)** includes Google and Telegram panels and web shortcuts for ChatGPT, Dots and Notion. In Notes, choose **Copy and open** to prepare a handoff, then paste and review it yourself.
 
 Open the launcher from the magnifying glass, tray menu or **Ctrl+Alt+L**. Start typing immediately. Move with **↑** and **↓**, press **Enter** to run the highlighted result and **Esc** to go back. **Ctrl+K** opens actions for the selected item. **Ctrl+,** opens **Customize launcher**.
 
@@ -294,6 +300,7 @@ Use PowerShell 7, stable Rust (x64 MSVC), Flutter 3.50.1 and Visual Studio 2022 
 
 ```powershell
 pwsh -NoProfile -File voice/build.ps1
+pwsh -NoProfile -File tools/telegram.ps1
 flutter pub get
 dart analyze lib test tools
 flutter test --no-test-assets

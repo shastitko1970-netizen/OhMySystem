@@ -142,6 +142,33 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('continuous music sleeps and the next song keeps the live drop', (
+    tester,
+  ) async {
+    const channel = MethodChannel('island/media');
+    var title = 'First';
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (_) async => {
+        'title': title,
+        'artist': 'Artist',
+        'playing': true,
+        'position': 1,
+        'duration': 120,
+      },
+    );
+    await launch(tester);
+    await animate(tester);
+    await tester.pump(const Duration(seconds: 16));
+    await animate(tester);
+    expect(shapes.last, [76.0, 22.0, 1.0]);
+    title = 'Second';
+    await tester.pump(const Duration(seconds: 6));
+    await animate(tester);
+    expect(shapes.last, [76.0, 22.0, 1.0]);
+    await finish(tester);
+  });
+
   testWidgets('focus, Codex and media coexist in pill and expanded island', (
     tester,
   ) async {
@@ -188,7 +215,7 @@ void main() {
     expect(mascot(tester).signal?.event, MascotEvent.pause);
     await tester.tap(find.byIcon(Icons.expand_more_rounded));
     await animate(tester);
-    expect(shapes.last, [468.0, 244.0]);
+    expect(shapes.last, [500.0, 244.0]);
     await tester.tap(find.text('Пуск'));
     await tester.pump();
     expect(mascot(tester).focusing, isTrue);
@@ -289,7 +316,7 @@ void main() {
       await animate(tester);
       await tester.pump();
       expect(mascot(tester).signal?.event, MascotEvent.file);
-      expect(shapes.last, [468.0, 200.0]);
+      expect(shapes.last, [500.0, 200.0]);
       expect(find.byIcon(Icons.grid_view_rounded), findsOneWidget);
       await finish(tester);
     },
@@ -405,8 +432,9 @@ void main() {
     await tester.tap(find.byIcon(Icons.expand_more_rounded));
     await animate(tester);
     final portrait = tester.getRect(marker);
-    expect(shapes.last, [468.0, 200.0]);
-    expect(portrait.size, const Size(84, 70));
+    expect(shapes.last, [500.0, 200.0]);
+    expect(portrait.width, closeTo(116, .01));
+    expect(portrait.height, closeTo(116 * 40 / 48, .01));
     expect(portrait.center.dy, 110);
     expect(portrait.right, lessThan(tester.getTopLeft(find.text('Фокус')).dx));
     await tester.tapAt(portrait.center);
@@ -499,7 +527,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.palette_outlined));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 175));
-      expect(shapes.last.first, inExclusiveRange(380, 500));
+      expect(shapes.last.first, inInclusiveRange(381, 500));
       await animate(tester);
       await tester.tap(find.text('Сирень'));
       await tester.pump();
@@ -570,7 +598,7 @@ void main() {
       await animate(tester);
       await tester.pump();
       expect(mascot(tester).signal?.event, MascotEvent.started);
-      expect(shapes.last, [468.0, 200.0]);
+      expect(shapes.last, [500.0, 200.0]);
       await finish(tester);
     },
   );

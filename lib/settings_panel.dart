@@ -36,7 +36,7 @@ class SettingsPanel extends StatefulWidget {
     required this.launcher,
     required this.openLauncher,
     required this.pickCopilot,
-    this.initialPage = 0,
+    this.initialPage = 0,this.openTelegram,
     required this.prefs,
     required this.change,
     required this.close,
@@ -56,6 +56,7 @@ class SettingsPanel extends StatefulWidget {
   final LauncherController launcher;
   final VoidCallback openLauncher, pickCopilot;
   final int initialPage;
+  final VoidCallback? openTelegram;
   final IslandPreferences prefs;
   final ValueChanged<IslandPreferences> change;
   final VoidCallback close, look, spotify, toggleSource;
@@ -1000,6 +1001,7 @@ class _SettingsState extends State<SettingsPanel> {
   }
 
   List<Widget> services() => [
+    if(widget.openTelegram!=null)link('Telegram',Icons.send_rounded,widget.openTelegram!,sub:tr('Чаты, ответы и уведомления','Chats, replies and notifications','Чати, відповіді та сповіщення')),
     GooglePanel(c,key:ValueKey(selectedGoogle)),
     caption(tr('Открыть в браузере','Open in browser','Відкрити у браузері')),
     for (final service in ConnectionService.values)

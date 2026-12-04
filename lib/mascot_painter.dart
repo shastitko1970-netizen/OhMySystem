@@ -151,6 +151,57 @@ class _Face extends CustomPainter {
             effect,
             Paint()..color = const Color(0xbfffffff),
           );
+        case _Beat.game:
+        case _Beat.cinema:
+        case _Beat.type:
+          c.save();
+          c.translate(24, 32 + float);
+          c.scale(effect);
+          final gaming = beat == _Beat.game;
+          c.drawRRect(
+            RRect.fromRectAndRadius(
+              const Rect.fromLTWH(-9, -4, 18, 9),
+              Radius.circular(gaming ? 4 : 2),
+            ),
+            Paint()..color = color,
+          );
+          if (gaming) {
+            c.drawLine(
+              const Offset(-6, 0),
+              const Offset(-2, 0),
+              _stroke(ink, 1),
+            );
+            c.drawLine(
+              const Offset(-4, -2),
+              const Offset(-4, 2),
+              _stroke(ink, 1),
+            );
+            for (final o in [const Offset(3, 1), const Offset(6, -1)]) {
+              c.drawCircle(o, 1, Paint()..color = ink);
+            }
+          } else if (beat == _Beat.cinema) {
+            c.drawPath(
+              Path()
+                ..moveTo(-1.6, -2.5)
+                ..lineTo(3, 0)
+                ..lineTo(-1.6, 2.5)
+                ..close(),
+              Paint()..color = ink,
+            );
+          } else {
+            for (var i = 0; i < 10; i++) {
+              c.drawCircle(
+                Offset(-6 + (i % 5) * 3.0, i < 5 ? -1.2 : 1.6),
+                .75,
+                Paint()
+                  ..color = i == (t * 30).floor() % 10
+                      ? const Color(0xffffffff)
+                      : ink,
+              );
+            }
+          }
+          c.restore();
+        case _Beat.delivery:
         case _Beat.file:
           c.save();
           c.translate(24, 34 - 4 * effect);

@@ -15,9 +15,18 @@
 4. OMS checks at startup, after local saves and every three minutes while running. Offline edits stay in the notebook. Sync now retries manually. Compare conflicts and choose Keep both to keep an independent local copy and follow Notion on the linked note. Unlink before deleting to avoid a missing-page warning. Deletions never propagate. Disconnect removes the local mapping and key, leaving both copies intact. Revoke the connection in Notion to remove its workspace access.
 5. Notion title and body writes are separate. Avoid editing during an active push. If a create request times out, check the destination before retrying to prevent duplicates.
 
+## Telegram desktop setup
+
+1. Register a Desktop app at [my.telegram.org/apps](https://my.telegram.org/apps) or use your existing personal application. Telegram limits each phone number to one API ID. If registration is rate limited, wait before trying again.
+2. Open **Settings → Services → Telegram** in OMS. Enter your own API ID and API Hash locally. Scan the QR code from Telegram on your phone under **Settings → Devices → Link Desktop Device**. Enter your two-step password in OMS if asked. Never send keys, QR codes or passwords in chat.
+3. Search loaded chats in the island or Launcher. Opening a conversation marks loaded messages as read when online. Select a message, compose a text reply, check its quote and destination, then confirm. If the result is uncertain, check Telegram before retrying. Drafts only last while the panel stays open. Channels are read-only. Attachments use captions or placeholders. Secret chats are excluded.
+4. Enable notifications for individual chats. Previews are off initially. The preview switch affects the inbox and island. Mute alerts for an hour or dismiss an individual alert. Sign out from the island to disconnect.
+
+This is a separate TDLib device session. Watching a chat only controls alerts. It does not limit account access to those chats. Windows DPAPI protects the local configuration and TDLib database key. The session database lives under `%LOCALAPPDATA%/IslandBot/telegram`. The release includes the [TDLib native package](https://github.com/ForNeVeR/tdlib.native) and notices in Telegram-LICENSE.txt. It contains no personal API keys.
+
 ## Browser shortcuts
 
-Launcher opens an in-app Google search with previews. Only searches typed inside a selected Google service go to Google. ChatGPT, ChatGPT Dots, Notion and Telegram also have web shortcuts. To use a native app such as Telegram Desktop or ChatGPT, select its installed application result in Launcher. Opening a shortcut does not sign OMS in.
+Launcher opens an in-app Google search with previews. Only searches typed inside a selected Google service go to Google. ChatGPT, ChatGPT Dots and Notion also have web shortcuts. To use a native app such as Telegram Desktop or ChatGPT, select its installed application result in Launcher. Opening a shortcut does not sign OMS in.
 
 In Notes, use the share icon on a text note, then choose **Copy and open**. OMS places the title and text on the Windows clipboard and opens a fixed web address. Choose a destination, paste with Ctrl+V, review and send or save there. The text can enter clipboard history. No note, query or account identifier goes into the URL. If a browser fails to open, the copy remains available.
 

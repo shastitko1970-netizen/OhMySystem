@@ -211,7 +211,7 @@ void main() {
       await press(find.byTooltip('Back to island'));
       expect(find.text('Claude'), findsOneWidget);
       expect(find.byType(SidePins), findsNothing);
-      expect(shapes.last.first, 468);
+      expect(shapes.last.first, 500);
       expect(shapes.last[1], 358);
       await press(find.text('Claude'));
       events.add(

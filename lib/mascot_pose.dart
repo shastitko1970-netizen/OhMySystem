@@ -171,6 +171,27 @@ _Pose _pose(_Beat beat, double t, double side, Offset pull, double hand) {
       wink = side * p;
       smile = p;
       blush = .5 * p;
+    case _Beat.game:
+      x = 2.2 * sin(a * 2) * p;
+      angle = .16 * sin(a * 2) * p;
+      wide = p;
+      smile = .65 * p;
+      gx = sin(a * 3) * p;
+      gy = -.4 * p;
+      both(-4 * p, 2 * p, lag: 1.8 * sin(a * 7) * p);
+    case _Beat.cinema:
+      gx = sin(a) * p;
+      gy = -.55 * p;
+      wide = .75 * p;
+      angle = -.08 * p;
+      move(1, -6 * p, -(5 + 3 * sin(a * 2)) * p);
+      smile = .75 * p;
+    case _Beat.delivery:
+      y = -4 * sin(a * 1.5).abs() * p;
+      angle = .13 * sin(a) * p;
+      joy = .72 * p;
+      both(1.2 * p, 4 * p, lag: sin(a * 2) * p);
+      smile = p;
     case _Beat.type:
       gx = .7 * sin(a * 1.5) * p;
       gy = .95 * p;

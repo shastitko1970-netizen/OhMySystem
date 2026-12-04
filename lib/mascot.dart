@@ -79,6 +79,9 @@ enum MascotEvent {
   interrupted,
   focusStart,
   focusDone,
+  game,
+  video,
+  telegram,
   track,
   pause,
   file,
@@ -100,13 +103,14 @@ class IslandMascot extends StatefulWidget {
     this.working = false,
     this.fresh = false,
     this.playing = false,
+    this.video = false,
     this.focusing = false,
     this.signal,
     this.accent = const Color(0xffc7adff),
     this.seed,
   });
   final double gazeX, gazeY;
-  final bool expanded, excited, working, fresh, playing, focusing;
+  final bool expanded, excited, working, fresh, playing, video, focusing;
   final MascotSignal? signal;
   final Color accent;
   final int? seed;
@@ -129,6 +133,9 @@ enum _Beat {
   read(1660),
   celebrate(1740),
   listen(1370),
+  game(2180),
+  cinema(2460),
+  delivery(1750),
   dance(2250),
   sigh(1710),
   focus(1720),
@@ -212,7 +219,7 @@ class _IslandMascotState extends State<IslandMascot>
     } else if (widget.working) {
       _play(_Beat.type);
     } else if (widget.playing) {
-      _play(_Beat.dance);
+      _play(widget.video ? _Beat.cinema : _Beat.dance);
     } else {
       _schedule();
     }
@@ -283,9 +290,18 @@ class _IslandMascotState extends State<IslandMascot>
       if (_bag.isEmpty) {
         _bag.addAll(
           widget.working
-              ? [_Beat.type, _Beat.think, _Beat.type, _Beat.glance]
+              ? [
+                  _Beat.type,
+                  _Beat.think,
+                  _Beat.read,
+                  _Beat.type,
+                  _Beat.point,
+                  _Beat.glance,
+                ]
               : widget.playing
-              ? [_Beat.dance, _Beat.listen, _Beat.dance, _Beat.breathe]
+              ? widget.video
+                    ? [_Beat.cinema, _Beat.curious, _Beat.listen]
+                    : [_Beat.dance, _Beat.listen, _Beat.dance, _Beat.breathe]
               : widget.focusing
               ? [_Beat.think, _Beat.breathe, _Beat.focus, _Beat.glance]
               : [
@@ -380,6 +396,9 @@ class _IslandMascotState extends State<IslandMascot>
       MascotEvent.interrupted => _Beat.sigh,
       MascotEvent.focusStart => _Beat.focus,
       MascotEvent.focusDone => _Beat.clap,
+      MascotEvent.game => _Beat.game,
+      MascotEvent.video => _Beat.cinema,
+      MascotEvent.telegram => _Beat.delivery,
       MascotEvent.track => _Beat.dance,
       MascotEvent.pause => _Beat.listen,
       MascotEvent.file => _Beat.file,
@@ -396,6 +415,7 @@ class _IslandMascotState extends State<IslandMascot>
     if (!_enabled) return;
     if (oldWidget.expanded != widget.expanded ||
         oldWidget.working != widget.working ||
+        oldWidget.video != widget.video ||
         oldWidget.playing != widget.playing ||
         oldWidget.focusing != widget.focusing) {
       _bag.clear();
@@ -440,6 +460,10 @@ class _IslandMascotState extends State<IslandMascot>
   }
 
   void _press(PointerDownEvent e) {
+    if (_enabled && e.buttons == kMiddleMouseButton) {
+      _play(_Beat.game, personal: true);
+      return;
+    }
     if (!_enabled || _pointer != null || e.buttons != kPrimaryButton) return;
     _pointer = e.pointer;
     _down = _last = e.localPosition;
@@ -545,6 +569,13 @@ class _IslandMascotState extends State<IslandMascot>
       onHover: _over,
       child: Listener(
         behavior: HitTestBehavior.opaque,
+        onPointerSignal: (e) {
+          if (_enabled && e is PointerScrollEvent && _pointer == null)
+            _play(
+              e.scrollDelta.dy < 0 ? _Beat.juggle : _Beat.clap,
+              personal: true,
+            );
+        },
         onPointerDown: _press,
         onPointerMove: _move,
         onPointerUp: _release,

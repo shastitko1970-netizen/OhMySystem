@@ -3,6 +3,7 @@
 #include <flutter/standard_method_codec.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.Control.h>
+#include <winrt/Windows.Media.h>
 #include <winrt/Windows.Storage.Streams.h>
 
 #include <algorithm>
@@ -92,6 +93,12 @@ void AddCover(Player& player, const Session& session, const Properties& media,
   if (session != player.displayed) ++player.session_id;
   map->emplace(Value("sessionId"), Value(player.session_id));
   try {
+    const auto kind = media.PlaybackType();
+    const auto source = winrt::to_string(session.SourceAppUserModelId());
+    const bool video = (kind && kind.Value() == winrt::Windows::Media::MediaPlaybackType::Video) ||
+                       source.find("YouTube") != std::string::npos ||
+                       source.find("youtube") != std::string::npos;
+    map->emplace(Value("video"), Value(video));
     const auto title = media.Title();
     const auto artist = media.Artist();
     const auto album = media.AlbumTitle();

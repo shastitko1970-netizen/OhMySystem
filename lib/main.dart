@@ -1,3 +1,6 @@
+import 'telegram.dart';
+import 'telegram_panel.dart';
+import 'live_drop.dart';
 import 'voice.dart';
 import 'launcher.dart';
 import 'connections.dart';
@@ -180,8 +183,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   bool get hasSidePins =>
       prefs.horizontal && prefs.pins.isNotEmpty && islandWidth >= 500;
   double get coreWidth =>
-      (islandWidth - (hasSidePins ? 120 : 0)).clamp(380.0, 468.0);
-  double get portraitWidth => 64 + (coreWidth - 380) * (24 / 88);
+      (islandWidth - (hasSidePins ? 120 : 0)).clamp(380.0, 500.0);
+  double get portraitWidth => 64 + (coreWidth - 380) * (56 / 120);
   double get sideWidth => hasSidePins
       ? pinnedSideWidth(prefs.pins.length, islandWidth - coreWidth + 380)
       : 0;
@@ -199,9 +202,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       : 158;
   double get messageWidth =>
       (panelWidth - 156 - pinWidth - musicWidth - focusWidth).clamp(0.0, 264.0);
-  double get extraWidth =>
-      (musicWidth + focusWidth + pinWidth) * (1 - progress.value) +
-      messageWidth * banner;
+  double get extraWidth => tgAlert
+      ? (islandWidth - 156).clamp(0.0, 202.0) * (1 - progress.value)
+      : (musicWidth + focusWidth + pinWidth) * (1 - progress.value) +
+            messageWidth * banner;
   double get shelfHeight =>
       Curves.easeInOutCubic.transform(shelfMotion.value) * 44;
 
@@ -239,6 +243,43 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
 
   (Object?, Object?, Object?)? lastTrack;
   (Object?, Object?, Object?, Object?, Object?, bool)? _mediaSnapshot;
+  bool game = false;
+  bool get video => playback.track?['video'] == true;
+  int tgSerial = 0, tgCount = 0, tgStart = 0;
+  int? tgMessage;
+  bool tgAlert = false;
+  String tgPreview = '';
+  void openTelegram([int id = 0, int? message]) {
+    tgStart = id;
+    tgMessage = message;
+    telegram.dismiss();
+    openSettings(10);
+  }
+
+  void telegramChanged() {
+    if (!mounted) return;
+    final fresh = tgSerial != telegram.alertSerial;
+    final alert = telegram.alertChat != null;
+    final count = telegram.unread;
+    final item = telegram.chats[telegram.alertChat];
+    final preview = alert && telegram.reveal
+        ? '${item?["title"] ?? "Telegram"} · ${telegramText(telegram.alertItem)}'
+        : tr('Новое сообщение', 'New message', 'Нове повідомлення');
+    if (!fresh && tgAlert == alert && tgCount == count && preview == tgPreview)
+      return;
+    setState(() {
+      tgSerial = telegram.alertSerial;
+      tgAlert = alert;
+      tgCount = count;
+      tgPreview = preview;
+      if (fresh) {
+        react(MascotEvent.telegram);
+        if (!editor && !expanded) wake();
+      }
+    });
+    resize();
+  }
+
   bool get playing => playback.track?['playing'] == true;
   void playbackChanged() {
     if (!mounted) return;
@@ -261,8 +302,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       // Position, artwork and an occasional failed poll are not new songs.
       if (playback.error || current == lastTrack) return;
       if (current != null) {
-        if (!expanded) wake();
-        react(MascotEvent.track);
+        if (!expanded && sleep.isDismissed && lastTrack == null) arm();
+        react(video ? MascotEvent.video : MascotEvent.track);
       } else if (track != null) {
         react(MascotEvent.pause);
       }
@@ -420,6 +461,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     }
     if (call.method == 'google')
       return googleLookup(await googleApi(), call.arguments as List);
+    if (call.method == 'telegram')
+      return telegram.handle(call.arguments as List);
     if (call.method == 'voiceOriginal') return voice.original;
     if (call.method == 'private' || call.method == 'copyPrivate') {
       final copy = call.method == 'copyPrivate';
@@ -481,7 +524,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         journal.latestFor(prefs.agent) != null,
       ).where((e) => e.id == id).firstOrNull;
       if (e == null) return false;
-      if (ConnectionService.fromId(id) != null &&
+      if (id != "service:telegram" &&
+          ConnectionService.fromId(id) != null &&
           !GooglePart.values.any((p) => id == 'service:${p.name}'))
         return runCommand(e);
       await Desktop.channel.invokeMethod<void>('restoreModule');
@@ -540,6 +584,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       return powerCommand(e.id);
     }
     final service = ConnectionService.fromId(e.id);
+    if (service == ConnectionService.telegram) {
+      openTelegram();
+      return true;
+    }
     if (service != null) {
       final google = GooglePart.values
           .where((p) => p.name == service.name)
@@ -1235,6 +1283,9 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     super.initState();
     uiLanguage = prefs.language;
     googleReminder.addListener(calendarChanged);
+    telegram.addListener(telegramChanged);
+    if (!Platform.environment.containsKey('FLUTTER_TEST'))
+      unawaited(telegram.start());
     unawaited(startReminders());
     unawaited(notionSync.start());
     launcher.start(prefs, openLauncher);
@@ -1346,6 +1397,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     );
     tick = Timer.periodic(const Duration(seconds: 1), (_) {
       final next = DateTime.now();
+      if (!reduced && next.second.isEven) {
+        final playingGame = gameInForeground();
+        if (playingGame && !game) setState(() => react(MascotEvent.game));
+        game = playingGame;
+      }
       if (!busy &&
           !timer.running &&
           next.minute == now.minute &&
@@ -1392,7 +1448,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     final normal =
         (156 +
         (expandedWidth - 156) * progress.value -
-        (prefs.dropInfo ? 12 : 110) * squeeze +
+        (prefs.dropInfo
+                ? 12
+                : playing || tgCount > 0
+                ? 80
+                : 110) *
+            squeeze +
         extraWidth * (1 - squeeze));
     final shape = (
       (normal + (336 - normal) * hudT * (1 - progress.value) * (1 - d)) *
@@ -1400,7 +1461,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           sheetWidth * t,
       (48 +
                   (152 + shelfHeight + pinnedHeight) * progress.value -
-                  (prefs.dropInfo ? 20 : 34) * d +
+                  (prefs.dropInfo
+                          ? 20
+                          : playing || tgCount > 0
+                          ? 26
+                          : 34) *
+                      d +
                   stretch * 3) *
               (1 - t) +
           490 * t,
@@ -1442,6 +1508,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     idle?.cancel();
     watchOutside(stop: true);
     hideSignal?.cancel();
+    telegram.removeListener(telegramChanged);
     googleReminder.removeListener(calendarChanged);
     stopReminders();
     IslandStorage.instance.removeListener(loadPinnedNote);
@@ -1516,6 +1583,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           working: busy,
           fresh: unread && !interrupted,
           playing: playing,
+          video: video,
           focusing: timer.running,
           signal: mascotSignal,
           accent: accent,
@@ -1619,13 +1687,24 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     final limit = quota?.label(now, english: english);
     final text = limit ?? clockLabel(now.hour, now.minute);
     return SizedBox(
-      width: 80,
-      height: 17,
+      width: 126,
+      height: 18,
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (tgCount > 0) ...[
+              Icon(Icons.send_rounded, size: 12, color: accent),
+              Text(' $tgCount  ', style: TextStyle(color: ink, fontSize: 11)),
+            ],
+            if (playing) ...[
+              if (video)
+                Icon(Icons.smart_display_rounded, color: accent, size: 16)
+              else
+                DropRhythm(accent),
+              const SizedBox(width: 7),
+            ],
             if (unread || limit != null) ...[
               Icon(
                 unread
@@ -1752,7 +1831,61 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     if (googleReminder.value.isNotEmpty) wake();
   }
 
-  Widget compact() => powerDue == null && googleReminder.value.isNotEmpty
+  Widget compact() => tgAlert && powerDue == null
+      ? Padding(
+          padding: const EdgeInsets.only(left: 50, right: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: touch(
+                  'Telegram',
+                  () => openTelegram(
+                    telegram.alertChat ?? 0,
+                    telegram.alertMessage,
+                  ),
+                  Row(
+                    children: [
+                      Icon(Icons.send_rounded, color: accent, size: 18),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Telegram  ·  ${tgCount > 0 ? tgCount : 1}',
+                              style: TextStyle(
+                                color: accent,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              tgPreview,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: ink, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.reply_rounded, color: ink, size: 19),
+                    ],
+                  ),
+                ),
+              ),
+              touch(
+                tr('Скрыть', 'Dismiss', 'Сховати'),
+                telegram.dismiss,
+                Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Icon(Icons.close, color: muted, size: 15),
+                ),
+              ),
+            ],
+          ),
+        )
+      : powerDue == null && googleReminder.value.isNotEmpty
       ? Padding(
           padding: const EdgeInsets.only(left: 46, right: 6),
           child: GestureDetector(
@@ -2653,31 +2786,41 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                                 onClose: () => showSheet(false),
                               )
                             : hub
-                            ? SettingsPanel(
-                                key: ValueKey(settingsPage),
-                                initialPage: settingsPage,
-                                launcher: launcher,
-                                openLauncher: openLauncher,
-                                pickCopilot: () => openLauncher(pick: true),
-                                voice: voice,
-                                prefs: prefs,
-                                change: configure,
-                                close: () => showSheet(false),
-                                look: () => showSheet(true, appearance: true),
-                                workspace: (i) {
-                                  section.value = i;
-                                  openWorkspace();
-                                },
-                                spotify: () => showSheet(true),
-                                monitor: systemMonitor,
-                                lastSignal: lastSignal,
-                                toggleSource: toggleSource,
-                                clips: clips,
-                                journal: journal,
-                                pocket: pocket,
-                                shortcut: shortcut,
-                                choose: chooseShortcut,
-                              )
+                            ? settingsPage == 10
+                                  ? TelegramPanel(
+                                      prefs.colors,
+                                      () => showSheet(false),
+                                      initial: tgStart,
+                                      message: tgMessage,
+                                    )
+                                  : SettingsPanel(
+                                      key: ValueKey(settingsPage),
+                                      initialPage: settingsPage,
+                                      openTelegram: openTelegram,
+                                      launcher: launcher,
+                                      openLauncher: openLauncher,
+                                      pickCopilot: () =>
+                                          openLauncher(pick: true),
+                                      voice: voice,
+                                      prefs: prefs,
+                                      change: configure,
+                                      close: () => showSheet(false),
+                                      look: () =>
+                                          showSheet(true, appearance: true),
+                                      workspace: (i) {
+                                        section.value = i;
+                                        openWorkspace();
+                                      },
+                                      spotify: () => showSheet(true),
+                                      monitor: systemMonitor,
+                                      lastSignal: lastSignal,
+                                      toggleSource: toggleSource,
+                                      clips: clips,
+                                      journal: journal,
+                                      pocket: pocket,
+                                      shortcut: shortcut,
+                                      choose: chooseShortcut,
+                                    )
                             : settings
                             ? Appearance(
                                 preferences: prefs,
@@ -2855,12 +2998,13 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     if (small > 0)
                       Positioned(
                         top: y,
-                        width:
-                            156 +
-                            musicWidth +
-                            focusWidth +
-                            pinWidth +
-                            messageWidth * banner,
+                        width: tgAlert
+                            ? 156 + extraWidth
+                            : 156 +
+                                  musicWidth +
+                                  focusWidth +
+                                  pinWidth +
+                                  messageWidth * banner,
                         height: 48,
                         child: Transform.scale(
                           scale: 1 - d * 0.75,
@@ -2885,7 +3029,62 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                               child: RepaintBoundary(
                                 child: Row(
                                   children: [
-                                    SizedBox(width: portraitWidth),
+                                    SizedBox(
+                                      width: portraitWidth,
+                                      child: Align(
+                                        alignment: Alignment.topCenter,
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 9,
+                                          ),
+                                          child: touch(
+                                            'Telegram',
+                                            () => openTelegram(
+                                              telegram.alertChat ?? 0,
+                                              telegram.alertMessage,
+                                            ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 5,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: accent.withValues(
+                                                  alpha: tgCount > 0
+                                                      ? .16
+                                                      : .06,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(16),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.send_rounded,
+                                                    size: 16,
+                                                    color: tgCount > 0
+                                                        ? accent
+                                                        : muted,
+                                                  ),
+                                                  if (tgCount > 0)
+                                                    Text(
+                                                      tgCount > 99
+                                                          ? ' 99+'
+                                                          : ' $tgCount',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        color: accent,
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                     SizedBox(
                                       width: coreWidth - portraitWidth,
                                       child: FittedBox(
@@ -2981,6 +3180,32 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                           opacity: ((d - 0.35) / 0.65).clamp(0.0, 1.0),
                           child: prefs.dropInfo
                               ? dropStatus()
+                              : playing || tgCount > 0
+                              ? SizedBox(
+                                  height: 20,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (tgCount > 0)
+                                        Icon(
+                                          Icons.send_rounded,
+                                          size: 13,
+                                          color: accent,
+                                        ),
+                                      if (playing) ...[
+                                        const SizedBox(width: 4),
+                                        if (video)
+                                          Icon(
+                                            Icons.smart_display_rounded,
+                                            color: accent,
+                                            size: 16,
+                                          )
+                                        else
+                                          DropRhythm(accent),
+                                      ],
+                                    ],
+                                  ),
+                                )
                               : Container(
                                   width: 42,
                                   height: 14,
