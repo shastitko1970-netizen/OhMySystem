@@ -1373,6 +1373,8 @@ class _PaletteState extends State<PaletteScreen> {
     );
     if (panel != null)
       return ActionPanel(
+        transcript: () => _api.invokeMethod<String>('voiceOriginal'),
+        colors: c,
         dir: custom.directory,
         source: source ?? q,
         scope: fileMode ? 'files' : filter,

@@ -989,6 +989,7 @@ class _SettingsState extends State<SettingsPanel> {
             'Dictionary · one replacement per line. Stored locally in settings.',
           ),
         ),
+        caption(tr(r'Шаблон целой фразы · @отчёт = Итоги\nПланы',r'Whole phrase template · @report = Summary\nPlans',r'Шаблон цілої фрази · @звіт = Підсумки\nПлани')),
         VoiceDictionary(
           initial: o.dictionary,
           onSave: (d) => save(o.copyWith(dictionary: d)),

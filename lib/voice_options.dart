@@ -86,6 +86,23 @@ class VoiceOptions {
 
   // Literal, whole-word replacements in one pass, with longer phrases first.
   String apply(String text) {
+    final trigger = text
+        .trim()
+        .replaceFirst(RegExp(r'[.!?]+$'), '')
+        .toLowerCase();
+    for (final row in dictionary.split('\n')) {
+      final cut = row.indexOf('=');
+      if (cut < 1 || !row.trimLeft().startsWith('@')) continue;
+      final phrase = row
+          .substring(0, cut)
+          .trim()
+          .substring(1)
+          .trim()
+          .toLowerCase();
+      final body = row.substring(cut + 1).trim();
+      if (phrase.isNotEmpty && phrase == trigger && body.isNotEmpty)
+        return body.replaceAll(r'\n', '\n');
+    }
     final entries = <String, String>{
       if (productNames && language == 'uk-en') ...{
         'гітхаб': 'GitHub',
@@ -125,7 +142,7 @@ class VoiceOptions {
     };
     for (final row in dictionary.split('\n')) {
       final cut = row.indexOf('=');
-      if (cut < 1) continue;
+      if (cut < 1 || row.trimLeft().startsWith('@')) continue;
       final from = row.substring(0, cut).trim().toLowerCase();
       final to = row.substring(cut + 1).trim();
       if (from.isNotEmpty &&

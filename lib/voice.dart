@@ -31,6 +31,7 @@ class VoiceController extends ChangeNotifier {
   }
 
   bool ready = false, bound = false, repeatBound = false;
+  String original = '';
   String phase = 'idle', partial = '', last = '';
   bool get active => phase == 'recording' || phase == 'processing';
   bool _disposed = false;
@@ -101,6 +102,7 @@ class VoiceController extends ChangeNotifier {
         phase = repeat ? 'empty' : 'silence';
         return;
       }
+      if (!repeat) original = text;
       last = result;
       if (!repeat && config.history) clips.rememberDictation(result);
       final paste =
@@ -149,6 +151,7 @@ class VoiceController extends ChangeNotifier {
   }
 
   void forget() {
+    original = '';
     last = '';
     phase = 'idle';
     _notify();

@@ -12,7 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'codex_thread.dart' show openCodexWebLink;
 
-const islandVersion = '0.6.4';
+const islandVersion = '0.6.5';
 const _repository = 'shastitko1970-netizen/OhMySystem';
 const _releases = 'https://github.com/$_repository/releases';
 const _maxSetup = 128 * 1024 * 1024;

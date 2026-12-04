@@ -5,17 +5,24 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ai_actions.dart';
 import 'l10n.dart';
+import 'preferences.dart';
 
 class ActionPanel extends StatefulWidget {
   const ActionPanel({
     super.key,
     required this.dir,
+    this.transcript,
+    this.client,
+    this.colors = const IslandColors(),
     required this.source,
     required this.scope,
     required this.saved,
     required this.close,
     required this.search,
   });
+  final Future<String?> Function()? transcript;
+  final OmsAi? client;
+  final IslandColors colors;
   final Directory? dir;
   final String source, scope;
   final bool saved;
@@ -64,7 +71,37 @@ class _Actions extends State<ActionPanel> {
     final p = store.data['task$i'] as Map? ?? {};
     model.text = p['model'] ?? '';
     effort = p['effort'] ?? '';
-    instruction.text = p['instruction'] ?? prompts[i];
+    instruction.text =
+        p['instruction'] != null && p['instruction'] != prompts[i]
+        ? p['instruction']
+        : uiLanguage == 'en'
+        ? prompts[i]
+        : [
+            tr('Ответь на вопрос', 'Ask', 'Дай відповідь на запитання'),
+            tr('Кратко изложи суть', 'Summarize', 'Стисло виклади суть'),
+            tr('Переведи на английский', 'Translate', 'Переклади англійською'),
+            tr(
+              'Исправь ошибки и пунктуацию, сохрани смысл',
+              'Proofread',
+              'Виправ помилки та пунктуацію, збережи зміст',
+            ),
+            tr(
+              'Объясни простыми словами',
+              'Explain',
+              'Поясни простими словами',
+            ),
+            tr('Выдели список задач', 'Tasks', 'Склади список завдань'),
+            tr(
+              'Сформулируй задачу для Codex с критериями готовности',
+              'Improve prompt',
+              'Сформулюй завдання для Codex з критеріями готовності',
+            ),
+            tr(
+              'Верни только одну короткую поисковую фразу на языке оригинала без кавычек',
+              'Search',
+              'Поверни лише одну коротку пошукову фразу мовою оригіналу без лапок',
+            ),
+          ][i];
     answer = error = '';
   }
 
@@ -81,8 +118,7 @@ class _Actions extends State<ActionPanel> {
       select(0);
       setState(() => ready = true);
       if (!widget.saved) {
-        final ok = await OmsAi().connected();
-        if (mounted) setState(() => connected = ok);
+        await refresh();
       }
     } catch (_) {
       if (mounted)
@@ -123,7 +159,7 @@ class _Actions extends State<ActionPanel> {
       await store.save();
       if (!mounted) return;
       if (run && allow && connected == true) {
-        job = OmsAi();
+        job = widget.client ?? OmsAi();
         final result = await job!.run(
           '${instruction.text}\n\n<text>\n${input.text}\n</text>',
           model: model.text.trim(),
@@ -132,8 +168,7 @@ class _Actions extends State<ActionPanel> {
         if (mounted && !job!.stopped) {
           setState(() => answer = result);
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && scroll.hasClients)
-              scroll.jumpTo(scroll.position.maxScrollExtent);
+            if (mounted && scroll.hasClients) scroll.jumpTo(0);
           });
         }
       } else if (!widget.saved && mounted) {
@@ -158,7 +193,9 @@ class _Actions extends State<ActionPanel> {
   }
 
   @override
-  Widget build(BuildContext context) => CallbackShortcuts(
+  Widget build(BuildContext context) =>
+      widget.saved ? savedView() : studio(context);
+  Widget savedView() => CallbackShortcuts(
     bindings: {const SingleActivator(LogicalKeyboardKey.escape): widget.close},
     child: Material(
       child: Column(
@@ -245,154 +282,6 @@ class _Actions extends State<ActionPanel> {
                                 },
                         ),
                       ),
-                  ] else ...[
-                    if (connected == false)
-                      ListTile(
-                        title: Text(
-                          tr(
-                            'Войдите через ChatGPT в Codex и обновите',
-                            'Sign in with ChatGPT in Codex and refresh',
-                            'Увійдіть через ChatGPT у Codex і оновіть',
-                          ),
-                        ),
-                        subtitle: const Text('codex login'),
-                        trailing: IconButton(
-                          onPressed: load,
-                          icon: const Icon(Icons.refresh),
-                        ),
-                      ),
-                    Wrap(
-                      spacing: 6,
-                      children: [
-                        for (int i = 0; i < labels.length; i++)
-                          ChoiceChip(
-                            label: Text(labels[i]),
-                            selected: task == i,
-                            onSelected: busy
-                                ? null
-                                : (_) => setState(() => select(i)),
-                          ),
-                      ],
-                    ),
-                    TextField(
-                      controller: input,
-                      enabled: !busy,
-                      autofocus: true,
-                      minLines: 2,
-                      maxLines: 4,
-                      onChanged: (_) => setState(() => answer = ''),
-                      decoration: InputDecoration(
-                        labelText: tr(
-                          'Текст для ChatGPT',
-                          'Text sent to ChatGPT',
-                          'Текст для ChatGPT',
-                        ),
-                      ),
-                    ),
-                    ExpansionTile(
-                      title: Text(
-                        '${model.text.isEmpty ? "Auto" : model.text}  ·  ${labels[task]}',
-                      ),
-                      children: [
-                        TextField(
-                          controller: instruction,
-                          onChanged: (_) => setState(() => answer = ''),
-                          enabled: !busy,
-                          maxLines: 3,
-                          decoration: InputDecoration(
-                            labelText: tr(
-                              'Инструкция',
-                              'Instruction',
-                              'Інструкція',
-                            ),
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                enabled: !busy,
-                                controller: model,
-                                decoration: const InputDecoration(
-                                  labelText: 'Codex model ID · Auto',
-                                ),
-                              ),
-                            ),
-                            DropdownButton<String>(
-                              value: effort,
-                              items: [
-                                for (final v in ['', 'low', 'medium', 'high'])
-                                  DropdownMenuItem(
-                                    value: v,
-                                    child: Text(v.isEmpty ? 'Auto' : v),
-                                  ),
-                              ],
-                              onChanged: busy
-                                  ? null
-                                  : (v) => setState(() => effort = v!),
-                            ),
-                            TextButton(
-                              onPressed: busy ? null : () => save(),
-                              child: Text(tr('Сохранить', 'Save', 'Зберегти')),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    CheckboxListTile(
-                      value: allow,
-                      onChanged: busy
-                          ? null
-                          : (v) => setState(() => allow = v!),
-                      title: Text(
-                        tr(
-                          'Разрешаю использовать лимит ChatGPT',
-                          'Allow use of my ChatGPT plan',
-                          'Дозволяю використати ліміт ChatGPT',
-                        ),
-                      ),
-                    ),
-                    if (busy)
-                      TextButton(
-                        onPressed: () => job?.cancel(),
-                        child: Text(tr('Отмена', 'Cancel', 'Скасувати')),
-                      )
-                    else
-                      FilledButton(
-                        onPressed:
-                            allow &&
-                                connected == true &&
-                                input.text.trim().isNotEmpty
-                            ? () => save(run: true)
-                            : null,
-                        child: Text(tr('Отправить', 'Send', 'Надіслати')),
-                      ),
-                    if (answer.isNotEmpty) ...[
-                      Row(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.copy),
-                            onPressed: () =>
-                                Clipboard.setData(ClipboardData(text: answer)),
-                          ),
-                          if (task == 7)
-                            TextButton(
-                              onPressed: () => widget.search(
-                                answer.split('\n').first,
-                                widget.scope,
-                              ),
-                              child: Text(
-                                tr(
-                                  'Искать локально',
-                                  'Search locally',
-                                  'Шукати локально',
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      SelectableText(answer),
-                    ],
                   ],
                 ],
               ),
@@ -401,4 +290,660 @@ class _Actions extends State<ActionPanel> {
       ),
     ),
   );
+  IslandColors get c => widget.colors;
+  bool settings = false, loading = false;
+  Map<String, List<String>> catalog = {};
+  Future<void> refresh({bool login = false}) async {
+    if (loading) return;
+    setState(() {
+      loading = true;
+      error = '';
+    });
+    try {
+      final cli = widget.client ?? OmsAi();
+      if (login) await cli.login();
+      final ok = await cli.connected();
+      if (!mounted) return;
+      setState(() => connected = ok);
+      if (ok) {
+        final next = await cli.models();
+        if (mounted) setState(() => catalog = next);
+      }
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => error = tr(
+            'Проверьте установку Codex CLI',
+            'Check your Codex CLI installation',
+            'Перевірте встановлення Codex CLI',
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  static const icons = [
+    Icons.chat_bubble_outline,
+    Icons.short_text,
+    Icons.translate,
+    Icons.spellcheck,
+    Icons.lightbulb_outline,
+    Icons.checklist,
+    Icons.auto_awesome_outlined,
+    Icons.manage_search,
+  ];
+  String get auto => tr('Авто', 'Auto', 'Авто');
+  String display(String id) => OmsAi.efforts.contains(id)
+      ? (switch (id) {
+          'low' => tr('Низкий', 'Low', 'Низький'),
+          'medium' => tr('Средний', 'Medium', 'Середній'),
+          'high' => tr('Высокий', 'High', 'Високий'),
+          'xhigh' => tr('Очень высокий', 'Extra high', 'Дуже високий'),
+          _ => id.toUpperCase(),
+        })
+      : id.isEmpty
+      ? auto
+      : id
+            .replaceFirst('gpt-', 'GPT-')
+            .replaceAll('-', ' ')
+            .replaceFirst('GPT ', 'GPT-');
+  void back() {
+    if (settings) {
+      setState(() {
+        settings = false;
+        error = '';
+      });
+    } else {
+      widget.close();
+    }
+  }
+
+  Widget field(TextEditingController ctl, String hint, {bool expand = false}) =>
+      TextField(
+        controller: ctl,
+        autofocus: expand,
+        enabled: !busy,
+        expands: expand,
+        minLines: expand ? null : 2,
+        maxLines: expand ? null : 4,
+        textAlignVertical: TextAlignVertical.top,
+        onChanged: (_) => setState(() {
+          error = '';
+          answer = '';
+        }),
+        cursorColor: c.accent,
+        style: TextStyle(color: c.text, fontSize: 15, height: 1.45),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: TextStyle(color: c.muted),
+          filled: true,
+          fillColor: c.text.withValues(alpha: .045),
+          contentPadding: const EdgeInsets.all(14),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: c.accent.withValues(alpha: .45)),
+          ),
+        ),
+      );
+  Widget picker(
+    String title,
+    String value,
+    List<String> values,
+    ValueChanged<String> change,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(title, style: TextStyle(fontSize: 12, color: c.muted)),
+      const SizedBox(height: 6),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          color: c.text.withValues(alpha: .07),
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            isExpanded: true,
+            dropdownColor: c.panel,
+            style: TextStyle(
+              fontFamily: 'Segoe UI',
+              color: c.text,
+              fontSize: 14,
+            ),
+            value: value,
+            items: [
+              for (final id in {'', ...values, value})
+                DropdownMenuItem(
+                  value: id,
+                  child: Text(display(id), overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (v) => setState(() => change(v!)),
+          ),
+        ),
+      ),
+    ],
+  );
+  Widget studio(BuildContext context) {
+    final narrow = MediaQuery.sizeOf(context).width < 580;
+    final line = c.text.withValues(alpha: .11);
+    final send =
+        ready &&
+        connected == true &&
+        allow &&
+        input.text.trim().isNotEmpty &&
+        !busy;
+    final status = connected == null
+        ? tr('Проверка…', 'Checking…', 'Перевірка…')
+        : connected == true
+        ? tr('Подключён', 'Connected', 'Підключено')
+        : tr('Войти', 'Sign in', 'Увійти');
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): back,
+        const SingleActivator(LogicalKeyboardKey.enter, control: true): () {
+          if (send && !settings) save(run: true);
+        },
+      },
+      child: Material(
+        color: c.background,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: line),
+        ),
+        clipBehavior: Clip.antiAlias,
+        textStyle: TextStyle(
+          color: c.text,
+          fontFamily: 'Segoe UI',
+          fontSize: 14,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                c.panel,
+                Color.alphaBlend(c.panel.withValues(alpha: .45), c.background),
+              ],
+            ),
+          ),
+          child: Column(
+            children: [
+              SizedBox(
+                height: 58,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 6),
+                    IconButton(
+                      onPressed: back,
+                      icon: Icon(
+                        Icons.arrow_back_rounded,
+                        color: c.muted,
+                        size: 20,
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        settings
+                            ? tr(
+                                'Настройки действия',
+                                'Action settings',
+                                'Налаштування дії',
+                              )
+                            : 'AI Actions',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () => setState(() => settings = true),
+                      icon: Icon(
+                        Icons.circle,
+                        size: 7,
+                        color: connected == true ? c.accent : c.muted,
+                      ),
+                      label: Text(
+                        narrow ? 'ChatGPT' : 'ChatGPT  ·  $status',
+                        style: TextStyle(color: c.text, fontSize: 13),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: tr('Настройки', 'Settings', 'Налаштування'),
+                      onPressed: busy
+                          ? null
+                          : () => setState(() => settings = !settings),
+                      icon: Icon(
+                        Icons.tune_rounded,
+                        color: settings ? c.accent : c.muted,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: line),
+              if (busy || !ready)
+                LinearProgressIndicator(minHeight: 2, color: c.accent),
+              Expanded(
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: narrow ? 58 : 188,
+                      child: ListView(
+                        padding: const EdgeInsets.all(8),
+                        children: [
+                          for (int i = 0; i < 8; i++)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Tooltip(
+                                message: labels[i],
+                                child: Material(
+                                  color: task == i
+                                      ? c.accent.withValues(alpha: .13)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(9),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(9),
+                                    onTap: busy || !ready
+                                        ? null
+                                        : () => setState(() => select(i)),
+                                    child: SizedBox(
+                                      height: 37,
+                                      child: Row(
+                                        children: [
+                                          const SizedBox(width: 11),
+                                          Icon(
+                                            icons[i],
+                                            size: 18,
+                                            color: i == task
+                                                ? c.accent
+                                                : c.muted,
+                                          ),
+                                          if (!narrow) ...[
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Text(
+                                                labels[i],
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: task == i
+                                                      ? c.text
+                                                      : c.muted,
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    VerticalDivider(width: 1, color: line),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: settings
+                            ? ListView(
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          'ChatGPT  ·  Codex CLI',
+                                          style: TextStyle(
+                                            color: c.text,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      if (connected == false)
+                                        TextButton(
+                                          onPressed: loading
+                                              ? null
+                                              : () => refresh(login: true),
+                                          child: Text(status),
+                                        ),
+                                      IconButton(
+                                        onPressed: loading
+                                            ? null
+                                            : () => refresh(),
+                                        icon: Icon(
+                                          Icons.refresh,
+                                          color: c.muted,
+                                          size: 18,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    loading
+                                        ? tr(
+                                            'Загрузка…',
+                                            'Loading…',
+                                            'Завантаження…',
+                                          )
+                                        : connected == true
+                                        ? tr(
+                                            'Используется аккаунт Codex',
+                                            'Using your Codex account',
+                                            'Використовується обліковий запис Codex',
+                                          )
+                                        : tr(
+                                            'Вход через браузер изменит аккаунт Codex',
+                                            'Browser sign-in changes the shared Codex account',
+                                            'Вхід у браузері змінить обліковий запис Codex',
+                                          ),
+                                    style: TextStyle(
+                                      color: c.muted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        flex: 3,
+                                        child: picker(
+                                          tr('Модель', 'Model', 'Модель'),
+                                          model.text,
+                                          catalog.keys.toList(),
+                                          (v) {
+                                            model.text = v;
+                                            effort = '';
+                                          },
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        flex: 2,
+                                        child: picker(
+                                          tr(
+                                            'Рассуждение',
+                                            'Reasoning',
+                                            'Міркування',
+                                          ),
+                                          effort,
+                                          catalog[model.text] ??
+                                              ['low', 'medium', 'high'],
+                                          (v) => effort = v,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (!loading && catalog.isEmpty)
+                                    Text(
+                                      tr(
+                                        'Каталог недоступен. Повторите обновление.',
+                                        'Catalog unavailable. Refresh to retry.',
+                                        'Каталог недоступний. Оновіть ще раз.',
+                                      ),
+                                    ),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    labels[task],
+                                    style: TextStyle(color: c.muted),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  field(
+                                    instruction,
+                                    tr(
+                                      'Инструкция',
+                                      'Instruction',
+                                      'Інструкція',
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          labels[task],
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 16,
+                                          ),
+                                        ),
+                                      ),
+                                      if (widget.transcript != null)
+                                        IconButton(
+                                          tooltip: tr(
+                                            'Последняя диктовка',
+                                            'Last dictation',
+                                            'Остання диктовка',
+                                          ),
+                                          icon: Icon(
+                                            Icons.mic_none_rounded,
+                                            color: c.muted,
+                                            size: 19,
+                                          ),
+                                          onPressed: busy
+                                              ? null
+                                              : () async {
+                                                  final raw = await widget
+                                                      .transcript!();
+                                                  if (!mounted) return;
+                                                  if (raw == null ||
+                                                      raw.isEmpty) {
+                                                    setState(
+                                                      () => error = tr(
+                                                        'Нет диктовки',
+                                                        'No dictation yet',
+                                                        'Немає диктування',
+                                                      ),
+                                                    );
+                                                    return;
+                                                  }
+                                                  setState(() {
+                                                    final selection =
+                                                        input.selection;
+                                                    final change =
+                                                        selection.isValid &&
+                                                            !selection
+                                                                .isCollapsed
+                                                        ? voiceEdit(
+                                                            raw,
+                                                            selection
+                                                                .textInside(
+                                                                  input.text,
+                                                                ),
+                                                          )
+                                                        : null;
+                                                    if (change != null) {
+                                                      answer = input.text
+                                                          .replaceRange(
+                                                            selection.start,
+                                                            selection.end,
+                                                            change,
+                                                          );
+                                                    } else {
+                                                      select(3);
+                                                      input.text = raw;
+                                                    }
+                                                    allow = false;
+                                                  });
+                                                },
+                                        ),
+                                      Flexible(
+                                        child: TextButton(
+                                          onPressed: busy
+                                              ? null
+                                              : () => setState(
+                                                  () => settings = true,
+                                                ),
+                                          child: Text(
+                                            display(model.text),
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(color: c.accent),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Expanded(
+                                    child: answer.isEmpty
+                                        ? field(
+                                            input,
+                                            tr(
+                                              'Введите текст или задайте вопрос…',
+                                              'Enter text or ask a question…',
+                                              'Введіть текст або поставте запитання…',
+                                            ),
+                                            expand: true,
+                                          )
+                                        : SingleChildScrollView(
+                                            controller: scroll,
+                                            child: SelectableText(
+                                              answer,
+                                              style: TextStyle(
+                                                color: c.text,
+                                                height: 1.5,
+                                              ),
+                                            ),
+                                          ),
+                                  ),
+                                  if (answer.isNotEmpty)
+                                    Wrap(
+                                      children: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              setState(() => answer = ''),
+                                          child: Text(
+                                            tr(
+                                              'Исходник',
+                                              'Original',
+                                              'Оригінал',
+                                            ),
+                                          ),
+                                        ),
+                                        IconButton(
+                                          onPressed: () => Clipboard.setData(
+                                            ClipboardData(text: answer),
+                                          ),
+                                          icon: const Icon(
+                                            Icons.copy,
+                                            size: 17,
+                                          ),
+                                        ),
+                                        if (task == 7)
+                                          TextButton(
+                                            onPressed: () => widget.search(
+                                              answer.split('\n').first,
+                                              widget.scope,
+                                            ),
+                                            child: Text(
+                                              tr('Искать', 'Search', 'Шукати'),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (error.isNotEmpty)
+                Text(error, style: TextStyle(color: c.accent)),
+              Divider(height: 1, color: line),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    if (!settings) ...[
+                      Checkbox(
+                        activeColor: c.accent,
+                        value: allow,
+                        onChanged: busy
+                            ? null
+                            : (v) => setState(() => allow = v!),
+                      ),
+                      Expanded(
+                        child: Text(
+                          tr(
+                            'Использовать лимит ChatGPT',
+                            'Use ChatGPT plan',
+                            'Використати ліміт ChatGPT',
+                          ),
+                          style: TextStyle(fontSize: 12, color: c.muted),
+                        ),
+                      ),
+                    ] else
+                      Expanded(
+                        child: Text(
+                          labels[task],
+                          style: TextStyle(color: c.muted),
+                        ),
+                      ),
+                    if (!settings && !busy && !narrow)
+                      Text(
+                        'Ctrl + Enter   ',
+                        style: TextStyle(color: c.muted, fontSize: 12),
+                      ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: c.accent,
+                        foregroundColor: c.background,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                      ),
+                      onPressed: busy
+                          ? () => job?.cancel()
+                          : settings
+                          ? (ready ? () => save() : null)
+                          : connected == false
+                          ? () => setState(() => settings = true)
+                          : send
+                          ? () => save(run: true)
+                          : null,
+                      child: Text(
+                        busy
+                            ? tr('Отмена', 'Cancel', 'Скасувати')
+                            : settings
+                            ? tr('Сохранить', 'Save', 'Зберегти')
+                            : connected == false
+                            ? status
+                            : tr('Отправить', 'Send', 'Надіслати'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

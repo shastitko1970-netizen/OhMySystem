@@ -33,11 +33,12 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
-**0.6.4 Experimental · Search and AI Actions** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.4)
+**0.6.5 Experimental · AI Actions and voice tools** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.5)
 
 - Filter results using the sliders beside the search field. Press **Ctrl+D** to save a named query with its scope. Type a saved name prefix and press Enter to recall the first match. Queries and action settings are stored locally as plain text in `%LOCALAPPDATA%/IslandBot/search-actions.json`. Avoid saving secrets.
 - **Ctrl+P** shows the selected path, calculation details or up to 1,200 characters of a permitted note or clipboard match. Esc returns to results. File contents are never read by this preview.
-- **Ctrl+J** starts with your query. **Ctrl+K → AI Actions** starts with the selected preview. Review the input, expand the task to customize its instruction, Codex model ID and reasoning effort, then allow plan usage and click Send. Leaving the panel cancels local processing. A submitted request can still count against your plan.
+- **Ctrl+J** starts with your query. **Ctrl+K → AI Actions** starts with the selected preview. Review the input, open the sliders to pick a model from the Codex catalog, set reasoning effort and edit the instruction, then allow plan usage and click Send. Leaving the panel cancels local processing. A submitted request can still count against your plan.
+- In the voice dictionary, add `@report = Summary\nPlans` and dictate “report” by itself. In AI Actions, the mic button imports your last raw dictation for review. If you select text in the OMS editor first, a last dictation of “uppercase”, “lowercase” or “make a list” previews a local edit. Copy the result or return to the original. No global selection capture. The last raw transcript stays in memory until forgotten or exit.
 - Requires Codex CLI signed in with ChatGPT (`codex login`). No API key is needed. Only the instruction and editable input are supplied by OMS. AI search suggests a phrase for you to run locally. Results are never automatically sent or executed. Copy the answer to use it.
 
 **0.6.3 Experimental** reduced duplicate ranking work and limited decoded image caches.

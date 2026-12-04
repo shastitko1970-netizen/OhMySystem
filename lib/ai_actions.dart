@@ -16,6 +16,54 @@ class OmsAi {
     return f.existsSync() ? f.path : 'codex.exe';
   }
 
+  static const efforts = [
+    'minimal',
+    'low',
+    'medium',
+    'high',
+    'xhigh',
+    'max',
+    'ultra',
+  ];
+  static Map<String, List<String>> decodeModels(String json) {
+    final data = jsonDecode(json);
+    return {
+      for (final m in data['models'] as List)
+        if (m['visibility'] == 'list' && m['slug'] is String)
+          m['slug'] as String: [
+            for (final r in m['supported_reasoning_levels'] ?? [])
+              if (efforts.contains(r['effort'])) r['effort'] as String,
+          ],
+    };
+  }
+
+  Future<Map<String, List<String>>> models() async {
+    final p = await Process.start(exe, ['debug', 'models']);
+    unawaited(p.stderr.drain<void>());
+    final timer = Timer(const Duration(seconds: 15), () => p.kill());
+    try {
+      final raw = await utf8.decoder.bind(p.stdout).join();
+      if (await p.exitCode != 0) return {};
+      return decodeModels(raw);
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  Future<bool> login() async {
+    final p = await Process.start(exe, ['login']);
+    unawaited(p.stderr.drain<void>());
+    unawaited(p.stdout.drain<void>());
+    return await p.exitCode.timeout(
+          const Duration(minutes: 3),
+          onTimeout: () {
+            p.kill();
+            return -1;
+          },
+        ) ==
+        0;
+  }
+
   Future<bool> connected() async {
     try {
       final r = await Process.run(exe, [
@@ -59,7 +107,7 @@ class OmsAi {
           '-c',
           'web_search="disabled"',
           if (model.isNotEmpty) ...['-m', model],
-          if (['low', 'medium', 'high'].contains(effort)) ...[
+          if (efforts.contains(effort)) ...[
             '-c',
             'model_reasoning_effort="$effort"',
           ],
@@ -123,4 +171,27 @@ class SearchPrefs {
     await tmp.writeAsString(jsonEncode(data), flush: true);
     await tmp.rename(file.path);
   }
+}
+
+String? voiceEdit(String phrase, String selected) {
+  final command = phrase.trim().toLowerCase().replaceFirst(
+    RegExp(r'[.!?]+$'),
+    '',
+  );
+  return switch (command) {
+    'верхний регистр' ||
+    'великими літерами' ||
+    'uppercase' => selected.toUpperCase(),
+    'нижний регистр' ||
+    'малими літерами' ||
+    'lowercase' => selected.toLowerCase(),
+    'сделай списком' || 'зроби списком' || 'make a list' =>
+      selected
+          .split(RegExp(r'[,;\n]+'))
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .map((s) => '• $s')
+          .join('\n'),
+    _ => null,
+  };
 }

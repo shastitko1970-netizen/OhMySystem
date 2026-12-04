@@ -415,6 +415,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         call.arguments,
       );
     }
+    if (call.method == 'voiceOriginal') return voice.original;
     if (call.method == 'private' || call.method == 'copyPrivate') {
       final copy = call.method == 'copyPrivate';
       final id = call.arguments as String;
