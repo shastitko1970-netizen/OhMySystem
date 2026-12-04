@@ -1,3 +1,4 @@
+import 'projects.dart';
 import 'l10n.dart';
 import 'agents.dart';
 
@@ -98,6 +99,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
       Icons.edit_note_rounded,
       Icons.content_paste_rounded,
       Icons.dashboard_rounded,
+      Icons.workspaces_outline,
     ];
     final labels = [
       tr('Сессии', 'Sessions'),
@@ -105,6 +107,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
       tr('Заметки', 'Notes'),
       tr('Буфер', 'Clipboard'),
       tr('Виджеты', 'Widgets'),
+      tr('Проекты', 'Projects', 'Проєкти'),
     ];
     return CallbackShortcuts(
       bindings: {
@@ -116,6 +119,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
             widget.section.value = 2,
         const SingleActivator(LogicalKeyboardKey.digit4, control: true): () =>
             widget.section.value = 3,
+        const SingleActivator(LogicalKeyboardKey.digit6, control: true): () =>
+            widget.section.value = 5,
         const SingleActivator(LogicalKeyboardKey.digit5, control: true): () =>
             widget.section.value = 4,
       },
@@ -276,11 +281,11 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                           duration: speed,
                           curve: Curves.easeOutCubic,
                           alignment: Alignment(
-                            ((index + 1) % 5) * 2 / 4 - 1.0,
+                            [4, 0, 1, 2, 3, 5].indexOf(index) * 2 / 5 - 1.0,
                             0,
                           ),
                           child: FractionallySizedBox(
-                            widthFactor: 1 / 5,
+                            widthFactor: 1 / 6,
                             heightFactor: 1,
                             child: DecoratedBox(
                               decoration: BoxDecoration(
@@ -297,7 +302,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                           ]),
                           builder: (_, _) => Row(
                             children: [
-                              for (final i in const [4, 0, 1, 2, 3])
+                              for (final i in const [4, 0, 1, 2, 3, 5])
                                 Expanded(
                                   child: Semantics(
                                     selected: index == i,
@@ -377,7 +382,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                       index: index,
                       sizing: StackFit.expand,
                       children: [
-                        for (int i = 0; i < 5; i++)
+                        for (int i = 0; i < 6; i++)
                           TickerMode(
                             enabled: index == i,
                             child: ExcludeFocus(
@@ -406,6 +411,10 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                                             colors: c,
                                           ),
                                           2 => Notebook(colors: c),
+                                          5 => Projects(
+                                            colors: c,
+                                            journal: widget.journal,
+                                          ),
                                           4 => ListenableBuilder(
                                             listenable: Listenable.merge([
                                               widget.journal,

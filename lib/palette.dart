@@ -555,6 +555,22 @@ class _PaletteState extends State<PaletteScreen> {
     if (text.value.composing.isValid && !text.value.composing.isCollapsed) {
       return KeyEventResult.ignored;
     }
+    // Route physical deletion through EditableText even when Windows has
+    // not delivered the shortcut modifier key-up to the newly focused host.
+    if ((k == LogicalKeyboardKey.backspace || k == LogicalKeyboardKey.delete) &&
+        input.hasPrimaryFocus) {
+      final editable = input.context;
+      if (editable != null) {
+        final forward = k == LogicalKeyboardKey.delete;
+        final keyboard = HardwareKeyboard.instance;
+        final Intent intent =
+            keyboard.isControlPressed && !keyboard.isAltPressed
+            ? DeleteToNextWordBoundaryIntent(forward: forward)
+            : DeleteCharacterIntent(forward: forward);
+        Actions.invoke(editable, intent);
+        return KeyEventResult.handled;
+      }
+    }
     if (e is KeyRepeatEvent &&
         (k == LogicalKeyboardKey.enter ||
             k == LogicalKeyboardKey.numpadEnter ||

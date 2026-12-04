@@ -165,6 +165,18 @@ class IslandStorage extends ChangeNotifier {
     }
   }
 
+  Future<List<Map<String, String>>> projects() => run((root) async {
+    final f = _file(root, 'projects.json');
+    if (!await f.exists()) return [];
+    final rows = jsonDecode(await f.readAsString()) as List;
+    return rows.map((r) {
+      final row = Map<String, String>.from(r as Map);
+      if (!_local(row['path']!)) throw const FormatException();
+      return row;
+    }).toList();
+  });
+  Future<void> saveProjects(List<Map<String, String>> rows) =>
+      run((root) => _writeJson(_file(root, 'projects.json'), rows));
   Future<void> flush() => _tail;
   void notesChanged() => notifyListeners();
 
@@ -260,6 +272,9 @@ class IslandStorage extends ChangeNotifier {
     final batch = _Copies();
     try {
       final next = await batch.newFolder(dest);
+      final projects = _file(old, 'projects.json');
+      if (await _type(projects) != FileSystemEntityType.notFound)
+        await batch.copy(projects, next);
       final notebook = _file(old, 'notebook.json');
       if (await _type(notebook) != FileSystemEntityType.notFound) {
         await batch.copy(notebook, next);

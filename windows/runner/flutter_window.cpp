@@ -430,6 +430,38 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), "island/desktop",
       &flutter::StandardMethodCodec::GetInstance());
   channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "launchAtLogin") {
+      constexpr auto key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+      constexpr auto name = L"OhMySystem";
+      wchar_t path[MAX_PATH]{};
+      const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+      if (!length || length >= MAX_PATH) {
+        result->Error("path", "Invalid startup path");
+        return;
+      }
+      const std::wstring command = std::wstring(L"\"") + path + L"\"";
+      if (const auto* enable = call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr) {
+        const auto code = *enable
+            ? RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ, command.c_str(),
+                              static_cast<DWORD>((command.size()+1)*sizeof(wchar_t)))
+            : RegDeleteKeyValueW(HKEY_CURRENT_USER, key, name);
+        if (code != ERROR_SUCCESS && !(!*enable && code == ERROR_FILE_NOT_FOUND)) {
+          result->Error("startup", "Cannot update startup");
+          return;
+        }
+      }
+      wchar_t value[MAX_PATH + 3]{};
+      DWORD bytes = sizeof(value);
+      const auto status = RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_SZ,
+                                       nullptr, value, &bytes);
+      if (status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND) {
+        result->Error("startup", "Cannot read startup");
+        return;
+      }
+      result->Success(flutter::EncodableValue(status == ERROR_SUCCESS &&
+                                              _wcsicmp(value, command.c_str()) == 0));
+      return;
+    }
     if (call.method_name() == "activatePalette" && call.arguments() && !closing_) {
       // A cold start can outlast the foreground grant. Only help our child
       // while the window that invoked search is still in front.

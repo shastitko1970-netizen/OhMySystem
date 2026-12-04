@@ -90,6 +90,14 @@ List<LauncherEntry> commands(String agent, bool hasTask) {
       'Остання сесія · $agent',
     );
   add(
+    'projects',
+    Icons.workspaces_outline,
+    'Projects',
+    'Проекты',
+    'Проєкти',
+    'workspace project рабочее пространство',
+  );
+  add(
     'sessions',
     Icons.terminal_rounded,
     'Agent sessions',

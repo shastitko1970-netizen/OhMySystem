@@ -33,6 +33,12 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.6.6 Experimental · Projects** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.6)
+
+Search for **Projects** in Launcher or press Ctrl+6 inside the workspace. Select **Add folder**, write project notes, enter an optional local URL such as http://localhost:3000 and save. OMS checks whether the local port accepts connections. Start your own server before opening the preview. No build or server is started automatically. Removing a card removes its notes, leaving the project folder untouched. Cards are local JSON in your chosen storage folder. The latest agent session matches by folder name. Duplicate names in the project list disable matching.
+
+To start OMS at sign-in, open Settings → Island. The Windows installer also offers this option on first install.
+
 **0.6.5 Experimental · AI Actions and voice tools** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.5)
 
 - Filter results using the sliders beside the search field. Press **Ctrl+D** to save a named query with its scope. Type a saved name prefix and press Enter to recall the first match. Queries and action settings are stored locally as plain text in `%LOCALAPPDATA%/IslandBot/search-actions.json`. Avoid saving secrets.

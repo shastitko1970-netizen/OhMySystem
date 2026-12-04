@@ -1,4 +1,4 @@
-﻿#define AppExe "OhMySystem.exe"
+#define AppExe "OhMySystem.exe"
 #define ReleasePage "https://github.com/shastitko1970-netizen/OhMySystem/releases"
 [Setup]
 AppId={{C9A47965-A649-4214-A423-4B16AA92B081}
@@ -48,6 +48,12 @@ Source: "..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs creat
 #ifndef SmokeTest
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "startup"; Description: "{cm:StartAtLogin}"; Flags: unchecked; Check: FirstInstall
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "OhMySystem"; ValueData: """{app}\{#AppExe}"""; Tasks: startup; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "OhMySystem"; Flags: uninsdeletevalue
+
 [Icons]
 Name: "{userprograms}\Oh My System (OMS)"; Filename: "{app}\{#AppExe}"
 Name: "{userdesktop}\Oh My System (OMS)"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
@@ -56,6 +62,9 @@ Name: "{userdesktop}\Oh My System (OMS)"; Filename: "{app}\{#AppExe}"; Tasks: de
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,Oh My System}"; Flags: nowait postinstall skipifsilent
 
 [CustomMessages]
+english.StartAtLogin=Start Oh My System when I sign in
+russian.StartAtLogin=Запускать Oh My System при входе в Windows
+ukrainian.StartAtLogin=Запускати Oh My System під час входу у Windows
 ukrainian.Quit=Спершу збережіть нотатки й тимчасові файли. Закрити Oh My System для встановлення оновлення?
 ukrainian.Running=Закрийте Oh My System через піктограму в області сповіщень і повторіть спробу.
 english.Quit=Save your notes and temporary files first. Close Oh My System now to install the update?
@@ -64,6 +73,10 @@ english.Running=Exit Oh My System through its tray icon, then try again.
 russian.Running=Завершите Oh My System через значок в трее и повторите попытку.
 
 [Code]
+function FirstInstall(): Boolean;
+begin
+  Result := not FileExists(ExpandConstant('{app}\{#AppExe}'));
+end;
 function IslandWindow(Cls, Name: String): HWND;
   external 'FindWindowW@user32.dll stdcall';
 function RunningWindow(): HWND;

@@ -1100,7 +1100,19 @@ class _SettingsState extends State<SettingsPanel> {
     ];
   }
 
+  static const _desktop=MethodChannel('island/desktop');
+  late Future<bool?> startup=_startup();
+  Future<bool?> _startup([bool? enable])async{
+    try{return await _desktop.invokeMethod<bool>('launchAtLogin',enable);}
+    on Exception{return null;}
+  }
   List<Widget> general() => [
+    FutureBuilder<bool?>(future:startup,builder:(_,state){
+      final failed=state.connectionState==ConnectionState.done&&!state.hasData;
+      return toggle(tr('Запускать при входе в Windows','Start at Windows sign-in','Запускати під час входу у Windows'),state.data==true,
+      state.connectionState!=ConnectionState.done?null:()=>setState(()=>startup=_startup(failed?null:!state.data!)),
+      icon:Icons.power_settings_new_rounded,sub:failed?tr('Ошибка автозапуска. Нажмите для повтора','Startup unavailable. Click to retry','Помилка автозапуску. Натисніть для повтору'):null);
+    }),
     toggle(
       tr('Лимиты в капле', 'Limits in the drop'),
       widget.prefs.dropInfo,

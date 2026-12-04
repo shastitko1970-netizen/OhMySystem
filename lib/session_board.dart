@@ -234,6 +234,18 @@ class SessionJournal extends ChangeNotifier {
         : (title: item.title, status: item.status, id: item.id);
   }
 
+  ({String status, String? thread})? projectSession(String name) {
+    _Task? found;
+    for (final t in _tasks.values) {
+      if (t.project?.toLowerCase() == name.toLowerCase() &&
+          (found == null || t.updated.isAfter(found.updated)))
+        found = t;
+    }
+    return found == null
+        ? null
+        : (status: found.status, thread: threadFor(found.id));
+  }
+
   _Task? get _latest {
     _Task? latest;
     for (final t in _tasks.values) {

@@ -554,6 +554,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     }
     launcher.remember(e.id);
     const sections = {
+      'projects': 5,
       'sessions': 0,
       'files': 1,
       'notes': 2,

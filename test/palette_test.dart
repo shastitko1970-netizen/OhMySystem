@@ -145,6 +145,34 @@ class _Harness {
 }
 
 void main() {
+  testWidgets(
+    'delete once per key including repeats and stale launcher modifiers',
+    (t) async {
+      final h = _Harness(t);
+      await h.start();
+      await h.search('file paper👩‍💻');
+      final ctl = t.widget<TextField>(find.byType(TextField)).controller!;
+      await h.key(LogicalKeyboardKey.backspace);
+      expect(ctl.text, 'file paper');
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.backspace);
+      await t.sendKeyRepeatEvent(LogicalKeyboardKey.backspace);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.backspace);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(ctl.text, 'file pap');
+      ctl.selection = const TextSelection(baseOffset: 0, extentOffset: 5);
+      await h.key(LogicalKeyboardKey.delete);
+      expect(ctl.text, 'pap');
+      ctl.selection = const TextSelection.collapsed(offset: 3);
+      await h.key(LogicalKeyboardKey.backspace, ctrl: true);
+      expect(ctl.text, '');
+      await t.pumpAndSettle();
+      expect(ctl.text, '');
+    },
+  );
+
   testWidgets('preview and Esc keep the current file query local', (t) async {
     final h = _Harness(t);
     await h.start();
