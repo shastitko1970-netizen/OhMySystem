@@ -29,6 +29,7 @@ class FlutterWindow : public Win32Window {
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
   void RestoreIsland();
+  bool WorkspaceKey(const MSG& msg);
 
  protected:
   // Win32Window:

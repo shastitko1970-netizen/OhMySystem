@@ -1,5 +1,14 @@
 # Services and account adapters
 
+## Google desktop setup · 0.6.7 Experimental
+
+1. Create a dedicated Google Cloud project and enable Gmail API, Google Calendar API and Google Drive API. Set up Google Auth Platform branding and add your account as a test user for an external Testing app.
+2. Create a **Desktop app** OAuth client. Download its JSON and run `pwsh -File tools/configure-google.ps1 -DesktopJson <path>` from the repository. Keep the JSON private. Do not submit it to GitHub. OMS stores client settings and refresh credentials under the current Windows user's DPAPI protection.
+3. Restart OMS, open Settings → Services, choose the services and sign in with Google. Testing mode may require a new sign-in after seven days. Disconnect clears the local grant and attempts remote revocation.
+4. Gmail reads up to ten threads per search, defaulting to unread inbox messages. It shows plain text or snippets for HTML-only messages. Drafts are saved to OMS Notes, never sent. Calendar lists up to twenty events in your primary calendar. Optional reminders check every three minutes. Review the local time and title before creating a 30-minute event from mail. Drive lists up to twenty files by metadata. Linking a file replaces the project's previous Drive link. The name and URL remain in the local project JSON after disconnect.
+
+## Browser shortcuts
+
 ## What works today
 
 Search for Gmail, Google Drive, Google Calendar, ChatGPT, ChatGPT Dots, Notion or Telegram in Launcher. **Settings → Services** lists the same web destinations. To use a native app such as Telegram Desktop or ChatGPT, select its installed application result in Launcher. Opening a shortcut does not sign OMS in.

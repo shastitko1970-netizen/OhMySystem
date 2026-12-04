@@ -272,6 +272,16 @@ class _ProjectsState extends State<Projects> {
                     ),
                   ],
                 ),
+                if (rows[index]['driveUrl'] case final String drive)
+                  TextButton.icon(
+                    onPressed: () =>
+                        run(() => openCodexWebLink(Uri.parse(drive))),
+                    icon: const Icon(Icons.cloud_outlined),
+                    label: Text(
+                      rows[index]['driveName'] ?? 'Drive',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ListenableBuilder(
                   listenable: widget.journal,
                   builder: (_, child) {

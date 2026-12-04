@@ -175,6 +175,24 @@ class IslandStorage extends ChangeNotifier {
       return row;
     }).toList();
   });
+  Future<void> linkDrive(String path, String name, String url) =>
+      run((root) async {
+        final uri = Uri.parse(url);
+        if (uri.scheme != 'https' ||
+            ![
+              'drive.google.com',
+              'docs.google.com',
+              'sheets.google.com',
+              'slides.google.com',
+            ].contains(uri.host))
+          throw const FormatException();
+        final f = _file(root, 'projects.json');
+        final rows = jsonDecode(await f.readAsString()) as List;
+        final row = rows.singleWhere((p) => p['path'] == path);
+        row['driveName'] = name;
+        row['driveUrl'] = url;
+        await _writeJson(f, rows);
+      });
   Future<void> saveProjects(List<Map<String, String>> rows) =>
       run((root) => _writeJson(_file(root, 'projects.json'), rows));
   Future<void> flush() => _tail;

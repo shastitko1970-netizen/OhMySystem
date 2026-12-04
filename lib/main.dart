@@ -22,6 +22,8 @@ import 'settings_panel.dart';
 import 'codex_markdown.dart';
 import 'codex_thread.dart';
 import 'workspace.dart';
+import 'google_panel.dart';
+import 'google_api.dart';
 import 'widget_layout.dart';
 import 'widget_tiles.dart';
 import 'history_store.dart';
@@ -476,7 +478,9 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         journal.latestFor(prefs.agent) != null,
       ).where((e) => e.id == id).firstOrNull;
       if (e == null) return false;
-      if (ConnectionService.fromId(id) != null) return runCommand(e);
+      if (ConnectionService.fromId(id) != null &&
+          !GooglePart.values.any((p) => id == 'service:${p.name}'))
+        return runCommand(e);
       await Desktop.channel.invokeMethod<void>('restoreModule');
       if (!mounted) return false;
       if (!expanded) toggle();
@@ -534,6 +538,15 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     }
     final service = ConnectionService.fromId(e.id);
     if (service != null) {
+      final google = GooglePart.values
+          .where((p) => p.name == service.name)
+          .firstOrNull;
+      if (google != null) {
+        selectedGoogle = google;
+        launcher.remember(e.id);
+        openSettings(9);
+        return true;
+      }
       try {
         await openCodexWebLink(service.landing);
         if (mounted) {
@@ -1218,6 +1231,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     uiLanguage = prefs.language;
+    googleReminder.addListener(calendarChanged);
+    unawaited(startReminders());
     launcher.start(prefs, openLauncher);
     if (prefs.launcherReady) detached.keepReady(true);
 
@@ -1254,6 +1269,17 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       }
     });
     Desktop.channel.setMethodCallHandler((call) async {
+      if (mounted && call.method == 'workspaceSection') {
+        final i = call.arguments;
+        if (i is int &&
+            i >= 0 &&
+            i < 6 &&
+            ModalRoute.of(context)?.isCurrent != false) {
+          section.value = i;
+          openWorkspace();
+        }
+        return;
+      }
       if (mounted && call.method == 'openNotes') {
         section.value = 2;
         openWorkspace();
@@ -1412,6 +1438,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     idle?.cancel();
     watchOutside(stop: true);
     hideSignal?.cancel();
+    googleReminder.removeListener(calendarChanged);
+    stopReminders();
     IslandStorage.instance.removeListener(loadPinnedNote);
     systemMonitor.dispose();
     workspaceChannel.setMethodCallHandler(null);
@@ -1714,7 +1742,37 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     );
   }
 
-  Widget compact() => powerDue != null
+  void calendarChanged() {
+    if (!mounted) return;
+    setState(() {});
+    if (googleReminder.value.isNotEmpty) wake();
+  }
+
+  Widget compact() => powerDue == null && googleReminder.value.isNotEmpty
+      ? Padding(
+          padding: const EdgeInsets.only(left: 46, right: 6),
+          child: GestureDetector(
+            onTap: () {
+              selectedGoogle = GooglePart.calendar;
+              openSettings(9);
+            },
+            child: Row(
+              children: [
+                Icon(Icons.event, color: accent, size: 15),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    googleReminder.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: ink),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        )
+      : powerDue != null
       ? Padding(
           padding: const EdgeInsets.only(left: 48),
           child: Row(

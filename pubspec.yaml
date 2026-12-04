@@ -1,7 +1,7 @@
 name: island_bot
 description: A small desktop companion for Windows.
 publish_to: none
-version: 0.6.6+29
+version: 0.6.7+30
 environment:
   sdk: '>=3.14.0 <4.0.0'
 dependencies:

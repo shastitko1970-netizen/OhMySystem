@@ -33,6 +33,10 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.6.7 Experimental · Google and keyboard navigation** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.7)
+
+Open **Settings → Services** for Google. Each user supplies their own [Desktop OAuth client](docs/connections.md) and selects the services to connect. With the island panel in focus, Ctrl+1 through Ctrl+6 select Sessions, Files, Notes, Clipboard, Widgets and Projects. Both number rows and numpad digits work with Num Lock on.
+
 **0.6.6 Experimental · Projects** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.6)
 
 Search for **Projects** in Launcher or press Ctrl+6 inside the workspace. Select **Add folder**, write project notes, enter an optional local URL such as http://localhost:3000 and save. OMS checks whether the local port accepts connections. Start your own server before opening the preview. No build or server is started automatically. Removing a card removes its notes, leaving the project folder untouched. Cards are local JSON in your chosen storage folder. The latest agent session matches by folder name. Duplicate names in the project list disable matching.
@@ -51,7 +55,7 @@ To start OMS at sign-in, open Settings → Island. The Windows installer also of
 
 **0.6.2 Experimental · Windows power commands.** Search for `shutdown`, `restart`, `sleep`, `hibernate`, `lock` or `logout`. Confirm in Windows or press Esc to cancel. Try `shutdown 30m` or `shutdown 2h`. The timer runs in OMS for up to 24 hours. Cancel with the × on the pill or `cancel shutdown`. Quitting OMS cancels it. Save work before confirming.
 
-**[Services](docs/connections.md)** opens Gmail, Drive, Calendar, ChatGPT, Dots, Notion and Telegram on the web. In Notes, choose **Copy and open** to prepare a handoff, then paste and review it yourself. OMS has no account access.
+**[Services](docs/connections.md)** includes the Google panel and web shortcuts for ChatGPT, Dots, Notion and Telegram. In Notes, choose **Copy and open** to prepare a handoff, then paste and review it yourself.
 
 Open the launcher from the magnifying glass, tray menu or **Ctrl+Alt+L**. Start typing immediately. Move with **↑** and **↓**, press **Enter** to run the highlighted result and **Esc** to go back. **Ctrl+K** opens actions for the selected item. **Ctrl+,** opens **Customize launcher**.
 

@@ -24,6 +24,7 @@ int RunWindowLoop(FlutterWindow& window, HANDLE restore) {
     MSG msg{};
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
       if (msg.message == WM_QUIT) return static_cast<int>(msg.wParam);
+      if (window.WorkspaceKey(msg)) continue;
       TranslateMessage(&msg);
       DispatchMessageW(&msg);
     }

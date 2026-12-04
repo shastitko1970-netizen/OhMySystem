@@ -334,7 +334,10 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                                                     ? c.text
                                                     : c.muted,
                                               ),
-                                              child: Text(labels[i]),
+                                              child: Tooltip(
+                                                message: 'Ctrl+${i + 1}',
+                                                child: Text(labels[i]),
+                                              ),
                                             ),
                                             if ((i == 0 &&
                                                     widget.journal.activeCount >

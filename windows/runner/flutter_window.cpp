@@ -373,6 +373,24 @@ void FlutterWindow::ShowMenu() {
   if (selection == kExit) PostMessage(GetHandle(), WM_CLOSE, 0, 0);
 }
 
+bool FlutterWindow::WorkspaceKey(const MSG& msg) {
+  if (msg.message != WM_KEYDOWN || !channel_ || closing_ || own_dialog_ ||
+      GetForegroundWindow() != GetHandle() ||
+      (msg.hwnd != GetHandle() && !IsChild(GetHandle(), msg.hwnd)) ||
+      !(GetKeyState(VK_CONTROL) & 0x8000) ||
+      ((GetKeyState(VK_MENU) | GetKeyState(VK_SHIFT) | GetKeyState(VK_LWIN) |
+        GetKeyState(VK_RWIN)) & 0x8000)) return false;
+  const auto vk = msg.wParam;
+  const int digit = vk >= '1' && vk <= '6' ? static_cast<int>(vk - '1') :
+      vk >= VK_NUMPAD1 && vk <= VK_NUMPAD6 ? static_cast<int>(vk - VK_NUMPAD1) : -1;
+  if (digit < 0) return false;
+  if (!(msg.lParam & (1L << 30))) {
+    channel_->InvokeMethod("workspaceSection",
+        std::make_unique<flutter::EncodableValue>(digit));
+  }
+  return true;
+}
+
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;

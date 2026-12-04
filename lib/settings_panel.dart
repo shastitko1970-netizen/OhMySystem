@@ -1,4 +1,5 @@
 import 'voice.dart';
+import 'google_panel.dart';
 import 'connections.dart';
 import 'codex_thread.dart' show openCodexWebLink;
 import 'launcher.dart';
@@ -999,7 +1000,8 @@ class _SettingsState extends State<SettingsPanel> {
   }
 
   List<Widget> services() => [
-    caption(tr('Ссылки открываются в браузере. OMS не читает данные аккаунтов.', 'Web shortcuts only. OMS cannot read your accounts.', 'Посилання відкриваються в браузері. OMS не читає дані облікових записів.')),
+    GooglePanel(c,key:ValueKey(selectedGoogle)),
+    caption(tr('Открыть в браузере','Open in browser','Відкрити у браузері')),
     for (final service in ConnectionService.values)
       row(service.title, Icon(Icons.open_in_new_rounded, size: 16, color: c.muted),
           icon: service.icon, sub: service.description, tap: () async {
@@ -1107,6 +1109,7 @@ class _SettingsState extends State<SettingsPanel> {
     on Exception{return null;}
   }
   List<Widget> general() => [
+    caption(tr('Ctrl+1…6 · Сессии, файлы, заметки, буфер, виджеты, проекты','Ctrl+1…6 · Sessions, files, notes, clipboard, widgets, projects','Ctrl+1…6 · Сесії, файли, нотатки, буфер, віджети, проєкти')),
     FutureBuilder<bool?>(future:startup,builder:(_,state){
       final failed=state.connectionState==ConnectionState.done&&!state.hasData;
       return toggle(tr('Запускать при входе в Windows','Start at Windows sign-in','Запускати під час входу у Windows'),state.data==true,
