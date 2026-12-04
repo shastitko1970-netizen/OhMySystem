@@ -1446,14 +1446,14 @@ class _PaletteState extends State<PaletteScreen> {
                 q.isEmpty &&
                 !fileMode &&
                 MediaQuery.sizeOf(context).width < 780)
-              for (final id in ['switcher', if (widget.phoneCard) 'phoneLink'])
+              for (final id in ['tray', if (widget.phoneCard) 'phoneLink'])
                 IconButton(
-                  tooltip: id == 'switcher'
-                      ? tr('Открытые окна', 'Open windows', 'Відкриті вікна')
+                  tooltip: id == 'tray'
+                      ? tr('Системный трей', 'System tray', 'Системний трей')
                       : 'Phone Link · $phone',
                   icon: Icon(
-                    id == 'switcher'
-                        ? Icons.view_carousel_outlined
+                    id == 'tray'
+                        ? Icons.keyboard_arrow_up_rounded
                         : Icons.smartphone_rounded,
                     size: 16,
                     color: c.accent,
@@ -1683,6 +1683,7 @@ class _PaletteState extends State<PaletteScreen> {
             ),
           ),
           for (final id in [
+            'tray',
             'switcher',
             'taskManager',
             'settings',

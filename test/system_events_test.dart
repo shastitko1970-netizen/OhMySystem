@@ -12,6 +12,24 @@ import 'package:island_bot/settings_panel.dart';
 import 'package:island_bot/widget_tiles.dart';
 
 void main() {
+  test(
+    'brightness keys require opt in and preserve existing volume key settings',
+    () {
+      final prior = EventPreferences.read({'volumeKeys': true});
+      expect(prior.brightnessKeys, isFalse);
+      final next = EventPreferences.read(
+        prior.copyWith(brightnessKeys: true).toJson(),
+      );
+      expect(next.volumeKeys && next.brightnessKeys, isTrue);
+    },
+  );
+  test('touchpad notifications require an explicit toggle state', () {
+    expect(SystemSignal.parse({'kind': 'touchpad'}), isNull);
+    final e = SystemSignal.parse({'kind': 'touchpad', 'connected': false})!;
+    expect(e.connected, isFalse);
+    expect(e.title(const EventPreferences(), english: true), 'Touchpad');
+  });
+
   test('device event validation, privacy and fallback', () {
     expect(SystemSignal.parse({'kind': 'volume', 'value': 101}), isNull);
     expect(SystemSignal.parse({'kind': 'usb'}), isNull);

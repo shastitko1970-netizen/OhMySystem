@@ -1,4 +1,5 @@
 #include "launcher.h"
+#include "tray_popup.h"
 #include "launcher_keys.h"
 #include "launcher_shell.h"
 
@@ -234,6 +235,8 @@ BOOL CALLBACK VisitWindow(HWND w, LPARAM data) {
 
 std::wstring Command(const std::string& id) {
   static const std::map<std::string, std::wstring> uris{
+    {"cameraSettings", L"ms-settings:privacy-webcam"}, {"touchpadSettings", L"ms-settings:devices-touchpad"},
+    {"traySettings", L"ms-settings:taskbar"},
     {"phoneLink", L"shell:AppsFolder\\Microsoft.YourPhone_8wekyb3d8bbwe!App"},
     {"settings", L"ms-settings:"}, {"sound", L"ms-settings:sound"},
     {"display", L"ms-settings:display"}, {"bluetooth", L"ms-settings:bluetooth"},
@@ -432,6 +435,7 @@ struct Launcher::State {
         if (auto file = files.find(*id); file != files.end())
           return result->Success(Value(launcher::shell::Open(owner, file->second, name == "reveal")));
         if (name == "reveal") return result->Success(Value(false));
+        if (*id == "tray") return result->Success(Value(oms_tray::Request()));
         if (id->starts_with("window")) return result->Success(Value(target.Apply(*id)));
         if (id->starts_with("desktop") || *id == "taskView")
           return result->Success(Value(launcher::shell::Desktop(*id)));

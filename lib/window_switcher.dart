@@ -282,6 +282,16 @@ class _Windows extends State<WindowSwitcher> {
                   style: TextStyle(color: c.muted),
                 ),
                 const Spacer(),
+                IconButton(
+                  tooltip: tr(
+                    'Системный трей',
+                    'System tray',
+                    'Системний трей',
+                  ),
+                  onPressed: () => LauncherController.channel
+                      .invokeMethod<bool>('launch', 'tray'),
+                  icon: Icon(Icons.keyboard_arrow_up_rounded, color: c.accent),
+                ),
                 TextButton.icon(
                   onPressed: manager,
                   icon: Icon(Icons.monitor_heart_outlined, color: c.accent),

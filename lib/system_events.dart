@@ -5,7 +5,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-enum SystemKind { volume, brightness, battery, audio, usb, bluetooth }
+enum SystemKind { volume, brightness, battery, audio, usb, bluetooth, touchpad }
 
 extension SystemLabels on SystemKind {
   String get title => l10n.ukrainian
@@ -15,6 +15,7 @@ extension SystemLabels on SystemKind {
           SystemKind.battery => 'Батарея',
           SystemKind.audio => 'Звук і навушники',
           SystemKind.usb => 'USB',
+          SystemKind.touchpad => 'Тачпад',
           SystemKind.bluetooth => 'Bluetooth',
         }
       : switch (this) {
@@ -23,6 +24,7 @@ extension SystemLabels on SystemKind {
           SystemKind.battery => 'Батарея',
           SystemKind.audio => 'Звук и наушники',
           SystemKind.usb => 'USB',
+          SystemKind.touchpad => 'Тачпад',
           SystemKind.bluetooth => 'Bluetooth',
         };
   String label(bool english) => !english
@@ -33,6 +35,7 @@ extension SystemLabels on SystemKind {
           SystemKind.battery => 'Battery',
           SystemKind.audio => 'Audio and headphones',
           SystemKind.usb => 'USB',
+          SystemKind.touchpad => 'Touchpad',
           SystemKind.bluetooth => 'Bluetooth',
         };
   IconData get icon => switch (this) {
@@ -41,6 +44,7 @@ extension SystemLabels on SystemKind {
     SystemKind.battery => Icons.battery_std_rounded,
     SystemKind.audio => Icons.headphones_rounded,
     SystemKind.usb => Icons.usb_rounded,
+    SystemKind.touchpad => Icons.touch_app_outlined,
     SystemKind.bluetooth => Icons.bluetooth_rounded,
   };
   Color get tint => switch (this) {
@@ -49,6 +53,7 @@ extension SystemLabels on SystemKind {
     SystemKind.battery => const Color(0xff94e7b2),
     SystemKind.audio => const Color(0xffe9bcff),
     SystemKind.usb => const Color(0xffffad91),
+    SystemKind.touchpad => const Color(0xffb4beff),
     SystemKind.bluetooth => const Color(0xff87ceff),
   };
 }
@@ -64,10 +69,17 @@ class EventPreferences {
     this.notifyDone = true,
     this.outside = true,
     this.volumeKeys = false,
+    this.brightnessKeys = false,
   });
   final Set<SystemKind> disabled;
   final int duration, batteryThreshold;
-  final bool names, colored, wake, notifyDone, outside, volumeKeys;
+  final bool names,
+      colored,
+      wake,
+      notifyDone,
+      outside,
+      volumeKeys,
+      brightnessKeys;
   Map<String, bool> get enabled => {
     for (final k in SystemKind.values) k.name: !disabled.contains(k),
   };
@@ -81,6 +93,7 @@ class EventPreferences {
     bool? notifyDone,
     bool? outside,
     bool? volumeKeys,
+    bool? brightnessKeys,
   }) => EventPreferences(
     disabled: disabled ?? this.disabled,
     duration: duration ?? this.duration,
@@ -91,6 +104,7 @@ class EventPreferences {
     notifyDone: notifyDone ?? this.notifyDone,
     outside: outside ?? this.outside,
     volumeKeys: volumeKeys ?? this.volumeKeys,
+    brightnessKeys: brightnessKeys ?? this.brightnessKeys,
   );
   Map<String, Object> toJson() => {
     'off': disabled.map((e) => e.name).toList(),
@@ -102,6 +116,7 @@ class EventPreferences {
     'notifyDone': notifyDone,
     'outside': outside,
     'volumeKeys': volumeKeys,
+    'brightnessKeys': brightnessKeys,
   };
   factory EventPreferences.read(Object? m) {
     if (m is! Map) return const EventPreferences();
@@ -126,6 +141,7 @@ class EventPreferences {
       notifyDone: m['notifyDone'] != false,
       outside: m['outside'] != false,
       volumeKeys: m['volumeKeys'] == true,
+      brightnessKeys: m['brightnessKeys'] == true,
     );
   }
 }
@@ -191,6 +207,7 @@ class SystemSignal {
     _ => SystemSignal(
       kind,
       name: switch (kind) {
+        SystemKind.touchpad => '',
         SystemKind.audio => l10n.tr(
           'Студийные наушники',
           'Studio Headphones',
@@ -288,6 +305,7 @@ class SystemMonitor {
     if (!_closed && m is Map)
       available.value = {
         'volumeKeys': m['volumeKeys'] == true,
+        'brightnessKeys': m['brightnessKeys'] == true,
         for (final k in SystemKind.values)
           if (m[k.name] is bool) k.name: m[k.name] as bool,
       };
@@ -305,6 +323,8 @@ class SystemMonitor {
       await channel.invokeMethod<bool>('configure', {
         ...p.enabled,
         'threshold': p.batteryThreshold,
+        if (p.brightnessKeys)
+          'brightnessKeys': !p.disabled.contains(SystemKind.brightness),
         'volumeKeys': p.volumeKeys && !p.disabled.contains(SystemKind.volume),
       });
       final result = await channel.invokeMethod('available');
@@ -426,13 +446,25 @@ class EventBanner extends StatelessWidget {
                       )
                     else
                       Text(
-                        e.kind.label(english) +
-                            ' · ' +
-                            (english
-                                ? (e.connected ? 'Connected' : 'Disconnected')
-                                : l10n.ukrainian
-                                ? (e.connected ? 'Підключено' : 'Від’єднано')
-                                : (e.connected ? 'Подключено' : 'Отключено')),
+                        e.kind == SystemKind.touchpad
+                            ? (english
+                                  ? (e.connected ? 'Enabled' : 'Disabled')
+                                  : l10n.ukrainian
+                                  ? (e.connected ? 'Увімкнено' : 'Вимкнено')
+                                  : (e.connected ? 'Включён' : 'Выключен'))
+                            : e.kind.label(english) +
+                                  ' · ' +
+                                  (english
+                                      ? (e.connected
+                                            ? 'Connected'
+                                            : 'Disconnected')
+                                      : l10n.ukrainian
+                                      ? (e.connected
+                                            ? 'Підключено'
+                                            : 'Від’єднано')
+                                      : (e.connected
+                                            ? 'Подключено'
+                                            : 'Отключено')),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

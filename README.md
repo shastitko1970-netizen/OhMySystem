@@ -33,6 +33,12 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.6.12 Experimental · System tray and laptop controls** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.12)
+
+- Search for **tray** or use the dot grid on the island to open Windows’ own hidden icons. Right-click an icon for its app menu. On unsupported shell layouts or languages, Windows may focus the tray instead. Use the arrow keys and Enter.
+- Enable **Brightness keys** under System events to adjust a supported built-in display by 5 percentage points with **Ctrl+Alt+PgUp / PgDn**. OEM function keys and their overlays stay intact.
+- OMS can show changes to the Windows Precision Touchpad toggle where available. Search for **touchpad**, **camera privacy** or **taskbar settings** to open the corresponding Windows page.
+
 **0.6.11 Experimental · Desktop and Launcher** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.11)
 
 - Type **settings** to open Windows Settings. Pin an app or command with the pin icon or **Ctrl+K**. Up to 24 pins appear before recent items.

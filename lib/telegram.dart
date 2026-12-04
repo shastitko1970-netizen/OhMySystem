@@ -208,7 +208,7 @@ class TelegramService extends ChangeNotifier {
           'system_language_code': 'en',
           'device_model': 'Oh My System',
           'system_version': 'Windows',
-          'application_version': '0.6.11',
+          'application_version': '0.6.12',
         });
       } else if (state == 'WaitPhoneNumber') {
         await call('requestQrCodeAuthentication', {'other_user_ids': []});

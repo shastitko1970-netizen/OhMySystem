@@ -39,11 +39,12 @@ using Devices = std::map<std::wstring, std::wstring>;
 constexpr UINT kReady = WM_APP + 80;
 constexpr UINT kVolumeChanged = WM_APP + 82;
 constexpr UINT_PTR kTick = WM_APP + 81;
+constexpr int kBrightnessKey = 0x4b0;
 constexpr int kVolumeKey = 0x4a0;
 constexpr std::array<UINT, 3> kKeys{VK_VOLUME_MUTE, VK_VOLUME_DOWN, VK_VOLUME_UP};
-enum Kind { Volume, Brightness, Battery, Audio, Usb, Bluetooth, Count };
-constexpr const char* kNames[] = {"volume", "brightness", "battery", "audio", "usb", "bluetooth"};
-constexpr ULONGLONG kPeriod[] = {180, 4000, 15000, 3000, 15000, 4000};
+enum Kind { Volume, Brightness, Battery, Audio, Usb, Bluetooth, Touchpad, Count };
+constexpr const char* kNames[] = {"volume", "brightness", "battery", "audio", "usb", "bluetooth", "touchpad"};
+constexpr ULONGLONG kPeriod[] = {180, 4000, 15000, 3000, 15000, 4000, 350};
 
 struct Reading {
   int value = -1;
@@ -440,6 +441,8 @@ struct SystemBridge::State {
   std::array<Slot, Count> slots;
   int threshold = 20;
   bool observing = false;
+  bool brightness_keys = false, brightness_pending = false;
+  int brightness_delta = 0;
   bool volume_keys = false, key_pending = false;
   std::deque<Command> key_queue;
   std::optional<Command> deferred_slider;
@@ -473,7 +476,7 @@ struct SystemBridge::State {
         auto& slot = slots[kind];
         const auto* level = std::get_if<int>(call.arguments());
         const auto* mute = std::get_if<bool>(call.arguments());
-        if (slot.write || (method == "setMuted" ? !mute : !level || *level < 0 || *level > 100)) {
+        if ((kind == Brightness && brightness_pending) || slot.write || (method == "setMuted" ? !mute : !level || *level < 0 || *level > 100)) {
           reply->Success(Value(false));
           return;
         }
@@ -495,6 +498,7 @@ struct SystemBridge::State {
   }
 
   ~State() {
+    BindBrightness(false);
     WatchVolume(false);
     BindKeys(false);
     channel.SetMethodCallHandler(nullptr);
@@ -541,6 +545,7 @@ struct SystemBridge::State {
 
   Map Status() const {
     Map map;
+    map.emplace(Value("brightnessKeys"), Value(brightness_keys));
     map.emplace(Value("volumeKeys"), Value(volume_keys));
     for (size_t i = 0; i < slots.size(); ++i) {
       if (slots[i].enabled && slots[i].supported)
@@ -568,6 +573,33 @@ struct SystemBridge::State {
     volume_keys = enabled;
   }
 
+  void BindBrightness(bool enabled) {
+    if (enabled == brightness_keys) return;
+    if (enabled) {
+      if (!RegisterHotKey(owner, kBrightnessKey, MOD_CONTROL | MOD_ALT, VK_PRIOR)) return;
+      if (!RegisterHotKey(owner, kBrightnessKey + 1, MOD_CONTROL | MOD_ALT, VK_NEXT)) {
+        UnregisterHotKey(owner, kBrightnessKey);
+        return;
+      }
+    } else {
+      UnregisterHotKey(owner, kBrightnessKey);
+      UnregisterHotKey(owner, kBrightnessKey + 1);
+      brightness_delta = 0;
+    }
+    brightness_keys = enabled;
+  }
+
+  void PumpBrightness() {
+    auto& slot = slots[Brightness];
+    if (!brightness_keys || brightness_pending || slot.write || !slot.previous ||
+        !brightness_delta) return;
+    const int target = std::clamp(slot.previous->value + brightness_delta, 0, 100);
+    brightness_delta = 0;
+    if (target == slot.previous->value) return;
+    brightness_pending = true;
+    Fetch(box, Brightness, ++slot.revision, Command{Action::Level, target});
+  }
+
   void PumpKeys() {
     auto& slot = slots[Volume];
     if (key_pending) return;
@@ -590,6 +622,8 @@ struct SystemBridge::State {
       const auto it = options.find(Value(kNames[i]));
       slots[i].alerts = it != options.end() && it->second == Value(true);
     }
+    const auto light = options.find(Value("brightnessKeys"));
+    BindBrightness(slots[Brightness].alerts && light != options.end() && light->second == Value(true));
     const auto keys = options.find(Value("volumeKeys"));
     BindKeys(slots[Volume].alerts && keys != options.end() && keys->second == Value(true));
     Apply();
@@ -646,8 +680,24 @@ struct SystemBridge::State {
     const auto now = GetTickCount64();
     for (size_t i = 0; i < slots.size(); ++i) {
       auto& slot = slots[i];
-      if (!slot.enabled || slot.pending || slot.write || (i == Volume && key_pending) ||
+      if (!slot.enabled || slot.pending || slot.write || (i == Brightness && brightness_pending) || (i == Volume && key_pending) ||
           now < slot.next) continue;
+      if (i == Touchpad) {
+        DWORD enabled = 0, size = sizeof(enabled);
+        // Read the Precision Touchpad toggle only. No pointer data or input hooks.
+        if (RegGetValueW(HKEY_CURRENT_USER,
+              L"Software\\Microsoft\\Windows\\CurrentVersion\\PrecisionTouchPad\\Status",
+              L"Enabled", RRF_RT_REG_DWORD, nullptr, &enabled, &size) == ERROR_SUCCESS &&
+            enabled <= 1) {
+          Reading state;
+          if (enabled) state.devices[L"precision"] = L"";
+          Receive(Touchpad, std::move(state));
+          slot.next = now + kPeriod[i];
+        } else {
+          Receive(Touchpad, {});
+        }
+        continue;
+      }
       slot.pending = true;
       // Keep a watchdog for missed notifications. Fall back to 180 ms on
       // systems without a working Core Audio subscription.
@@ -699,6 +749,10 @@ struct SystemBridge::State {
         slot.next = 0;
         if (result.sample && result.revision == slot.revision)
           Receive(result.kind, std::move(result.sample));
+        if (result.kind == Brightness) {
+          brightness_pending = false;
+          PumpBrightness();
+        }
         if (result.kind == Volume) PumpKeys();
         continue;
       } else {
@@ -725,6 +779,14 @@ SystemBridge::~SystemBridge() = default;
 
 bool SystemBridge::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
   auto& s = *state_;
+  if (message == WM_HOTKEY && s.brightness_keys &&
+      (wparam == kBrightnessKey || wparam == kBrightnessKey + 1)) {
+    if (s.slots[Brightness].previous) {
+      s.brightness_delta = std::clamp(s.brightness_delta + (wparam == kBrightnessKey ? 5 : -5), -100, 100);
+      s.PumpBrightness();
+    }
+    return true;
+  }
   if (message == WM_HOTKEY && s.volume_keys && wparam >= kVolumeKey &&
       wparam < kVolumeKey + kKeys.size()) {
     // Limit autorepeat backlog if the audio device is being disconnected.

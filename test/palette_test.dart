@@ -158,6 +158,31 @@ class _Harness {
 }
 
 void main() {
+  testWidgets('Desktop opens the shell tray separately from window switching', (
+    t,
+  ) async {
+    final h = _Harness(t);
+    await h.start(width: 816);
+    await t.tap(find.text('System tray').first);
+    await t.pumpAndSettle();
+    expect(h.callsFor('launch'), ['tray']);
+    expect(h.closes, 1);
+  });
+  test('tray search works in English, Russian and Ukrainian', () {
+    for (final q in [
+      'tray',
+      'трей',
+      'скрытые значки',
+      'приховані піктограми',
+    ]) {
+      expect(
+        rankCommands(commands('Codex', false), q, []).first.id,
+        'tray',
+        reason: q,
+      );
+    }
+  });
+
   testWidgets('large home pins an installed app above recent commands', (
     t,
   ) async {

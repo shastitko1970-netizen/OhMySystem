@@ -193,6 +193,38 @@ List<LauncherEntry> commands(String agent, bool hasTask) {
       'timer таймер',
     );
   }
+  win(
+    'tray',
+    Icons.keyboard_arrow_up_rounded,
+    'System tray',
+    'Системный трей',
+    'Системний трей',
+    'hidden icons notification area background apps скрытые значки фоновые приложения область уведомлений трей приховані піктограми фонові програми',
+  );
+  win(
+    'traySettings',
+    Icons.dock_rounded,
+    'Taskbar settings',
+    'Параметры панели задач',
+    'Параметри панелі завдань',
+    'tray icons значки трея піктограми',
+  );
+  win(
+    'cameraSettings',
+    Icons.videocam_outlined,
+    'Camera privacy',
+    'Доступ к камере',
+    'Доступ до камери',
+    'webcam вебкамера камера',
+  );
+  win(
+    'touchpadSettings',
+    Icons.touch_app_outlined,
+    'Touchpad settings',
+    'Настройки тачпада',
+    'Параметри тачпада',
+    'touchpad тачпад сенсорная панель сенсорна панель',
+  );
   add(
     'switcher',
     Icons.view_carousel_outlined,

@@ -2803,29 +2803,42 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         Row(
           children: [
             const SizedBox(height: 40),
-            IslandTabs(
-              agentName: agentName,
-              selected: media
-                  ? 2
-                  : codex
-                  ? 1
-                  : 0,
-              colors: prefs.colors,
-              busy: busy,
-              unread: unread,
-              onSelect: selectActivity,
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: IslandTabs(
+                  agentName: agentName,
+                  selected: media
+                      ? 2
+                      : codex
+                      ? 1
+                      : 0,
+                  colors: prefs.colors,
+                  busy: busy,
+                  unread: unread,
+                  onSelect: selectActivity,
+                ),
+              ),
             ),
-            const Spacer(),
             touch(
               tr('Открытые окна', 'Open windows', 'Відкриті вікна'),
               () => openSettings(11),
               SizedBox.square(
-                dimension: 25,
+                dimension: 22,
                 child: Icon(
                   Icons.view_carousel_outlined,
                   color: muted,
-                  size: 18,
+                  size: 17,
                 ),
+              ),
+            ),
+            touch(
+              tr('Системный трей', 'System tray', 'Системний трей'),
+              () => launcher.launch('tray'),
+              SizedBox.square(
+                dimension: 25,
+                child: Icon(Icons.apps_rounded, color: accent, size: 18),
               ),
             ),
             touch(

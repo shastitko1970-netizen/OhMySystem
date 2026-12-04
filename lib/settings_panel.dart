@@ -289,6 +289,17 @@ class _SettingsState extends State<SettingsPanel> {
                 'Handle volume up, down and mute without the Windows popup. Depends on your keyboard.',
               ),
       ),
+      toggle(
+        tr('Клавиши яркости · β','Brightness keys · β','Клавіші яскравості · β'),
+        e.brightnessKeys,
+        () => events(e.copyWith(brightnessKeys: !e.brightnessKeys)),
+        icon: Icons.brightness_6_rounded,
+        sub: e.disabled.contains(SystemKind.brightness)
+          ? tr('Сначала включите яркость','Enable brightness first','Спочатку ввімкніть яскравість')
+          : e.brightnessKeys && available['brightnessKeys']==false
+          ? tr('Сочетание занято','Shortcut unavailable','Сполучення зайняте')
+          : tr('Ctrl+Alt+PgUp / PgDn · шаг 5%. Клавиши Fn остаются у производителя.','Ctrl+Alt+PgUp / PgDn · 5% steps. Fn keys stay with the manufacturer.','Ctrl+Alt+PgUp / PgDn · крок 5%. Клавіші Fn залишаються у виробника.'),
+      ),
       caption(tr('Показывать в течение', 'Show for')),
       variants(
         [2, 3, 5, 8],
