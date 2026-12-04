@@ -1,3 +1,4 @@
+import 'window_switcher.dart';
 import 'command_studio.dart';
 import 'ai_actions.dart';
 import 'telegram_panel.dart';
@@ -68,7 +69,7 @@ class _HostState extends State<_Host> {
       final args = call.arguments as List;
       unawaited(_api.invokeMethod<Object?>('presented'));
       if (args.length > 4 && controller.recent.isEmpty)
-        controller.recent.addAll((args[4] as List).cast<String>());
+        controller.recent.addAll((args.last as List).cast<String>());
       final language = args[0] as String;
       if (uiLanguage != language) setState(() => uiLanguage = language);
       final colors =
@@ -97,6 +98,10 @@ class _HostState extends State<_Host> {
           calculator: calculator,
           colors: colors,
           agent: args[1],
+          favorites: args.length > 6
+              ? (args[5] as List).cast<String>()
+              : const [],
+          phoneCard: args.length > 6 && args[6] == true,
           hasTask: args[2],
           close: () => _window.invokeMethod<void>('hide'),
         ),
@@ -141,6 +146,8 @@ class PaletteScreen extends StatefulWidget {
     required this.calculator,
     required this.agent,
     required this.hasTask,
+    this.favorites = const [],
+    this.phoneCard = false,
     required this.colors,
     required this.close,
   });
@@ -148,7 +155,8 @@ class PaletteScreen extends StatefulWidget {
   final LauncherCustom custom;
   final CalculatorService calculator;
   final String agent;
-  final bool hasTask;
+  final bool hasTask, phoneCard;
+  final List<String> favorites;
   final IslandColors colors;
   final Future<void> Function() close;
   @override
@@ -183,7 +191,51 @@ class _PaletteState extends State<PaletteScreen> {
       busy = false,
       failed = false;
   String filter = 'all';
-  bool tg = false;
+  bool tg = false, switcher = false;
+  String phone = '';
+  late final favorites = [...widget.favorites];
+  Future<void> loadPhone() async {
+    try {
+      final name = await _api.invokeMethod<String>('phoneStatus');
+      if (mounted) setState(() => phone = name ?? '');
+    } catch (_) {}
+  }
+
+  bool canPin(LauncherEntry e) =>
+      !file(e) &&
+      !private(e) &&
+      e.id != 'calc' &&
+      !e.id.startsWith('power:') &&
+      e.id != 'asideSearch';
+  Future<void> pin(LauncherEntry e) async {
+    if (!canPin(e)) return;
+    final next = [...favorites];
+    if (!next.remove(e.id)) {
+      if (next.length >= 24) {
+        setState(() => failed = true);
+        return;
+      }
+      next.insert(0, e.id);
+    }
+    try {
+      if (await _api.invokeMethod<bool>('favorites', next) != true)
+        throw StateError('save');
+      if (!mounted) return;
+      setState(() {
+        favorites
+          ..clear()
+          ..addAll(next);
+        menu = false;
+        navigating = false;
+        selected = 0;
+        updateItems();
+      });
+      focus();
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    }
+  }
+
   String recipeId = '';
   List<LauncherEntry> recipes = [];
   Future<void> reloadRecipes() async {
@@ -261,6 +313,10 @@ class _PaletteState extends State<PaletteScreen> {
     super.initState();
     items = [];
     unawaited(reloadRecipes());
+    if (widget.phoneCard)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(loadPhone());
+      });
     host.addListener(updated);
     custom.addListener(updated);
     unawaited(host.refresh());
@@ -328,7 +384,16 @@ class _PaletteState extends State<PaletteScreen> {
             q,
             host.recent,
           );
+    final home = q.isEmpty && !fileMode;
+    final pinned = home && favorites.isNotEmpty
+        ? {
+            for (final e in ranked)
+              if (favorites.contains(e.id)) e.id: e,
+          }
+        : <String, LauncherEntry>{};
     items = [
+      for (final id in favorites)
+        if (pinned.containsKey(id)) pinned[id]!,
       if (result != null)
         LauncherEntry(
           'calc',
@@ -336,10 +401,10 @@ class _PaletteState extends State<PaletteScreen> {
           Icons.calculate_outlined,
           CommandGroup.island,
         ),
-      ...ranked.take(5),
+      ...ranked.take(5).where((e) => !pinned.containsKey(e.id)),
       ...personal,
       ...files,
-      ...ranked.skip(5),
+      ...ranked.skip(5).where((e) => !pinned.containsKey(e.id)),
     ];
     if (!fileMode && filter != 'all')
       items.removeWhere(
@@ -477,6 +542,14 @@ class _PaletteState extends State<PaletteScreen> {
       primary(e),
       copyable(e) ? Icons.copy : Icons.subdirectory_arrow_left,
     ),
+    if (canPin(e))
+      (
+        'pin',
+        favorites.contains(e.id)
+            ? tr('Открепить', 'Unpin', 'Відкріпити')
+            : tr('Закрепить вверху', 'Pin to top', 'Закріпити вгорі'),
+        Icons.push_pin_outlined,
+      ),
     if (file(e) && !revealOnly.contains(e.id))
       (
         'reveal',
@@ -531,6 +604,17 @@ class _PaletteState extends State<PaletteScreen> {
 
   Future<void> execute(LauncherEntry e, [String mode = 'run']) async {
     if (pending) return;
+    if (mode == 'pin') {
+      await pin(e);
+      return;
+    }
+    if (mode == 'run' && e.id == 'switcher') {
+      setState(() {
+        menu = false;
+        switcher = true;
+      });
+      return;
+    }
     if (mode == 'run' && (e.id == 'studio' || e.id.startsWith('recipe:'))) {
       studio(e.id == 'studio' ? '' : e.id.substring(7), '');
       return;
@@ -570,7 +654,9 @@ class _PaletteState extends State<PaletteScreen> {
         });
         return;
       }
-      if (mode == 'copy' || id == 'calc') {
+      if (id == 'asideSearch' && mode == 'run') {
+        ok = await _api.invokeMethod<bool>('asideSearch', q) ?? false;
+      } else if (mode == 'copy' || id == 'calc') {
         await Clipboard.setData(
           ClipboardData(text: file(e) ? detail[id]! : e.title),
         );
@@ -677,6 +763,20 @@ class _PaletteState extends State<PaletteScreen> {
             k == LogicalKeyboardKey.escape ||
             (HardwareKeyboard.instance.isControlPressed &&
                 k == LogicalKeyboardKey.keyK))) {
+      return KeyEventResult.handled;
+    }
+    if (!menu &&
+        HardwareKeyboard.instance.isControlPressed &&
+        k == LogicalKeyboardKey.keyG) {
+      if (e is KeyDownEvent && q.isNotEmpty && !fileMode && q.length <= 400)
+        execute(
+          LauncherEntry(
+            'asideSearch',
+            'Google',
+            Icons.travel_explore,
+            CommandGroup.windows,
+          ),
+        );
       return KeyEventResult.handled;
     }
     if (!menu &&
@@ -929,6 +1029,7 @@ class _PaletteState extends State<PaletteScreen> {
           ? tr('Папка', 'Folder', 'Папка')
           : tr('Файл', 'File', 'Файл');
     }
+    if (e.id == 'asideSearch') return 'Ctrl+G';
     if (e.id == 'calc') return tr('Результат', 'Result', 'Результат');
     if (e.id == 'service:telegram') return 'OMS';
     if (googleCommand(e.id) != null) return 'Google';
@@ -1017,6 +1118,20 @@ class _PaletteState extends State<PaletteScreen> {
                     ],
                   ),
                 ),
+                if (canPin(e) && (active || favorites.contains(e.id)))
+                  IconButton(
+                    tooltip: favorites.contains(e.id)
+                        ? tr('Открепить', 'Unpin', 'Відкріпити')
+                        : tr('Закрепить', 'Pin', 'Закріпити'),
+                    icon: Icon(
+                      favorites.contains(e.id)
+                          ? Icons.push_pin_rounded
+                          : Icons.push_pin_outlined,
+                      color: favorites.contains(e.id) ? c.accent : c.muted,
+                      size: 16,
+                    ),
+                    onPressed: () => pin(e),
+                  ),
                 const SizedBox(width: 12),
                 Text(
                   label,
@@ -1287,6 +1402,12 @@ class _PaletteState extends State<PaletteScreen> {
         ? tr('Файлы и папки', 'Files and folders', 'Файли й папки')
         : q.isNotEmpty
         ? tr('Результаты', 'Results', 'Результати')
+        : items.isNotEmpty && favorites.contains(items.first.id)
+        ? tr(
+            'Закреплённые и недавние',
+            'Pinned & recent',
+            'Закріплені та останні',
+          )
         : host.recent.isNotEmpty
         ? tr('Недавние', 'Recent', 'Нещодавні')
         : tr('Быстрый доступ', 'Quick access', 'Швидкий доступ');
@@ -1296,15 +1417,50 @@ class _PaletteState extends State<PaletteScreen> {
         padding: const EdgeInsets.fromLTRB(23, 3, 22, 0),
         child: Row(
           children: [
-            Text(
-              title,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 12.5,
-                color: c.muted,
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12.5,
+                  color: c.muted,
+                ),
               ),
             ),
-            const Spacer(),
+            if (!fileMode && q.isNotEmpty && q.length <= 400)
+              IconButton(
+                tooltip: 'Google · Aside  Ctrl+G',
+                icon: Icon(Icons.travel_explore, color: c.accent, size: 18),
+                onPressed: () => execute(
+                  LauncherEntry(
+                    'asideSearch',
+                    'Google',
+                    Icons.travel_explore,
+                    CommandGroup.windows,
+                  ),
+                ),
+              ),
+            if (!narrow &&
+                q.isEmpty &&
+                !fileMode &&
+                MediaQuery.sizeOf(context).width < 780)
+              for (final id in ['switcher', if (widget.phoneCard) 'phoneLink'])
+                IconButton(
+                  tooltip: id == 'switcher'
+                      ? tr('Открытые окна', 'Open windows', 'Відкриті вікна')
+                      : 'Phone Link · $phone',
+                  icon: Icon(
+                    id == 'switcher'
+                        ? Icons.view_carousel_outlined
+                        : Icons.smartphone_rounded,
+                    size: 16,
+                    color: c.accent,
+                  ),
+                  onPressed: () =>
+                      execute(builtins.firstWhere((e) => e.id == id)),
+                ),
             if (!narrow && q.isEmpty && !fileMode)
               IconButton(
                 tooltip: 'Telegram',
@@ -1336,7 +1492,10 @@ class _PaletteState extends State<PaletteScreen> {
                 '${selected + 1} / ${items.length}',
                 style: TextStyle(color: c.muted, fontSize: 12),
               )
-            else if (!narrow && !fileMode && q.isEmpty && items.length > 1) ...[
+            else if (MediaQuery.sizeOf(context).width >= 900 &&
+                !fileMode &&
+                q.isEmpty &&
+                items.length > 1) ...[
               Icon(Icons.arrow_upward_rounded, size: 13, color: c.muted),
               Icon(Icons.arrow_downward_rounded, size: 13, color: c.muted),
               const SizedBox(width: 4),
@@ -1500,6 +1659,73 @@ class _PaletteState extends State<PaletteScreen> {
     );
   }
 
+  Widget desktopRail() {
+    final index = {for (final item in builtins) item.id: item};
+    return Container(
+      width: 235,
+      margin: const EdgeInsets.fromLTRB(0, 2, 12, 12),
+      decoration: BoxDecoration(
+        color: c.text.withValues(alpha: .045),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: ListView(
+        padding: const EdgeInsets.all(8),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 6, 8, 8),
+            child: Text(
+              tr('Рабочий стол', 'Desktop', 'Робочий стіл'),
+              style: TextStyle(
+                color: c.muted,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          for (final id in [
+            'switcher',
+            'taskManager',
+            'settings',
+            if (widget.phoneCard) 'phoneLink',
+            'projects',
+            'voice',
+            'focus',
+          ])
+            if (index[id] case final item?)
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: c.text,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                ),
+                onPressed: () => execute(item),
+                child: Row(
+                  children: [
+                    Icon(item.icon, size: 18, color: c.accent),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        id == 'phoneLink' && phone.isNotEmpty
+                            ? 'BT · $phone'
+                            : item.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final e = current;
@@ -1509,6 +1735,11 @@ class _PaletteState extends State<PaletteScreen> {
       'Customize Launcher',
       'Налаштувати пошук',
     );
+    if (switcher)
+      return WindowSwitcher(c, () {
+        setState(() => switcher = false);
+        focus();
+      });
     if (tg)
       return TelegramPanel(
         c,
@@ -1636,6 +1867,12 @@ class _PaletteState extends State<PaletteScreen> {
                                 itemBuilder: (_, i) => row(items[i], i),
                               ),
                       ),
+                      if (!preview &&
+                          !fileMode &&
+                          q.isEmpty &&
+                          filter == 'all' &&
+                          MediaQuery.sizeOf(context).width >= 780)
+                        desktopRail(),
                       if (preview && e != null)
                         Expanded(
                           child: Container(

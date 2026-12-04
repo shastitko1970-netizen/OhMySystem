@@ -193,12 +193,29 @@ List<LauncherEntry> commands(String agent, bool hasTask) {
       'timer таймер',
     );
   }
+  add(
+    'switcher',
+    Icons.view_carousel_outlined,
+    'Open windows',
+    'Открытые окна',
+    'Відкриті вікна',
+    'running apps открытые приложения задачи запущенные процессы вікна',
+  );
+  win(
+    'phoneLink',
+    Icons.smartphone_rounded,
+    'Phone Link',
+    'Связь с телефоном',
+    'Зв’язок із телефоном',
+    'phone mobile телефон',
+  );
   win(
     'settings',
     Icons.settings_outlined,
     'Windows settings',
-    'Параметры Windows',
-    'Параметри Windows',
+    'Настройки Windows',
+    'Налаштування Windows',
+    'параметры параметры windows параметри windows настройки налаштування settings control',
   );
   win(
     'sound',
@@ -510,6 +527,17 @@ List<LauncherEntry> _rank(
         score = 45;
       }
     }
+    if (e.id == 'settings' &&
+        const {
+          'настройки',
+          'параметры',
+          'налаштування',
+          'параметри',
+          'settings',
+          'windows settings',
+          'настройки windows',
+        }.contains(query))
+      score = 170;
     if (e.id == 'power:off' &&
         const {
           'shutdown',

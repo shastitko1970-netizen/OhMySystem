@@ -14,6 +14,7 @@ class PaletteWindow {
   HWND window_ = nullptr;
   HWND child_ = nullptr;
   HWND previous_ = nullptr;
+  int size_index_ = 1;
   bool ready_ = false;
   bool shown_ = false;
   bool pending_ = false;
@@ -56,8 +57,8 @@ class PaletteWindow {
       SetWindowPos(window_,nullptr,r.left+8,r.top+8,0,0,SWP_NOACTIVATE|SWP_NOSIZE|SWP_NOZORDER);
     }
     int dpi = static_cast<int>(GetDpiForWindow(window_));
-    const int w = (std::min)(MulDiv(696,dpi,96),static_cast<int>(r.right-r.left)-24);
-    const int h = (std::min)(MulDiv(456,dpi,96),static_cast<int>(r.bottom-r.top)-24);
+    const int w = (std::min)(MulDiv(size_index_ == 0 ? 696 : size_index_ == 1 ? 816 : 960,dpi,96),static_cast<int>(r.right-r.left)-24);
+    const int h = (std::min)(MulDiv(size_index_ == 0 ? 456 : size_index_ == 1 ? 540 : 640,dpi,96),static_cast<int>(r.bottom-r.top)-24);
     RECT old{};
     GetWindowRect(window_, &old);
     if (child_ && old.left == (r.left+r.right-w)/2 && old.top == (r.top+r.bottom-h)/2 &&
@@ -118,6 +119,9 @@ class PaletteWindow {
         else if(call.method_name()=="toggle") {
           if(active()) Hide(true);
           else {
+            if (const auto* args = std::get_if<flutter::EncodableList>(call.arguments()); args && args->size() > 4) {
+              if (const auto* preset = std::get_if<int>(&args->at(4))) size_index_ = *preset;
+            }
             previous_=GetForegroundWindow();
             Place();
             pending_=true;

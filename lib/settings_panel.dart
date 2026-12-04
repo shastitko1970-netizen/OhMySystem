@@ -1107,6 +1107,9 @@ class _SettingsState extends State<SettingsPanel> {
           () => widget.change(prefs.copyWith(copilotApp: '')),
         ),
       ],
+      caption(tr('Размер окна Launcher','Launcher size','Розмір вікна Launcher')),
+      variants([0,1,2],prefs.launcherSize,(v)=>widget.change(prefs.copyWith(launcherSize:v)),(v)=>['696 × 456','816 × 540','960 × 640'][v]),
+      toggle(tr('Телефон в Launcher','Phone in Launcher','Телефон у Launcher'),prefs.phoneCard,()=>widget.change(prefs.copyWith(phoneCard:!prefs.phoneCard)),icon:Icons.smartphone_rounded,sub:tr('Показывать подключение Bluetooth и кнопку Phone Link','Show Bluetooth connection and a Phone Link shortcut','Показувати з’єднання Bluetooth і кнопку Phone Link')),
     ];
   }
 
@@ -1124,6 +1127,8 @@ class _SettingsState extends State<SettingsPanel> {
       state.connectionState!=ConnectionState.done?null:()=>setState(()=>startup=_startup(failed?null:!state.data!)),
       icon:Icons.power_settings_new_rounded,sub:failed?tr('Ошибка автозапуска. Нажмите для повтора','Startup unavailable. Click to retry','Помилка автозапуску. Натисніть для повтору'):null);
     }),
+    caption(tr('Форма капли','Drop shape','Форма краплі')),
+    variants([0,1,2],widget.prefs.dropStyle,(v)=>widget.change(widget.prefs.copyWith(dropStyle:v)),(i)=>[tr('Острые края','Tight corners','Гострі краї'),tr('Длинная волна','Wide curve','Довга хвиля'),tr('Под камеру · β','Camera gap · β','Під камеру · β')][i]),
     toggle(
       tr('Сворачивать при работе агента','Collapse while agents work','Згортати під час роботи агента'),widget.prefs.quietAgent,()=>widget.change(widget.prefs.copyWith(quietAgent:!widget.prefs.quietAgent)),icon:Icons.bubble_chart_outlined,
     ),

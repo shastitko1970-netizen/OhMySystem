@@ -65,6 +65,7 @@ class FlutterWindow : public Win32Window {
 
   double width_ = 156;
   double height_ = 48;
+  int drop_style_ = 0;
   double drop_ = 0;
   double scale_ = 1;
   RECT clip_bounds_{};

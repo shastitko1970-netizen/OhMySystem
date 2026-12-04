@@ -6,6 +6,9 @@
 #include <flutter/standard_method_codec.h>
 #include <shlobj.h>
 #include <powrprof.h>
+#include <dwmapi.h>
+#include <bluetoothapis.h>
+#pragma comment(lib, "Bthprops.lib")
 
 #include <wincodec.h>
 #include <winrt/base.h>
@@ -200,8 +203,38 @@ void Scan(std::shared_ptr<Mailbox> mailbox) {
   PostMessageW(mailbox->owner, kLoaded, 0, 0);
 }
 
+// Only normal, visible top-level windows, including minimized windows.
+bool WindowEntry(HWND w, Map* entry) {
+  DWORD pid = 0, cloaked = 0;
+  GetWindowThreadProcessId(w, &pid);
+  if (!pid || pid == GetCurrentProcessId() || !IsWindowVisible(w) || w == GetShellWindow()) return false;
+  const auto style = GetWindowLongPtrW(w, GWL_EXSTYLE);
+  if ((style & WS_EX_TOOLWINDOW) || (GetWindow(w, GW_OWNER) && !(style & WS_EX_APPWINDOW))) return false;
+  if (SUCCEEDED(DwmGetWindowAttribute(w, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
+  wchar_t title[512]{};
+  if (!GetWindowTextW(w,title,512)) return false;
+  const auto key = std::to_string(reinterpret_cast<uintptr_t>(w)) + "/" + std::to_string(pid);
+  *entry = Map{{Value("key"),Value(key)}, {Value("title"),Value(winrt::to_string(title))},
+               {Value("minimized"),Value(IsIconic(w)!=FALSE)}};
+  return true;
+}
+struct WindowQuery {
+  List rows;
+  std::string wanted;
+  HWND match = nullptr;
+};
+BOOL CALLBACK VisitWindow(HWND w, LPARAM data) {
+  auto& q = *reinterpret_cast<WindowQuery*>(data);
+  Map row;
+  if (!WindowEntry(w, &row)) return TRUE;
+  if (q.wanted.empty()) q.rows.emplace_back(row);
+  else if (row.at(Value("key")) == Value(q.wanted)) {q.match=w;return FALSE;}
+  return TRUE;
+}
+
 std::wstring Command(const std::string& id) {
   static const std::map<std::string, std::wstring> uris{
+    {"phoneLink", L"shell:AppsFolder\\Microsoft.YourPhone_8wekyb3d8bbwe!App"},
     {"settings", L"ms-settings:"}, {"sound", L"ms-settings:sound"},
     {"display", L"ms-settings:display"}, {"bluetooth", L"ms-settings:bluetooth"},
     {"network", L"ms-settings:network"}, {"appsSettings", L"ms-settings:appsfeatures"},
@@ -298,6 +331,46 @@ struct Launcher::State {
         const int answer = MessageBoxW(nullptr, message.c_str(), L"Oh My System",
             MB_TOPMOST | MB_SETFOREGROUND | (confirm ? MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONWARNING : MB_OK | MB_ICONINFORMATION));
         return result->Success(Value(answer == IDOK));
+      } else if (name == "running") {
+        WindowQuery q;
+        EnumWindows(VisitWindow,reinterpret_cast<LPARAM>(&q));
+        return result->Success(Value(q.rows));
+      } else if (name == "windowAction") {
+        const auto* args = arg ? std::get_if<List>(arg) : nullptr;
+        if (!args || args->size()!=2) return result->Success(Value(false));
+        const auto* key = std::get_if<std::string>(&args->at(0));
+        if (!key || key->empty()) return result->Success(Value(false));
+        WindowQuery q;
+        q.wanted=*key;
+        EnumWindows(VisitWindow,reinterpret_cast<LPARAM>(&q));
+        bool ok=false;
+        if(q.match){
+          const auto& verb=args->at(1);
+          if(verb==Value("focus")){
+            if(IsIconic(q.match)) ShowWindowAsync(q.match,SW_RESTORE);
+            ok=SetForegroundWindow(q.match)!=FALSE;
+          } else if(verb==Value("minimize")) ok=ShowWindowAsync(q.match,SW_MINIMIZE)!=FALSE;
+          else if(verb==Value("close")) ok=PostMessageW(q.match,WM_CLOSE,0,0)!=FALSE;
+        }
+        return result->Success(Value(ok));
+      } else if (name == "phoneStatus") {
+        BLUETOOTH_DEVICE_SEARCH_PARAMS options{};
+        options.dwSize=sizeof(options);
+        options.fReturnConnected=TRUE;
+        BLUETOOTH_DEVICE_INFO info{};
+        info.dwSize=sizeof(info);
+        std::string label;
+        // Query the OS cache only. Never start a radio inquiry.
+        if(auto h=BluetoothFindFirstDevice(&options,&info)){
+          do {
+            if(info.fConnected && ((info.ulClassofDevice >> 8) & 31)==2){
+              label=winrt::to_string(info.szName);
+              break;
+            }
+          }while(BluetoothFindNextDevice(h,&info));
+          BluetoothFindDeviceClose(h);
+        }
+        return result->Success(Value(label));
       } else if (name == "apps") {
         const auto* refresh = arg ? std::get_if<bool>(arg) : nullptr;
         if ((!refresh || !*refresh) && loaded && GetTickCount64() - loaded < 300000) {

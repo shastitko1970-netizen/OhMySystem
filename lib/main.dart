@@ -1,3 +1,4 @@
+import 'window_switcher.dart';
 import 'telegram.dart';
 import 'telegram_panel.dart';
 import 'live_drop.dart';
@@ -11,7 +12,7 @@ import 'agents.dart';
 import 'l10n.dart';
 
 import 'dart:async';
-import 'dart:io' show Process, Platform;
+import 'dart:io' show Process, Platform, File;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -480,6 +481,9 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     if (!mounted) return null;
     if (const {
       'apps',
+      'running',
+      'windowAction',
+      'phoneStatus',
       'icon',
       'files',
       'reveal',
@@ -489,6 +493,32 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         call.method,
         call.arguments,
       );
+    }
+    if (call.method == 'asideSearch') {
+      final query = (call.arguments as String).trim();
+      if (query.isEmpty || query.length > 400) return false;
+      final url = Uri.https('www.google.com', '/search', {
+        'q': query,
+      }).toString().replaceAll("'", '%27');
+      final exe = File(
+        '${Platform.environment["LOCALAPPDATA"]}/Aside/CLI/current/aside.exe',
+      );
+      if (!await exe.exists()) return false;
+      final r = await Process.run(exe.path, [
+        'repl',
+        'await openTab("$url")',
+      ], runInShell: false).timeout(const Duration(seconds: 20));
+      return r.exitCode == 0;
+    }
+    if (call.method == 'favorites') {
+      final items = (call.arguments as List)
+          .whereType<String>()
+          .where((id) => id.isNotEmpty && id.length <= 2048)
+          .toSet()
+          .take(24)
+          .toList();
+      configure(prefs.copyWith(favorites: items));
+      return true;
     }
     if (call.method == 'google')
       return googleLookup(await googleApi(), call.arguments as List);
@@ -591,6 +621,9 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             agentName,
             journal.latestFor(prefs.agent) != null,
             prefs.colors.toJson(),
+            prefs.launcherSize,
+            prefs.favorites,
+            prefs.phoneCard,
           ]);
         if (shown == true) return;
       } on Exception {
@@ -673,6 +706,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       section.value = index;
       openWorkspace();
       if (index == 3) clipRequest.value++;
+    } else if (e.id == 'switcher') {
+      openSettings(11);
     } else if (e.id == 'spotify') {
       showSheet(true);
     } else if (e.id == 'appearance') {
@@ -1555,7 +1590,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         (156 +
         (expandedWidth - 156) * progress.value -
         (prefs.dropInfo
-                ? -32
+                ? -([204, 276, 376][prefs.dropStyle] - 156).toDouble()
                 : playing || tgCount > 0
                 ? 80
                 : 110) *
@@ -1581,7 +1616,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     );
     if (shape == lastShape) return;
     lastShape = shape;
-    Desktop.shape(shape.$1, shape.$2, drop: shape.$3);
+    Desktop.shape(
+      shape.$1,
+      shape.$2,
+      drop: shape.$3,
+      style: prefs.dropInfo ? prefs.dropStyle : 0,
+    );
   }
 
   void toggle({bool automatic = false}) {
@@ -1796,73 +1836,77 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     final text =
         limit ??
         (timer.running || busy ? '' : clockLabel(now.hour, now.minute));
-    return SizedBox(
-      width: 172,
-      height: 20,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 7,
-              height: 7,
-              decoration: const BoxDecoration(
-                color: Color(0xfffff6e8),
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 6),
-            if (busy)
-              Text(
-                '$agentName ×${active.length}  ',
-                style: TextStyle(
-                  color: accent,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            if (timer.running)
-              Text(
-                '${timer.label}  ',
-                style: TextStyle(color: ink, fontSize: 12),
-              ),
-            if (tgCount > 0) ...[
-              Icon(Icons.send_rounded, size: 12, color: accent),
-              Text(' $tgCount  ', style: TextStyle(color: ink, fontSize: 11)),
-            ],
-            if (playing) ...[
-              if (video)
-                Icon(Icons.smart_display_rounded, color: accent, size: 16)
-              else
-                DropRhythm(accent),
-              const SizedBox(width: 7),
-            ],
-            if (unread || limit != null) ...[
-              Icon(
-                unread
-                    ? Icons.mark_email_unread_outlined
-                    : Icons.timelapse_rounded,
-                size: 12,
-                color: accent,
-              ),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              text,
-              semanticsLabel: limit == null
-                  ? text
-                  : tr('Осталось $text', 'Remaining $text', 'Залишилося $text'),
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
-                color: ink.withValues(alpha: .87),
-              ),
-            ),
-          ],
+    final left = <Widget>[
+      Container(
+        width: 7,
+        height: 7,
+        decoration: const BoxDecoration(
+          color: Color(0xfffff6e8),
+          shape: BoxShape.circle,
         ),
       ),
+      const SizedBox(width: 6),
+      if (busy)
+        Text(
+          '$agentName ×${active.length}  ',
+          style: TextStyle(
+            color: accent,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      if (timer.running)
+        Text('${timer.label}  ', style: TextStyle(color: ink, fontSize: 12)),
+      if (tgCount > 0) ...[
+        Icon(Icons.send_rounded, size: 12, color: accent),
+        Text(' $tgCount  ', style: TextStyle(color: ink, fontSize: 11)),
+      ],
+      if (playing) ...[
+        if (video)
+          Icon(Icons.smart_display_rounded, color: accent, size: 16)
+        else
+          DropRhythm(accent),
+        const SizedBox(width: 7),
+      ],
+    ];
+    final right = <Widget>[
+      if (unread || limit != null) ...[
+        Icon(
+          unread ? Icons.mark_email_unread_outlined : Icons.timelapse_rounded,
+          size: 12,
+          color: accent,
+        ),
+        const SizedBox(width: 4),
+      ],
+      Text(
+        text,
+        semanticsLabel: limit == null
+            ? text
+            : tr('Осталось $text', 'Remaining $text', 'Залишилося $text'),
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          fontFeatures: const [FontFeature.tabularFigures()],
+          color: ink.withValues(alpha: .87),
+        ),
+      ),
+    ];
+    Widget fit(List<Widget> items) => FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(mainAxisSize: MainAxisSize.min, children: items),
+    );
+    return SizedBox(
+      width: prefs.dropStyle == 2 ? 336 : 172,
+      height: 24,
+      child: prefs.dropStyle == 2
+          ? Row(
+              children: [
+                Expanded(child: fit(left)),
+                const SizedBox(width: 112),
+                Expanded(child: fit(right)),
+              ],
+            )
+          : fit([...left, ...right]),
     );
   }
 
@@ -2773,6 +2817,18 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             ),
             const Spacer(),
             touch(
+              tr('Открытые окна', 'Open windows', 'Відкриті вікна'),
+              () => openSettings(11),
+              SizedBox.square(
+                dimension: 25,
+                child: Icon(
+                  Icons.view_carousel_outlined,
+                  color: muted,
+                  size: 18,
+                ),
+              ),
+            ),
+            touch(
               'OMS Launcher',
               openLauncher,
               SizedBox.square(
@@ -2931,7 +2987,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                                 onClose: () => showSheet(false),
                               )
                             : hub
-                            ? settingsPage == 10
+                            ? settingsPage == 11
+                                  ? WindowSwitcher(
+                                      prefs.colors,
+                                      () => showSheet(false),
+                                    )
+                                  : settingsPage == 10
                                   ? TelegramPanel(
                                       prefs.colors,
                                       () => showSheet(false),

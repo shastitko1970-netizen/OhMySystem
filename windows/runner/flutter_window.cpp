@@ -110,7 +110,7 @@ bool MouseButtonDown() {
 // Blend the horizontal outline at each row. The inverse cosine describes
 // a raised-cosine bead with horizontal tangents at the lip and at its tip.
 HRGN DropletRegion(int x, int top, int width, int height, int diameter,
-                   double drop) {
+                   double drop, int style) {
   constexpr double pi = 3.141592653589793;
   const double half = width * 0.5;
   const double radius = std::min({half, height * 0.5, diameter * 0.5});
@@ -118,7 +118,11 @@ HRGN DropletRegion(int x, int top, int width, int height, int diameter,
   for (int y = 0; y <= height; ++y) {
     const double dy = std::max(0.0, radius - std::min(y, height - y));
     const double pill = radius - std::sqrt(radius * radius - dy * dy);
-    const double bead = half * std::acos(1.0 - 2.0 * y / height) / pi;
+    // Keep a flat, full-width reading area. Only curve the outer shoulders.
+    const double curve = std::acos(1.0 - 2.0 * y / height) / pi;
+    const double margin = style == 1 ? 1.65 : 0.48;
+    const double bead = width < height * 4 ? half * curve
+        : height * margin * (style == 1 ? curve : curve * curve);
     const int inset = std::lround(pill + (bead - pill) * drop);
     points[y] = {x + inset, top + y};
     points[points.size() - 1 - y] = {x + width - inset, top + y};
@@ -174,7 +178,7 @@ void FlutterWindow::ClipIsland() {
   // An HWND region clips both rendering and input. The unseen part of the
   // fixed Flutter surface must not intercept clicks intended for other apps.
   HRGN region = drop_ > 0 && height > 0
-                    ? DropletRegion(x, top, width, height, diameter, drop_)
+                    ? DropletRegion(x, top, width, height, diameter, drop_, drop_style_)
                     : CreateRoundRectRgn(x, top, bounds.right + 1, bounds.bottom + 1,
                                          diameter, diameter);
   if (!region) return;
@@ -517,11 +521,11 @@ bool FlutterWindow::OnCreate() {
     }
     if (call.method_name() == "shape") {
       const auto* args = std::get_if<flutter::EncodableList>(call.arguments());
-      if (args && (args->size() == 2 || args->size() == 3)) {
+      if (args && (args->size() >= 2 && args->size() <= 4)) {
         const auto* width = std::get_if<double>(&args->at(0));
         const auto* height = std::get_if<double>(&args->at(1));
         const double normal = 0;
-        const auto* drop = args->size() == 3
+        const auto* drop = args->size() >= 3
                                ? std::get_if<double>(&args->at(2))
                                : &normal;
         if (width && height && drop && *drop >= 0 && *drop <= 1 &&
@@ -529,6 +533,10 @@ bool FlutterWindow::OnCreate() {
             *height > 0 && *height <= kHeight - kTopGap) {
           width_ = *width;
           height_ = *height;
+          const auto* style = args->size() == 4 ? std::get_if<int>(&args->at(3)) : nullptr;
+          const int selected = style && *style >= 0 && *style <= 2 ? *style : 0;
+          if (selected != drop_style_) clip_drop_ = -1;
+          drop_style_ = selected;
           drop_ = *drop;
           ClipIsland();
           result->Success();

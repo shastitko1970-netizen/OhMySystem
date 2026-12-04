@@ -86,6 +86,10 @@ class IslandPreferences {
     bool english = true,
     this.launcherWin = false,
     this.launcherReady = false,
+    this.launcherSize = 1,
+    this.dropStyle = 0,
+    this.phoneCard = false,
+    this.favorites = const [],
     this.copilotApp = '',
     this.horizontal = true,
     this.dropInfo = true,
@@ -119,7 +123,9 @@ class IslandPreferences {
   final VoiceOptions voice;
   final Assistant agent;
   final Set<Assistant> backgroundAgents;
-  final int idleSeconds;
+  final int idleSeconds, launcherSize, dropStyle;
+  final bool phoneCard;
+  final List<String> favorites;
   final bool desktopStatus;
   final bool startWithoutRepeat;
   final bool clipboardEnabled;
@@ -149,6 +155,10 @@ class IslandPreferences {
     String? language,
     String? copilotApp,
     bool? launcherReady,
+    int? launcherSize,
+    int? dropStyle,
+    bool? phoneCard,
+    List<String>? favorites,
     bool? launcherWin,
     bool? horizontal,
     bool? dropInfo,
@@ -178,6 +188,10 @@ class IslandPreferences {
             ? 'en'
             : 'ru'),
     launcherReady: launcherReady ?? this.launcherReady,
+    launcherSize: launcherSize ?? this.launcherSize,
+    dropStyle: dropStyle ?? this.dropStyle,
+    phoneCard: phoneCard ?? this.phoneCard,
+    favorites: favorites ?? this.favorites,
     launcherWin: launcherWin ?? this.launcherWin,
     copilotApp: copilotApp ?? this.copilotApp,
     horizontal: horizontal ?? this.horizontal,
@@ -240,6 +254,25 @@ class IslandPreferences {
           _ => 'en',
         },
         launcherReady: data['launcherReady'] == true,
+        launcherSize:
+            const [0, 1, 2].contains(data['launcherSize']) &&
+                data['launcherSize'] is int
+            ? data['launcherSize']
+            : 1,
+        dropStyle:
+            const [0, 1, 2].contains(data['dropStyle']) &&
+                data['dropStyle'] is int
+            ? data['dropStyle']
+            : 0,
+        phoneCard: data['phoneCard'] == true,
+        favorites: data['favorites'] is List
+            ? (data['favorites'] as List)
+                  .whereType<String>()
+                  .where((s) => s.isNotEmpty && s.length <= 2048)
+                  .toSet()
+                  .take(24)
+                  .toList()
+            : const [],
         launcherWin: data['launcherWin'] == true,
         copilotApp:
             data['copilotApp'] is String &&
@@ -313,6 +346,10 @@ class IslandPreferences {
           'idleSeconds': idleSeconds,
           'language': language,
           'launcherReady': launcherReady,
+          'launcherSize': launcherSize,
+          'dropStyle': dropStyle,
+          'phoneCard': phoneCard,
+          'favorites': favorites,
           'launcherWin': launcherWin,
           'copilotApp': copilotApp,
           'horizontal': horizontal,

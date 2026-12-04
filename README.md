@@ -33,6 +33,15 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.6.11 Experimental · Desktop and Launcher** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.11)
+
+- Type **settings** to open Windows Settings. Pin an app or command with the pin icon or **Ctrl+K**. Up to 24 pins appear before recent items.
+- Open **Open windows** from Launcher or the island to switch, minimize or request closure with confirmation. Use Task Manager for background processes.
+- Choose a Launcher size in settings. The optional phone shortcut shows the Bluetooth name of a connected phone when available and opens Phone Link. It does not read messages or battery data.
+- Press **Ctrl+G** to explicitly send the current query to Google through the local Aside CLI. Ordinary local search stays separate.
+- Choose tight corners, a wider curve or a centered camera gap in Island settings. The camera layout is a Windows preview.
+- Use the installer to register OMS in Windows Installed apps. Portable copies remain independent.
+
 **0.6.10 Experimental · Command builder and live drop** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.10)
 
 - Press **Ctrl+B** inside Launcher, name your command and choose its input and destination. For example, choose Launcher text → Create note and enter “Extract decisions and tasks with owners”. Save, search by name, review the exact request and send it. Only **Create note** saves the returned draft. **Ctrl+Enter** saves the editor or opens review. **Esc** goes back.

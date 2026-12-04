@@ -3,6 +3,7 @@
 [Setup]
 AppId={{C9A47965-A649-4214-A423-4B16AA92B081}
 AppName=Oh My System (OMS)
+UninstallDisplayName=Oh My System (OMS) · OhMySystem
 AppVersion={#AppVersion}
 AppPublisher=Oh My System contributors
 AppPublisherURL=https://github.com/shastitko1970-netizen/OhMySystem

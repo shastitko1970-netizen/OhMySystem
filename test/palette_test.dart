@@ -109,6 +109,8 @@ class _Harness {
             if (custom.clipboard)
               ['clip:1', 'Clipboard example', 'Synthetic clip'],
           ];
+        case 'favorites':
+        case 'asideSearch':
         case 'launch':
         case 'command':
         case 'reveal':
@@ -156,6 +158,33 @@ class _Harness {
 }
 
 void main() {
+  testWidgets('large home pins an installed app above recent commands', (
+    t,
+  ) async {
+    final h = _Harness(t);
+    await h.start(width: 816);
+    expect(find.text('Desktop'), findsOneWidget);
+    await h.search('Example Writer');
+    await t.tap(find.byIcon(Icons.push_pin_outlined).first);
+    await t.pumpAndSettle();
+    expect(h.callsFor('favorites'), ['[app:writer]']);
+    await h.search('');
+    expect(find.text('Pinned & recent'), findsOneWidget);
+    expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
+    await t.tap(find.byIcon(Icons.push_pin_rounded));
+    await t.pumpAndSettle();
+    expect(h.callsFor('favorites').last, '[]');
+  });
+  testWidgets('web query requires an explicit action', (t) async {
+    final h = _Harness(t);
+    await h.start(width: 960);
+    await h.search('unmatched-local-test-abcde');
+    await h.key(LogicalKeyboardKey.enter);
+    expect(h.callsFor('asideSearch'), isEmpty);
+    await h.key(LogicalKeyboardKey.keyG, ctrl: true);
+    await t.pumpAndSettle();
+    expect(h.callsFor('asideSearch'), ['unmatched-local-test-abcde']);
+  });
   testWidgets(
     'delete once per key including repeats and stale launcher modifiers',
     (t) async {
