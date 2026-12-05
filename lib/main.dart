@@ -1,3 +1,4 @@
+import 'optical.dart';
 import 'window_switcher.dart';
 import 'telegram.dart';
 import 'telegram_panel.dart';
@@ -1580,7 +1581,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   (double, double, double)? lastShape;
-  void resize() {
+  (double, double, double) islandShape() {
     final t = editor ? sheetT : 0.0;
     final d = drop;
     // Draw in the sides first, then let the bead settle against the edge.
@@ -1614,7 +1615,15 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           490 * t,
       d * (1 - t),
     );
-    if (shape == lastShape) return;
+    return shape;
+  }
+
+  int? lastStyle;
+  void resize() {
+    final shape = islandShape();
+    final style = prefs.dropInfo ? prefs.dropStyle : 0;
+    if (shape == lastShape && style == lastStyle) return;
+    lastStyle = style;
     lastShape = shape;
     Desktop.shape(
       shape.$1,
@@ -2891,10 +2900,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         Expanded(
           child: Container(
             width: double.infinity,
-            decoration: BoxDecoration(
-              color: prefs.colors.panel,
-              borderRadius: BorderRadius.circular(17),
-            ),
+            decoration: optical(prefs.colors, 17),
             padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 11),
             child: ClipRect(
               child: AnimatedSwitcher(
@@ -3188,6 +3194,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             builder: (context, child) {
               final t = progress.value;
               final d = drop;
+              final bounds = islandShape();
               final y = 10 * (1 - d);
               final faceWidth = 35 + (portraitWidth - 39) * t;
               final faceHeight = faceWidth * 40 / 48;
@@ -3214,6 +3221,21 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                 child: Stack(
                   alignment: Alignment.topCenter,
                   children: [
+                    Positioned(
+                      top: y,
+                      width: bounds.$1,
+                      height: bounds.$2,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: optical(
+                            prefs.colors,
+                            24 * (1 - d),
+                            shell: true,
+                            lens: t < .5,
+                          ),
+                        ),
+                      ),
+                    ),
                     if (small > 0)
                       Positioned(
                         top: y - 4,

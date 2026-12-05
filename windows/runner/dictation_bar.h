@@ -26,6 +26,13 @@ class DictationBar {
  private:
   static LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
   bool Render();
+  void ReleaseFrame();
+  HDC frame_dc_ = nullptr;
+  HBITMAP frame_bitmap_ = nullptr;
+  HGDIOBJ previous_bitmap_ = nullptr;
+  void* pixels_ = nullptr;
+  SIZE frame_size_{};
+  ULONGLONG recorded_at_ = 0;
   int Button(POINT cursor) const;
   void Animate(bool opening);
   void Hover(int button);

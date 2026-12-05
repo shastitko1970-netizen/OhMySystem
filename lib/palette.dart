@@ -1,3 +1,4 @@
+import 'optical.dart';
 import 'window_switcher.dart';
 import 'command_studio.dart';
 import 'ai_actions.dart';
@@ -1073,7 +1074,15 @@ class _PaletteState extends State<PaletteScreen> {
                   c.text.withValues(alpha: .077),
                 )
               : Colors.transparent,
-          borderRadius: radius,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(
+              color: active
+                  ? c.accent.withValues(alpha: .25)
+                  : Colors.transparent,
+              width: .8,
+            ),
+          ),
           child: InkWell(
             borderRadius: radius,
             onTap: () => execute(e),
@@ -1275,16 +1284,18 @@ class _PaletteState extends State<PaletteScreen> {
   }
 
   Widget header(bool narrow, String manageTitle) {
-    return SizedBox(
+    return Container(
       height: 64,
-      child: Padding(
-        padding: const EdgeInsets.only(left: 21, right: 10),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+      child: Container(
+        decoration: optical(c, 25, lens: true),
+        padding: const EdgeInsets.only(left: 13, right: 5),
         child: Row(
           children: [
             Icon(
               Icons.search_rounded,
-              color: c.text.withValues(alpha: .82),
-              size: 24,
+              color: q.isEmpty ? c.text.withValues(alpha: .82) : c.accent,
+              size: 23,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1472,7 +1483,10 @@ class _PaletteState extends State<PaletteScreen> {
                 TextButton(
                   style: TextButton.styleFrom(
                     foregroundColor: c.muted,
-                    textStyle: const TextStyle(fontSize: 12),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontFamily: "Segoe UI",
+                    ),
                     minimumSize: const Size(40, 28),
                   ),
                   onPressed: () => setState(() => google = part),
@@ -1488,9 +1502,33 @@ class _PaletteState extends State<PaletteScreen> {
                 ),
               )
             else if (!isCalculation && items.isNotEmpty && q.isNotEmpty)
-              Text(
-                '${selected + 1} / ${items.length}',
-                style: TextStyle(color: c.muted, fontSize: 12),
+              AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 160),
+                transitionBuilder: (child, a) => ScaleTransition(
+                  scale: Tween(begin: .88, end: 1.0).animate(a),
+                  child: FadeTransition(opacity: a, child: child),
+                ),
+                child: Container(
+                  key: ValueKey(items.length),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 3,
+                  ),
+                  decoration: optical(c, 14, lens: true),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.circle, size: 6, color: c.accent),
+                      const SizedBox(width: 7),
+                      Text(
+                        '${selected + 1} / ${items.length}',
+                        style: TextStyle(color: c.text, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
               )
             else if (MediaQuery.sizeOf(context).width >= 900 &&
                 !fileMode &&
@@ -1664,10 +1702,7 @@ class _PaletteState extends State<PaletteScreen> {
     return Container(
       width: 235,
       margin: const EdgeInsets.fromLTRB(0, 2, 12, 12),
-      decoration: BoxDecoration(
-        color: c.text.withValues(alpha: .045),
-        borderRadius: BorderRadius.circular(14),
-      ),
+      decoration: optical(c, 15),
       child: ListView(
         padding: const EdgeInsets.all(8),
         children: [
@@ -1828,18 +1863,7 @@ class _PaletteState extends State<PaletteScreen> {
       color: c.background,
       textStyle: TextStyle(color: c.text, fontFamily: 'Segoe UI', fontSize: 13),
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border.all(color: c.text.withValues(alpha: .19)),
-          borderRadius: BorderRadius.circular(18),
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color.alphaBlend(c.text.withValues(alpha: .021), c.panel),
-              Color.alphaBlend(c.panel.withValues(alpha: .45), c.background),
-            ],
-          ),
-        ),
+        decoration: optical(c, 18, shell: true),
         child: Stack(
           children: [
             Column(

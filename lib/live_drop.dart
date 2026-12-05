@@ -7,18 +7,28 @@ import 'package:material_ui/material_ui.dart';
 
 import 'mascot.dart';
 
+typedef _QueryGame = int Function(Pointer<Int32>);
+
+_QueryGame? _loadGameQuery() {
+  if (!Platform.isWindows) return null;
+  try {
+    return DynamicLibrary.open('shell32.dll')
+        .lookupFunction<Int32 Function(Pointer<Int32>), _QueryGame>(
+          'SHQueryUserNotificationState',
+        );
+  } catch (_) {
+    return null;
+  }
+}
+
+final _queryGame = _loadGameQuery();
+
 bool gameInForeground() {
-  if (!Platform.isWindows) return false;
+  final query = _queryGame;
+  if (query == null) return false;
   final state = calloc<Int32>();
   try {
-    final query = DynamicLibrary.open('shell32.dll')
-        .lookupFunction<
-          Int32 Function(Pointer<Int32>),
-          int Function(Pointer<Int32>)
-        >('SHQueryUserNotificationState');
     return query(state) == 0 && state.value == 3;
-  } catch (_) {
-    return false;
   } finally {
     calloc.free(state);
   }
@@ -30,7 +40,8 @@ class DropRhythm extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final motion =
-        !MediaQuery.disableAnimationsOf(context) && TickerMode.valuesOf(context).enabled;
+        !MediaQuery.disableAnimationsOf(context) &&
+        TickerMode.valuesOf(context).enabled;
     return RepaintBoundary(
       child: CustomPaint(
         size: const Size(21, 13),

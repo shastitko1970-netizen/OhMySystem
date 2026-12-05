@@ -1,3 +1,4 @@
+import 'optical.dart';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -388,8 +389,7 @@ class _Studio extends State<CommandStudio> {
           }
         },
       },
-      child: Material(
-        color: c.background,
+      child: OpticalSurface(c,
         borderRadius: BorderRadius.circular(18),
         clipBehavior: Clip.antiAlias,
         textStyle: TextStyle(

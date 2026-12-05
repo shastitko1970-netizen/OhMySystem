@@ -41,8 +41,21 @@ void Capsule(Graphics& g, float x, float y, float width, float height,
     path.AddArc(l, t + height - d, d, d, 0.f, 180.f);
   }
   path.CloseFigure();
-  SolidBrush brush(fill);
-  g.FillPath(&brush, &path);
+  if (width >= 20 && height >= 6) {
+    const auto lift = [&](BYTE amount) {
+      return Color(fill.GetA(), static_cast<BYTE>(min(255, fill.GetR() + amount)),
+                   static_cast<BYTE>(min(255, fill.GetG() + amount)),
+                   static_cast<BYTE>(min(255, fill.GetB() + amount + 4)));
+    };
+    LinearGradientBrush glass(PointF(x, t), PointF(x, t + height), lift(39), lift(14));
+    Color stops[] = {lift(39), lift(17), fill, lift(4), lift(14)};
+    REAL positions[] = {0.f, .18f, .6f, .84f, 1.f};
+    glass.SetInterpolationColors(stops, positions, 5);
+    g.FillPath(&glass, &path);
+  } else {
+    SolidBrush brush(fill);
+    g.FillPath(&brush, &path);
+  }
   if (border.GetA()) {
     Pen edge(border, .85f);
     g.DrawPath(&edge, &path);
@@ -127,6 +140,7 @@ void DictationBar::SetState(const std::string& state, double level) {
     tooltip_ = false;
     hover_ = pressed_ = -1;
     if (state == "recording" || state == "idle") samples_.fill(0);
+    if (state == "recording") recorded_at_ = GetTickCount64();
     state_ = state;
   }
   if (state == "recording") {
@@ -156,13 +170,13 @@ void DictationBar::Paint(Graphics& g) {
   const float y = kRow + 10.f * (1 - p);
   const bool processing = state_ == "processing" || state_ == "starting";
   const bool result = state_ != "idle" && !Busy();
-  const float w = result ? 158.f : 104.f;
+  const float w = result ? 158.f : state_ == "recording" ? 154.f : 104.f;
   const auto alpha = static_cast<BYTE>(255 * p);
   const BYTE opacity = static_cast<BYTE>(160 + 94 * p);
   const Color edge = state_ == "recording" ? Color(182, 245, 132, 164)
                                            : Color(128, 166, 162, 186);
   Capsule(g, kCenter, y, 36 + (w - 36) * p, 6 + 22 * p,
-          Color(opacity, 13, 13, 18), edge);
+          Color(opacity, 12, 16, 24), edge);
   if (p < .5f) return;
   const BYTE iconAlpha = static_cast<BYTE>(255 * (p - .5f) * 2);
   if (result) {
@@ -181,11 +195,23 @@ void DictationBar::Paint(Graphics& g) {
     if (processing) {
       Label(g, L"TinyASR", y, 10.f, Color(alpha, 210, 201, 249));
     } else {
-      Pen wave(Color(iconAlpha, 213, 200, 255), 1.9f);
+      const auto seconds = (GetTickCount64() - recorded_at_) / 1000;
+      const auto elapsed = std::to_wstring(seconds / 60) + L":" +
+                           (seconds % 60 < 10 ? L"0" : L"") + std::to_wstring(seconds % 60);
+      const auto saved = g.Save();
+      g.TranslateTransform(57.f, 0.f);
+      Label(g, elapsed, y, 10.f, Color(iconAlpha, 248, 240, 249));
+      g.Restore(saved);
+      SolidBrush dot(Color(iconAlpha, 255, 100, 139));
+      g.FillEllipse(&dot, kCenter - 62.f, y - 3.f, 6.f, 6.f);
+      Pen halo(Color(static_cast<BYTE>(iconAlpha / 6), 255, 76, 128), 4.f);
+      halo.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+      Pen wave(Color(iconAlpha, 255, 121, 156), 2.f);
       wave.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
       for (size_t i = 0; i < samples_.size(); ++i) {
         const float x = kCenter + (static_cast<float>(i) - 8.f) * 2.8f;
         const float height = .5f + samples_[i] * 8.f;
+        g.DrawLine(&halo, x, y - height, x, y + height);
         g.DrawLine(&wave, x, y - height, x, y + height);
       }
     }
@@ -238,7 +264,18 @@ bool DictationBar::Create(HWND owner, const std::string& language,
   return true;
 }
 
+void DictationBar::ReleaseFrame() {
+  if (frame_dc_ && previous_bitmap_) SelectObject(frame_dc_, previous_bitmap_);
+  if (frame_bitmap_) DeleteObject(frame_bitmap_);
+  if (frame_dc_) DeleteDC(frame_dc_);
+  frame_dc_ = nullptr;
+  frame_bitmap_ = nullptr;
+  previous_bitmap_ = nullptr;
+  pixels_ = nullptr;
+}
+
 DictationBar::~DictationBar() {
+  ReleaseFrame();
   if (hwnd_) DestroyWindow(hwnd_);
   if (gdiplus_) Gdiplus::GdiplusShutdown(gdiplus_);
 }
@@ -273,25 +310,27 @@ bool DictationBar::Render() {
   const auto& work = info.rcWork;
   POINT origin{work.left + (work.right - work.left - size.cx) / 2,
                work.bottom - size.cy - std::lround(8 * scale_)};
-  BITMAPINFO dib{};
-  dib.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-  dib.bmiHeader.biWidth = size.cx;
-  dib.bmiHeader.biHeight = -size.cy;
-  dib.bmiHeader.biPlanes = 1;
-  dib.bmiHeader.biBitCount = 32;
-  void* pixels = nullptr;
-  HDC dc = CreateCompatibleDC(nullptr);
-  if (!dc) return false;
-  HBITMAP bitmap = CreateDIBSection(dc, &dib, DIB_RGB_COLORS, &pixels, nullptr, 0);
-  if (!bitmap) {
-    DeleteDC(dc);
-    return false;
+  // Retain one premultiplied surface across voice samples and animation frames.
+  if (!frame_dc_ || frame_size_.cx != size.cx || frame_size_.cy != size.cy) {
+    ReleaseFrame();
+    BITMAPINFO dib{};
+    dib.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    dib.bmiHeader.biWidth = size.cx;
+    dib.bmiHeader.biHeight = -size.cy;
+    dib.bmiHeader.biPlanes = 1;
+    dib.bmiHeader.biBitCount = 32;
+    frame_dc_ = CreateCompatibleDC(nullptr);
+    if (!frame_dc_) return false;
+    frame_bitmap_ = CreateDIBSection(frame_dc_, &dib, DIB_RGB_COLORS, &pixels_, nullptr, 0);
+    if (!frame_bitmap_) { ReleaseFrame(); return false; }
+    previous_bitmap_ = SelectObject(frame_dc_, frame_bitmap_);
+    if (!previous_bitmap_) { ReleaseFrame(); return false; }
+    frame_size_ = size;
   }
-  auto old = SelectObject(dc, bitmap);
   {
     using namespace Gdiplus;
     Bitmap surface(size.cx, size.cy, size.cx * 4, PixelFormat32bppPARGB,
-                   static_cast<BYTE*>(pixels));
+                   static_cast<BYTE*>(pixels_));
     Graphics g(&surface);
     g.Clear(Color(0, 0, 0, 0));
     g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -300,11 +339,9 @@ bool DictationBar::Render() {
   }
   POINT zero{};
   BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-  const auto sent = UpdateLayeredWindow(hwnd_, nullptr, &origin, &size, dc,
+  const auto sent = UpdateLayeredWindow(hwnd_, nullptr, &origin, &size, frame_dc_,
                                         &zero, 0, &blend, ULW_ALPHA);
-  SelectObject(dc, old);
-  DeleteObject(bitmap);
-  DeleteDC(dc);
+
   return sent != FALSE;
 }
 

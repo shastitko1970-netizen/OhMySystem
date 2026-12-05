@@ -1,3 +1,4 @@
+import 'optical.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -741,8 +742,7 @@ class _CustomPanelState extends State<CustomPanel> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: model,
-    builder: (_, _) => Material(
-      color: Colors.transparent,
+    builder: (_, _) => OpticalSurface(c,
       child: Column(
         children: [
           Padding(

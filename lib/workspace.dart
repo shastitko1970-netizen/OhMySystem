@@ -1,3 +1,4 @@
+import 'optical.dart';
 import 'projects.dart';
 import 'l10n.dart';
 import 'agents.dart';
@@ -131,8 +132,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
         autofocus: true,
         child: MediaQuery.withClampedTextScaling(
           maxScaleFactor: 1.12,
-          child: Material(
-            color: c.background,
+          child: OpticalSurface(
+            c,
             textStyle: TextStyle(
               fontFamily: 'Segoe UI',
               color: c.text,
@@ -273,10 +274,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                   Container(
                     height: 36,
                     padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: c.panel,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
+                    decoration: optical(c, 18),
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
@@ -291,9 +289,11 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                             widthFactor: 1 / 6,
                             heightFactor: 1,
                             child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: c.accent.withValues(alpha: .16),
-                                borderRadius: BorderRadius.circular(15),
+                              decoration: optical(
+                                c,
+                                15,
+                                selected: true,
+                                lens: true,
                               ),
                             ),
                           ),

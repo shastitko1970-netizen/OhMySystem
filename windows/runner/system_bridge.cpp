@@ -440,6 +440,7 @@ struct SystemBridge::State {
   ComPtr<VolumeWatch> volume_watch;
   std::array<Slot, Count> slots;
   int threshold = 20;
+  UINT tick_ms = 0;
   bool observing = false;
   bool brightness_keys = false, brightness_pending = false;
   int brightness_delta = 0;
@@ -671,12 +672,22 @@ struct SystemBridge::State {
       UnregisterPowerSettingNotification(brightness);
       brightness = nullptr;
     }
-    if (any) SetTimer(owner, kTick, slots[Volume].enabled ? 180 : 900, nullptr);
-    else KillTimer(owner, kTick);
+    if (!any) {
+      KillTimer(owner, kTick);
+      tick_ms = 0;
+    }
     Tick();
   }
 
   void Tick() {
+    // Core Audio normally delivers changes immediately. Poll fast only while
+    // its subscription is unavailable, including endpoint changes.
+    const bool poll = slots[Volume].enabled && !(volume_watch && volume_watch->subscribed);
+    const UINT period = poll ? 180 : slots[Touchpad].enabled ? 350 : 850;
+    if (period != tick_ms && std::any_of(slots.begin(), slots.end(),
+        [](const Slot& slot) { return slot.enabled; })) {
+      if (SetTimer(owner, kTick, period, nullptr)) tick_ms = period;
+    }
     const auto now = GetTickCount64();
     for (size_t i = 0; i < slots.size(); ++i) {
       auto& slot = slots[i];

@@ -1,3 +1,4 @@
+import 'optical.dart';
 import 'l10n.dart';
 
 import 'dart:math' as math;
@@ -584,8 +585,7 @@ class _AppearanceState extends State<Appearance> {
   @override
   Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
     maxScaleFactor: 1.15,
-    child: Material(
-      color: const Color(0xff15161c),
+    child: OpticalSurface(const IslandColors(background:Color(0xff15161c)),
       borderRadius: BorderRadius.circular(23),
       clipBehavior: Clip.antiAlias,
       child: Padding(

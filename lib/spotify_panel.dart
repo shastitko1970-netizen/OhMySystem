@@ -1,3 +1,4 @@
+import 'optical.dart';
 import 'l10n.dart';
 
 import 'dart:async';
@@ -1690,8 +1691,7 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
   @override
   Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
     maxScaleFactor: 1.25,
-    child: Material(
-      color: _prefs.colors.background,
+    child: OpticalSurface(_prefs.colors,
       borderRadius: BorderRadius.circular(22),
       clipBehavior: Clip.antiAlias,
       child: Padding(

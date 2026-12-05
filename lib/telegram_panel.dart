@@ -1,3 +1,4 @@
+import 'optical.dart';
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -603,8 +604,7 @@ class _TelegramPanelState extends State<TelegramPanel> {
   }
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: c.background,
+  Widget build(BuildContext context) => OpticalSurface(c,
     borderRadius: BorderRadius.circular(19),
     clipBehavior: Clip.antiAlias,
     child: CallbackShortcuts(
