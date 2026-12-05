@@ -33,6 +33,14 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.6.14 Experimental · OMS Black**
+
+The island stays flush with the top edge. Track and agent alerts briefly expand it for six seconds. Open it manually to keep it visible. Custom colors and the option to keep agent activity visible still work.
+
+- Click the magnifier on the island for a compact search. Press **Ctrl+Alt+L** for the configured layout. Use **F6** or the position button to move the same search between the edge and the center. Search options include filters, previews and AI Actions.
+- Click the Launcher microphone to dictate a query. Stop to search. The transcript stays in the search field and skips dictation history and clipboard delivery.
+- Regular dictation now shows the destination, input level and elapsed time at the top. If insertion fails, use **Review** to recover the original transcript.
+
 **0.6.12 Experimental · System tray and laptop controls** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.12)
 
 - Search for **tray** or use the dot grid on the island to open Windows’ own hidden icons. Right-click an icon for its app menu. On unsupported shell layouts or languages, Windows may focus the tray instead. Use the arrow keys and Enter.
@@ -186,7 +194,7 @@ Windows supplies a rough direction while the pointer is nearby. OMS keeps no cur
 
 Place the cursor in a text field. Press **Ctrl+Alt+Space**, speak, then press it again to insert the text. **Esc** cancels. If you switched windows, refocus the field and press **Ctrl+Alt+J** to paste the last phrase. OMS never presses Enter.
 
-The included [TinyASR engine](voice/README.md) runs on your CPU. OMS keeps audio in memory and never uploads it. The recording indicator shows input levels even when the bottom bar is hidden. A recording can last up to five minutes.
+The included [TinyASR engine](voice/README.md) runs on your CPU. OMS keeps audio in memory and never uploads it. The top island shows input levels while recording. A recording can last up to five minutes.
 
 | In Settings → Dictation | What to choose |
 | --- | --- |
@@ -300,7 +308,7 @@ Preferences, the folder pointer (`storage.json`) and the two optional encrypted 
 
 ### Codex and privacy
 
-Click the active task on the pill, the text of a completed answer in the main card or the arrow next to a task to open its chat. Use the down arrow on the pill to expand the island instead. **Settings → AI agent → Show completion** controls the seven-second completion alert shown on the collapsed pill. Windows must have a registered Codex handler, and the task must include a valid thread ID. If launching fails, open the task details in Sessions and use the copy-link fallback.
+Click the active task on the pill, the text of a completed answer in the main card or the arrow next to a task to open its chat. Use the down arrow on the pill to expand the island instead. **Settings → AI agent → Show completion** controls the brief completion alert shown on the collapsed pill. Windows must have a registered Codex handler, and the task must include a valid thread ID. If launching fails, open the task details in Sessions and use the copy-link fallback.
 
 The answer card and Sessions render Markdown headings, emphasis, lists, quotes, tables, inline code and scrollable code blocks. Click an HTTP(S) link to open the browser. Remote images stay unloaded. Up to four local PNG or JPEG previews per reply can be displayed from the trusted project folder. Each image must be at most 4 MiB, 16 megapixels and 8,192 pixels per side. Click to zoom inside the island. Replies longer than 65,536 UTF-16 code units fall back to plain text. Network paths, parent traversal and symlinks are excluded.
 

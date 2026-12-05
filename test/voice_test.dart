@@ -1,4 +1,5 @@
 import 'package:island_bot/l10n.dart' show uiLanguage;
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import 'package:island_bot/notebook.dart';
 import 'package:island_bot/preferences.dart';
 import 'package:island_bot/voice.dart';
 import 'package:island_bot/voice_editor.dart';
+import 'package:island_bot/voice_strip.dart';
 import 'package:island_bot/voice_options.dart';
 
 void main() {
@@ -26,6 +28,7 @@ void main() {
     dir = await Directory.systemTemp.createTemp('island-voice-');
     store = NotebookStore(directory: dir);
     messenger.setMockMethodCallHandler(VoiceController.channel, (call) async {
+      if (call.method == 'query') return true;
       if (call.method == 'configure') return [true, true, true];
       return null;
     });
@@ -45,6 +48,61 @@ void main() {
     messenger.setMockMethodCallHandler(VoiceController.channel, null);
     await dir.delete(recursive: true);
   });
+  test(
+    'search recognition never delivers to the cursor or clipboard',
+    () async {
+      voice.start(const VoiceOptions(), true);
+      await Future<void>.delayed(Duration.zero);
+      for (final cancel in [false, true]) {
+        final result = voice.search();
+        await Future<void>.delayed(Duration.zero);
+        expect(voice.searching, isTrue);
+        if (cancel) voice.cancelSearch();
+        await messenger.handlePlatformMessage(
+          VoiceController.channel.name,
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('event', ['result', 'settings']),
+          ),
+          null,
+        );
+        expect(await result, cancel ? '' : 'settings');
+        expect(voice.last, isEmpty);
+        expect(
+          calls.where((c) => ['copy', 'dictate'].contains(c.method)),
+          isEmpty,
+        );
+      }
+    },
+  );
+
+  testWidgets('top strip fits capture, processing and recovery', (t) async {
+    for (final phase in ['recording', 'processing', 'retry', 'review']) {
+      voice.phase = phase;
+      voice.last = 'test';
+      voice.original = 'original';
+      final review = phase == 'review';
+      await t.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topCenter,
+            child: VoiceStrip(
+              key: ValueKey(phase),
+              voice: voice,
+              review: review,
+              onReview: () {},
+              onClose: () {},
+            ),
+          ),
+        ),
+      );
+      voice.level.value = .85;
+      await t.pump();
+      expect(t.takeException(), isNull);
+      if (review) expect(find.text('original'), findsOneWidget);
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+
   test('voice preferences survive updates with mixed-language terms', () async {
     const o = VoiceOptions(
       key: 'Mouse4',

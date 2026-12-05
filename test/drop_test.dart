@@ -468,7 +468,7 @@ void main() {
     expect(shapes.last, [500.0, 200.0]);
     expect(portrait.width, closeTo(116, .01));
     expect(portrait.height, closeTo(116 * 40 / 48, .01));
-    expect(portrait.center.dy, 110);
+    expect(portrait.center.dy, 100);
     expect(portrait.right, lessThan(tester.getTopLeft(find.text('Фокус')).dx));
     await tester.tapAt(portrait.center);
     await animate(tester);
@@ -510,7 +510,7 @@ void main() {
     await finish(tester);
   });
   testWidgets(
-    '20 seconds from last interaction then a full separate drop delay',
+    'explicit expansion stays until dismissed, then respects drop delay',
     (tester) async {
       await launch(tester);
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -521,7 +521,10 @@ void main() {
       await mouse.moveTo(const Offset(182, 38));
       await tester.pump(const Duration(seconds: 19));
       expect(shapes.last, [380.0, 200.0]);
-      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 4));
+      expect(shapes.last, [380.0, 200.0]);
+      await mouse.removePointer();
+      await tester.tap(find.byIcon(Icons.expand_less_rounded));
       await animate(tester);
       expect(shapes.last, [156.0, 40.0]);
       await tester.pump(const Duration(seconds: 14));
@@ -529,12 +532,11 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await animate(tester);
       expect(shapes.last, [46.0, 14.0, 1.0]);
-      await mouse.removePointer();
       await finish(tester);
     },
   );
 
-  testWidgets('never prevents the drop but still closes the large panel', (
+  testWidgets('never keeps the explicitly opened panel visible', (
     tester,
   ) async {
     await launch(tester, seconds: 0);
@@ -542,10 +544,10 @@ void main() {
     await animate(tester);
     await tester.pump(const Duration(seconds: 20));
     await animate(tester);
-    expect(shapes.last, [156.0, 40.0]);
+    expect(shapes.last, [380.0, 200.0]);
     await tester.pump(const Duration(minutes: 5));
     await animate(tester);
-    expect(shapes.last, [156.0, 40.0]);
+    expect(shapes.last, [380.0, 200.0]);
     await finish(tester);
   });
 

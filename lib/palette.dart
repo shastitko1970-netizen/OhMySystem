@@ -93,6 +93,7 @@ class _HostState extends State<_Host> {
         ),
         child: PaletteScreen(
           key: ValueKey(token),
+          attached: args.length > 8 && args[7] == true,
           controller: controller,
           custom: custom,
           calculator: calculator,
@@ -141,6 +142,7 @@ class _HostState extends State<_Host> {
 class PaletteScreen extends StatefulWidget {
   const PaletteScreen({
     super.key,
+    this.attached = false,
     required this.controller,
     required this.custom,
     required this.calculator,
@@ -151,6 +153,7 @@ class PaletteScreen extends StatefulWidget {
     required this.colors,
     required this.close,
   });
+  final bool attached;
   final LauncherController controller;
   final LauncherCustom custom;
   final CalculatorService calculator;
@@ -177,7 +180,59 @@ class _PaletteState extends State<PaletteScreen> {
   late final builtins = commands(widget.agent, widget.hasTask);
   Timer? delay, progressDelay;
   bool showProgress = false, filesOnly = false;
-  static const rowHeight = 44.0;
+  late bool attached = widget.attached;
+  double get rowHeight => attached ? 37 : 44;
+  final activeAction = GlobalKey();
+  bool listening = false;
+  void changeMode(bool value) {
+    if (!mounted || value == attached) return;
+    setState(() {
+      attached = value;
+      if (value) preview = false;
+    });
+    unawaited(_window.invokeMethod<void>('attach', value));
+    focus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !scroll.hasClients) return;
+      final top = selected * rowHeight;
+      scroll.jumpTo(
+        scroll.offset
+            .clamp(
+              (top + rowHeight + 4 - scroll.position.viewportDimension).clamp(
+                0.0,
+                top,
+              ),
+              top,
+            )
+            .clamp(0.0, scroll.position.maxScrollExtent),
+      );
+    });
+  }
+
+  Future<void> dictate() async {
+    if (listening) {
+      await _api.invokeMethod('stopQuery');
+      return;
+    }
+    setState(() => listening = true);
+    try {
+      final phrase = await _api.invokeMethod<String>('voiceQuery');
+      if (!mounted) return;
+      if (phrase != null && phrase.trim().isNotEmpty) {
+        restore(phrase.trim(), 'all');
+      } else if (phrase == null) {
+        setState(() => failed = true);
+      }
+    } on Exception {
+      if (mounted) setState(() => failed = true);
+    } finally {
+      if (mounted) {
+        setState(() => listening = false);
+        focus();
+      }
+    }
+  }
+
   int? activeFiles;
   bool navigating = false;
   static final prefix = RegExp(
@@ -711,6 +766,10 @@ class _PaletteState extends State<PaletteScreen> {
     if (e == null) return;
     if (menu) {
       setState(() => action = (action + d) % actions(e).length);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = activeAction.currentContext;
+        if (ctx != null) Scrollable.ensureVisible(ctx, alignment: .5);
+      });
       return;
     }
     navigating = true;
@@ -740,6 +799,10 @@ class _PaletteState extends State<PaletteScreen> {
     final k = e.logicalKey;
     if (text.value.composing.isValid && !text.value.composing.isCollapsed) {
       return KeyEventResult.ignored;
+    }
+    if (k == LogicalKeyboardKey.f6) {
+      if (e is KeyDownEvent) changeMode(!attached);
+      return KeyEventResult.handled;
     }
     // Route physical deletion through EditableText even when Windows has
     // not delivered the shortcut modifier key-up to the newly focused host.
@@ -893,14 +956,7 @@ class _PaletteState extends State<PaletteScreen> {
               ),
       );
     }
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tone.withValues(alpha: .135),
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: tone.withValues(alpha: .12)),
-      ),
-      child: Center(child: Icon(e.icon, color: tone, size: 17.5)),
-    );
+    return Center(child: Icon(e.icon, color: tone, size: 19));
   }
 
   Widget resultTitle(LauncherEntry entry) {
@@ -1068,10 +1124,7 @@ class _PaletteState extends State<PaletteScreen> {
               ? Duration.zero
               : const Duration(milliseconds: 85),
           color: active
-              ? Color.alphaBlend(
-                  c.accent.withValues(alpha: .068),
-                  c.text.withValues(alpha: .077),
-                )
+              ? Color.alphaBlend(c.text.withValues(alpha: .135), c.background)
               : Colors.transparent,
           borderRadius: radius,
           child: InkWell(
@@ -1082,20 +1135,7 @@ class _PaletteState extends State<PaletteScreen> {
             onSecondaryTap: () => showActions(i),
             child: Row(
               children: [
-                const SizedBox(width: 2),
-                SizedBox(
-                  width: 3,
-                  height: 17,
-                  child: active
-                      ? DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: c.accent,
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                        )
-                      : null,
-                ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 9),
                 SizedBox.square(dimension: 26, child: glyph(e)),
                 const SizedBox(width: 12),
                 Expanded(
@@ -1104,7 +1144,7 @@ class _PaletteState extends State<PaletteScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       resultTitle(e),
-                      if (meta != null)
+                      if (meta != null && !attached)
                         Text(
                           meta,
                           maxLines: 1,
@@ -1276,7 +1316,7 @@ class _PaletteState extends State<PaletteScreen> {
 
   Widget header(bool narrow, String manageTitle) {
     return SizedBox(
-      height: 64,
+      height: attached ? 51 : 64,
       child: Padding(
         padding: const EdgeInsets.only(left: 21, right: 10),
         child: Row(
@@ -1300,7 +1340,7 @@ class _PaletteState extends State<PaletteScreen> {
                   onSubmitted: (_) => submit(),
                   onEditingComplete: () {},
                   style: TextStyle(
-                    fontSize: 18.5,
+                    fontSize: attached ? 16 : 18.5,
                     letterSpacing: -.2,
                     color: c.text,
                   ),
@@ -1334,16 +1374,34 @@ class _PaletteState extends State<PaletteScreen> {
                 icon: Icon(Icons.cancel_rounded, size: 17, color: c.muted),
               ),
             const SizedBox(width: 6),
-            if (!narrow)
-              IconButton(
-                tooltip: 'AI Actions  Ctrl+J',
-                onPressed: () => openPanel('ai'),
-                icon: Icon(
-                  Icons.auto_awesome_outlined,
-                  color: c.accent,
-                  size: 18,
-                ),
+            IconButton(
+              tooltip: listening
+                  ? tr('Остановить', 'Stop', 'Зупинити')
+                  : tr(
+                      'Продиктовать запрос',
+                      'Dictate search',
+                      'Продиктувати запит',
+                    ),
+              onPressed: dictate,
+              icon: Icon(
+                listening ? Icons.stop_circle_outlined : Icons.mic_none_rounded,
+                size: 19,
+                color: listening ? const Color(0xffff705f) : c.muted,
               ),
+            ),
+            IconButton(
+              tooltip: attached
+                  ? tr('В отдельное окно', 'Open in window', 'В окреме вікно')
+                  : tr('В остров', 'Attach to island', 'В острівець'),
+              onPressed: () => changeMode(!attached),
+              icon: Icon(
+                attached
+                    ? Icons.open_in_full_rounded
+                    : Icons.vertical_align_top_rounded,
+                size: 18,
+                color: c.muted,
+              ),
+            ),
             PopupMenuButton<String>(
               tooltip: tr(
                 'Фильтры и поиск',
@@ -1355,7 +1413,9 @@ class _PaletteState extends State<PaletteScreen> {
                 color: filter == 'all' ? c.muted : c.accent,
               ),
               onSelected: (v) {
-                if (v == 'saved' || v == 'ai') {
+                if (v == 'settings') {
+                  manage(true);
+                } else if (v == 'saved' || v == 'ai') {
                   openPanel(v);
                 } else if (v == 'preview') {
                   setState(() => preview = !preview);
@@ -1366,6 +1426,7 @@ class _PaletteState extends State<PaletteScreen> {
               },
               itemBuilder: (_) => [
                 for (final r in {
+                  'settings': '$manageTitle  Ctrl+,',
                   'saved':
                       tr('Сохранённые', 'Saved searches', 'Збережені') +
                       '  Ctrl+D',
@@ -1382,13 +1443,7 @@ class _PaletteState extends State<PaletteScreen> {
                   PopupMenuItem(value: r.key, child: Text(r.value)),
               ],
             ),
-            scopeSwitch(narrow),
-            const SizedBox(width: 3),
-            IconButton(
-              onPressed: () => manage(true),
-              tooltip: '$manageTitle  Ctrl+,',
-              icon: Icon(Icons.tune_rounded, size: 20, color: c.muted),
-            ),
+            if (!attached && !narrow) scopeSwitch(narrow),
           ],
         ),
       ),
@@ -1521,12 +1576,23 @@ class _PaletteState extends State<PaletteScreen> {
         ? tr('Закрыть', 'Close', 'Закрити')
         : tr('Действия', 'Actions', 'Дії');
     return Container(
-      height: 45,
-      color: c.text.withValues(alpha: .027),
+      height: attached ? 37 : 45,
+      color: c.background,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Row(
         children: [
-          if (!narrow || !canSubmit)
+          if (attached)
+            Expanded(
+              child: Text(
+                failed
+                    ? tr('Недоступно', 'Unavailable', 'Недоступно')
+                    : items.isEmpty
+                    ? 'OMS'
+                    : '${selected + 1} / ${items.length}',
+                style: TextStyle(fontSize: 12, color: c.muted),
+              ),
+            )
+          else if (!narrow || !canSubmit)
             Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,
@@ -1729,6 +1795,18 @@ class _PaletteState extends State<PaletteScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (attached &&
+        (switcher ||
+            tg ||
+            google != null ||
+            panel != null ||
+            managing ||
+            preview)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) changeMode(false);
+      });
+      return ColoredBox(color: c.background);
+    }
     final e = current;
     final line = c.text.withValues(alpha: .105);
     final manageTitle = tr(
@@ -1827,26 +1905,16 @@ class _PaletteState extends State<PaletteScreen> {
     return Material(
       color: c.background,
       textStyle: TextStyle(color: c.text, fontFamily: 'Segoe UI', fontSize: 13),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border.all(color: c.text.withValues(alpha: .19)),
-          borderRadius: BorderRadius.circular(18),
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color.alphaBlend(c.text.withValues(alpha: .021), c.panel),
-              Color.alphaBlend(c.panel.withValues(alpha: .45), c.background),
-            ],
-          ),
-        ),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: attached ? 13 : 0),
+        decoration: BoxDecoration(color: c.background),
         child: Stack(
           children: [
             Column(
               children: [
                 header(tiny, manageTitle),
                 Divider(height: 1, color: line),
-                sectionLabel(tiny, singleCalculation),
+                if (!attached) sectionLabel(tiny, singleCalculation),
                 Expanded(
                   child: Row(
                     children: [
@@ -1922,7 +1990,7 @@ class _PaletteState extends State<PaletteScreen> {
               ),
               Positioned(
                 right: 12,
-                bottom: 49,
+                bottom: attached ? 39 : 49,
                 width: 284,
                 child: TweenAnimationBuilder<double>(
                   duration: MediaQuery.disableAnimationsOf(context)
@@ -1934,78 +2002,93 @@ class _PaletteState extends State<PaletteScreen> {
                     offset: Offset(0, (1 - value) * 6),
                     child: Opacity(opacity: .65 + .35 * value, child: child),
                   ),
-                  child: Material(
-                    elevation: 9,
-                    shadowColor: const Color(0x66000000),
-                    color: Color.alphaBlend(
-                      c.text.withValues(alpha: .045),
-                      c.panel,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight:
+                          MediaQuery.sizeOf(context).height -
+                          (attached ? 47 : 56),
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      side: BorderSide(color: line),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 11,
-                            ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                e.title,
-                                overflow: TextOverflow.ellipsis,
-                                maxLines: 1,
-                                style: TextStyle(fontSize: 12, color: c.muted),
-                              ),
-                            ),
-                          ),
-                          Divider(height: 1, color: line),
-                          const SizedBox(height: 5),
-                          for (final (i, a) in actions(e).indexed)
-                            Material(
-                              color: action == i
-                                  ? c.accent.withValues(alpha: .13)
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(8),
-                              child: InkWell(
-                                onTap: () => execute(e, a.$1),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(10),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        a.$3,
-                                        size: 17,
-                                        color: action == i ? c.accent : c.muted,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          a.$2,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: c.text,
-                                          ),
-                                        ),
-                                      ),
-                                      if (action == i)
-                                        cap('Enter')
-                                      else if (a.$1 == 'manage') ...[
-                                        cap('Ctrl'),
-                                        cap(','),
-                                      ],
-                                    ],
+                    child: Material(
+                      elevation: 9,
+                      shadowColor: const Color(0x66000000),
+                      color: Color.alphaBlend(
+                        c.text.withValues(alpha: .045),
+                        c.panel,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: line),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 11,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    e.title,
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: c.muted,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                        ],
+                              Divider(height: 1, color: line),
+                              const SizedBox(height: 5),
+                              for (final (i, a) in actions(e).indexed)
+                                Material(
+                                  key: action == i ? activeAction : null,
+                                  color: action == i
+                                      ? c.accent.withValues(alpha: .13)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: InkWell(
+                                    onTap: () => execute(e, a.$1),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(10),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            a.$3,
+                                            size: 17,
+                                            color: action == i
+                                                ? c.accent
+                                                : c.muted,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Text(
+                                              a.$2,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                color: c.text,
+                                              ),
+                                            ),
+                                          ),
+                                          if (action == i)
+                                            cap('Enter')
+                                          else if (a.$1 == 'manage') ...[
+                                            cap('Ctrl'),
+                                            cap(','),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),

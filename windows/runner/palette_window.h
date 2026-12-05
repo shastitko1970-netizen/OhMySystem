@@ -1,4 +1,5 @@
 #pragma once
+#include "edge_region.h"
 #include <flutter/flutter_view_controller.h>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
@@ -14,6 +15,7 @@ class PaletteWindow {
   HWND window_ = nullptr;
   HWND child_ = nullptr;
   HWND previous_ = nullptr;
+  bool attached_ = false;
   int size_index_ = 1;
   bool ready_ = false;
   bool shown_ = false;
@@ -48,7 +50,7 @@ class PaletteWindow {
   }
   void Place() {
     POINT p{};
-    GetCursorPos(&p);
+    if (!attached_) GetCursorPos(&p);
     MONITORINFO mi{sizeof(MONITORINFO)};
     GetMonitorInfo(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi);
     auto r = mi.rcWork;
@@ -57,16 +59,18 @@ class PaletteWindow {
       SetWindowPos(window_,nullptr,r.left+8,r.top+8,0,0,SWP_NOACTIVATE|SWP_NOSIZE|SWP_NOZORDER);
     }
     int dpi = static_cast<int>(GetDpiForWindow(window_));
-    const int w = (std::min)(MulDiv(size_index_ == 0 ? 696 : size_index_ == 1 ? 816 : 960,dpi,96),static_cast<int>(r.right-r.left)-24);
-    const int h = (std::min)(MulDiv(size_index_ == 0 ? 456 : size_index_ == 1 ? 540 : 640,dpi,96),static_cast<int>(r.bottom-r.top)-24);
+    const int w = (std::min)(MulDiv(attached_ ? 514 : size_index_ == 0 ? 696 : size_index_ == 1 ? 816 : 960,dpi,96),static_cast<int>(r.right-r.left)-24);
+    const int h = (std::min)(MulDiv(attached_ ? 248 : size_index_ == 0 ? 456 : size_index_ == 1 ? 540 : 640,dpi,96),static_cast<int>(r.bottom-r.top)-24);
+    const int top=attached_ ? r.top : (r.top+r.bottom-h)/2;
     RECT old{};
     GetWindowRect(window_, &old);
-    if (child_ && old.left == (r.left+r.right-w)/2 && old.top == (r.top+r.bottom-h)/2 &&
+    if (child_ && old.left == (r.left+r.right-w)/2 && old.top == top &&
         old.right-old.left == w && old.bottom-old.top == h) return;
-    SetWindowPos(window_,HWND_TOPMOST,(r.left+r.right-w)/2,(r.top+r.bottom-h)/2,
+    SetWindowPos(window_,HWND_TOPMOST,(r.left+r.right-w)/2,top,
                  w,h,SWP_NOACTIVATE);
     const int corner=MulDiv(36,dpi,96);
-    auto region=CreateRoundRectRgn(0,0,w+1,h+1,corner,corner);
+    const int lip=MulDiv(13,dpi,96);
+    auto region=attached_ ? OmsEdge(lip,w-2*lip,h,dpi/96.,lip) : CreateRoundRectRgn(0,0,w+1,h+1,corner,corner);
     if (!SetWindowRgn(window_,region,TRUE)) DeleteObject(region);
     if(child_) MoveWindow(child_,0,0,w,h,TRUE);
   }
@@ -98,7 +102,7 @@ class PaletteWindow {
         wc.lpszClassName,L"OMS Launcher",WS_POPUP|WS_CLIPCHILDREN,
         0,0,640,420,nullptr,nullptr,wc.hInstance,this);
       if (!window_) return false;
-      SetLayeredWindowAttributes(window_,0,243,LWA_ALPHA);
+      SetLayeredWindowAttributes(window_,0,255,LWA_ALPHA);
     }
     previous_=GetForegroundWindow();
     Place();
@@ -116,10 +120,18 @@ class PaletteWindow {
       bridge_=std::make_unique<Channel>(messenger,"oms/palette",&flutter::StandardMethodCodec::GetInstance());
       bridge_->SetMethodCallHandler([this](const auto& call,auto result) {
         if(call.method_name()=="ready") {ready_=true;}
+        else if(call.method_name()=="attach" && call.arguments()) {
+          if (const auto mode=std::get_if<bool>(call.arguments())) {
+            attached_=*mode;
+            Place();
+            view_->ForceRedraw();
+          }
+        }
         else if(call.method_name()=="toggle") {
           if(active()) Hide(true);
           else {
             if (const auto* args = std::get_if<flutter::EncodableList>(call.arguments()); args && args->size() > 4) {
+              attached_=args->size()>8 && std::get_if<bool>(&args->at(7)) && std::get<bool>(args->at(7));
               if (const auto* preset = std::get_if<int>(&args->at(4))) size_index_ = *preset;
             }
             previous_=GetForegroundWindow();

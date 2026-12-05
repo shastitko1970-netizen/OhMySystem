@@ -18,7 +18,7 @@ const legacyAccents = {
 
 class IslandColors {
   const IslandColors({
-    this.background = const Color(0xff0e0e11),
+    this.background = const Color(0xff000000),
     this.panel = const Color(0xff202126),
     this.accent = const Color(0xffa7efcd),
     this.text = const Color(0xffffffff),
@@ -86,6 +86,7 @@ class IslandPreferences {
     bool english = true,
     this.launcherWin = false,
     this.launcherReady = false,
+    this.launcherAttached = false,
     this.launcherSize = 1,
     this.dropStyle = 0,
     this.phoneCard = false,
@@ -114,6 +115,7 @@ class IslandPreferences {
   final String accent, language, copilotApp;
   bool get english => language == 'en';
   final bool launcherReady,
+      launcherAttached,
       launcherWin,
       horizontal,
       dropInfo,
@@ -155,6 +157,7 @@ class IslandPreferences {
     String? language,
     String? copilotApp,
     bool? launcherReady,
+    bool? launcherAttached,
     int? launcherSize,
     int? dropStyle,
     bool? phoneCard,
@@ -188,6 +191,7 @@ class IslandPreferences {
             ? 'en'
             : 'ru'),
     launcherReady: launcherReady ?? this.launcherReady,
+    launcherAttached: launcherAttached ?? this.launcherAttached,
     launcherSize: launcherSize ?? this.launcherSize,
     dropStyle: dropStyle ?? this.dropStyle,
     phoneCard: phoneCard ?? this.phoneCard,
@@ -254,6 +258,7 @@ class IslandPreferences {
           _ => 'en',
         },
         launcherReady: data['launcherReady'] == true,
+        launcherAttached: data['launcherAttached'] == true,
         launcherSize:
             const [0, 1, 2].contains(data['launcherSize']) &&
                 data['launcherSize'] is int
@@ -346,6 +351,7 @@ class IslandPreferences {
           'idleSeconds': idleSeconds,
           'language': language,
           'launcherReady': launcherReady,
+          'launcherAttached': launcherAttached,
           'launcherSize': launcherSize,
           'dropStyle': dropStyle,
           'phoneCard': phoneCard,

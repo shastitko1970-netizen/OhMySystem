@@ -70,14 +70,14 @@ void main() {
     expect(prefs.accent, 'pink');
   });
 
-  test('legacy profiles retain their accent and original surfaces', () async {
+  test('legacy profiles retain their accent on black', () async {
     await directory.create();
     await file.writeAsString(
       '{"version":1,"accent":"honey","idleSeconds":180,"desktopStatus":false}',
     );
     final prefs = await IslandPreferences.load(directory: directory);
     expect(prefs.colors.accent, const Color(0xffffd776));
-    expect(prefs.colors.background, const Color(0xff0e0e11));
+    expect(prefs.colors.background, const Color(0xff000000));
     expect(prefs.colors.panel, const Color(0xff202126));
     expect(prefs.idleSeconds, 180);
     expect(prefs.desktopStatus, isFalse);

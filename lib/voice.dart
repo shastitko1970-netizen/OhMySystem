@@ -34,6 +34,29 @@ class VoiceController extends ChangeNotifier {
   String original = '';
   String phase = 'idle', partial = '', last = '';
   bool get active => phase == 'recording' || phase == 'processing';
+  final level = ValueNotifier<double>(0);
+  String destination = '';
+  Completer<String?>? _search;
+  bool _abandoned = false;
+  bool get searching => _search != null;
+  Future<String?> search() async {
+    if (active || searching || !ready) return null;
+    final request = _search = Completer<String?>();
+    _abandoned = false;
+    try {
+      if (await channel.invokeMethod<bool>('query') != true) return null;
+      return await request.future;
+    } finally {
+      if (identical(request, _search)) _search = null;
+    }
+  }
+
+  void cancelSearch() {
+    if (!searching) return;
+    _abandoned = true;
+    unawaited(action('cancel'));
+  }
+
   bool _disposed = false;
   int _revision = 0;
   Future<void>? _delivery;
@@ -47,8 +70,35 @@ class VoiceController extends ChangeNotifier {
 
   void start(VoiceOptions value, bool visible) {
     channel.setMethodCallHandler((call) async {
-      if (_disposed || call.method != 'event') return;
+      if (_disposed) return;
+      if (call.method == 'target') {
+        destination = call.arguments as String;
+        return;
+      }
+      if (call.method == 'level') {
+        level.value = (call.arguments as num).toDouble().clamp(0.0, 1.0);
+        return;
+      }
+      if (call.method != 'event') return;
       if (call.arguments case [String state, String text]) {
+        final request = _search;
+        if (request != null &&
+            (state == 'result' || state == 'cancelled' || state == 'error')) {
+          _search = null;
+          phase = 'idle';
+          partial = '';
+          request.complete(
+            _abandoned || state == 'cancelled'
+                ? ''
+                : state == 'result'
+                ? text
+                : null,
+          );
+          _notify();
+          if (state == 'result')
+            await channel.invokeMethod<void>('finish', 'done');
+          return;
+        }
         if (state == 'result' || state == 'repeat') {
           await (_delivery = deliver(text, repeat: state == 'repeat'));
         } else {
@@ -160,6 +210,9 @@ class VoiceController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    level.dispose();
+    _search?.complete(null);
+    _search = null;
     channel.setMethodCallHandler(null);
     super.dispose();
   }

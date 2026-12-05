@@ -39,11 +39,15 @@ class _Harness {
       .where((call) => call.method == name)
       .map((call) => call.arguments.toString())
       .toList();
-  Future<void> start({String language = 'en', double width = 680}) async {
+  Future<void> start({
+    String language = 'en',
+    bool attached = false,
+    double width = 680,
+  }) async {
     uiLanguage = language;
     final m = t.binding.defaultBinaryMessenger;
     t.view.devicePixelRatio = 1;
-    t.view.physicalSize = Size(width, 448);
+    t.view.physicalSize = Size(width, attached ? 248 : 448);
     addTearDown(() {
       t.view.resetDevicePixelRatio();
       t.view.resetPhysicalSize();
@@ -123,6 +127,7 @@ class _Harness {
     await t.pumpWidget(
       MaterialApp(
         home: PaletteScreen(
+          attached: attached,
           controller: host,
           custom: custom,
           calculator: CalculatorService(),
@@ -158,6 +163,29 @@ class _Harness {
 }
 
 void main() {
+  testWidgets('edge search keeps its query when detached', (t) async {
+    final h = _Harness(t);
+    const channel = MethodChannel('oms/palette');
+    final calls = <MethodCall>[];
+    final m = t.binding.defaultBinaryMessenger;
+    m.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => m.setMockMethodCallHandler(channel, null));
+    await h.start(attached: true, width: 514);
+    await h.search('writer');
+    await t.tap(find.byIcon(Icons.open_in_full_rounded));
+    t.view.physicalSize = const Size(816, 540);
+    await t.pumpAndSettle();
+    expect(
+      calls.any((c) => c.method == 'attach' && c.arguments == false),
+      isTrue,
+    );
+    expect(find.text('writer'), findsOneWidget);
+    expect(find.text('Example Writer'), findsOneWidget);
+  });
+
   testWidgets('Desktop opens the shell tray separately from window switching', (
     t,
   ) async {

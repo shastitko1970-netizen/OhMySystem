@@ -2,7 +2,8 @@
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 #include "clipboard_bridge.h"
-#include "dictation_bar.h"
+#include <windows.h>
+#include <string>
 #include "voice_capture.h"
 #include "voice_keys.h"
 
@@ -16,10 +17,10 @@ struct VoiceBridge::State {
   ClipboardBridge* clips;
   std::function<void(bool)> open;
   Channel channel;
-  DictationBar bar;
+
   VoiceKeys keys;
   VoiceCapture capture;
-  bool visible = false, ready = false, closing = false;
+  bool ready = false, closing = false;
   std::string ui_language = "en";
   bool delivering = false;
   std::string language, microphone, last_state, last_text;
@@ -53,22 +54,24 @@ struct VoiceBridge::State {
         if (!mic || !key || !repeat || !hold || !show || !lang || capture.Active()) {
           reply->Error("busy"); return;
         }
-        if (!ready) ready = bar.Create(owner, ui_language, [this](auto action) { Action(action); });
-        visible = *show;
+        ready = true;
         language = *lang;
         microphone = *mic;
         keys.ConfigureRepeat("");
         const bool bound = ready && keys.Configure(*key, *hold);
         const bool again = ready && keys.ConfigureRepeat(*repeat);
-        if (ready) {
-          bar.SetShortcut(bound ? *key : "");
-          bar.Show(visible && IsWindowVisible(owner));
-        }
         reply->Success(Value(List{Value(ready),Value(bound),Value(again)}));
       } else if (method == "finish" && str && delivering) {
         delivering = false;
-        bar.SetState(*str);
+
         reply->Success();
+      } else if (method == "query") {
+        if (closing || !ready || delivering || capture.Active()) { reply->Success(Value(false)); return; }
+        last_state.clear();
+        last_text.clear();
+        const bool started = capture.Start(language, microphone);
+        if (started) { keys.SetActive(true); Update("recording",0,""); }
+        reply->Success(Value(started));
       } else if (method == "action" && str) {
         Action(*str);
         reply->Success();
@@ -96,6 +99,24 @@ struct VoiceBridge::State {
         Emit("repeat");
       } else if (action == "toggle" || action == "start") {
         clips->RememberVoiceTarget();
+        // The foreground executable is a display hint only. Never read window titles.
+        DWORD pid=0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+        HANDLE app=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+        std::string name;
+        if (app) {
+          wchar_t path[MAX_PATH]{};
+          DWORD length=MAX_PATH;
+          if(QueryFullProcessImageNameW(app,0,path,&length)){
+            std::wstring base(path,length);
+            base=base.substr(base.find_last_of(L"\\")+1);
+            base=base.substr(0,base.find_last_of(L'.'));
+            char utf[256]{};
+            if(WideCharToMultiByte(CP_UTF8,0,base.c_str(),-1,utf,256,nullptr,nullptr))name=utf;
+          }
+          CloseHandle(app);
+        }
+        channel.InvokeMethod("target",std::make_unique<Value>(name));
         last_state.clear();
         last_text.clear();
         if (capture.Start(language, microphone)) {
@@ -110,8 +131,7 @@ struct VoiceBridge::State {
     if (phase == "result" || phase == "error" || phase == "cancelled")
       keys.SetActive(false);
     if (phase == "result") delivering = true;
-    bar.SetState(phase == "result" ? "processing" : phase == "cancelled" ? "idle" :
-                 phase == "error" ? (text == "recognition" ? "error" : text) : phase, level);
+    if (phase=="recording") channel.InvokeMethod("level",std::make_unique<Value>(level));
     if (phase != last_state || text != last_text) {
       last_state = phase;
       last_text = text;
@@ -138,10 +158,8 @@ void VoiceBridge::Shutdown() {
 bool VoiceBridge::HandleMessage(UINT m, WPARAM w, LPARAM l) {
   return state_->keys.HandleMessage(m,w) || state_->capture.HandleMessage(m,w,l);
 }
-void VoiceBridge::Show(bool visible) {
-  if (state_->ready) state_->bar.Show(visible && state_->visible);
-}
+void VoiceBridge::Show(bool) {}
 void VoiceBridge::SetLanguage(const std::string& language) {
   state_->ui_language = language;
-  if (state_->ready) state_->bar.SetLanguage(language);
+
 }

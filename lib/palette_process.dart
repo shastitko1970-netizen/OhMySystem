@@ -89,7 +89,10 @@ class PaletteProcess {
       child.stderr.drain<void>();
       child.stdin.done.catchError((Object _) {});
       child.exitCode.then((_) {
-        if (_host == child) _host = null;
+        if (_host == child) {
+          _host = null;
+          unawaited(handle(const MethodCall("cancelQuery")));
+        }
       });
       _read(child.stdout).listen(
         (msg) async {
@@ -102,6 +105,7 @@ class PaletteProcess {
           if (msg[1] == 'dismissed') {
             _recent = (msg[2] as List).whereType<String>().take(12).toList();
             _visible = false;
+            unawaited(handle(const MethodCall("cancelQuery")));
             _scheduleUnload(child);
           } else if (msg[1] == 'presented') {
             _visible = true;
@@ -169,7 +173,9 @@ class _ParentChannel extends MethodChannel {
     pending[id] = completer;
     try {
       stdout.writeln(encodePaletteFrame([id, method, arguments]));
-      return await completer.future.timeout(const Duration(seconds: 15)) as T?;
+      return await completer.future.timeout(
+        Duration(seconds: method == 'voiceQuery' ? 600 : 15),
+      ) as T?;
     } finally {
       pending.remove(id);
     }

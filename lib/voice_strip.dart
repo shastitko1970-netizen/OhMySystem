@@ -1,0 +1,267 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+import 'l10n.dart';
+import 'voice.dart';
+import 'voice_options.dart';
+
+class VoiceStrip extends StatefulWidget {
+  const VoiceStrip({
+    super.key,
+    required this.voice,
+    required this.review,
+    required this.onReview,
+    required this.onClose,
+  });
+  final VoiceController voice;
+  final bool review;
+  final VoidCallback onReview, onClose;
+  @override
+  State<VoiceStrip> createState() => _VoiceStripState();
+}
+
+class _VoiceStripState extends State<VoiceStrip> {
+  static const coral = Color(0xffff705f);
+  final elapsed = Stopwatch()..start();
+  Timer? timer;
+  final samples = List<double>.filled(30, 0);
+  int revision = 0;
+  bool copied = false;
+  VoiceController get v => widget.voice;
+  @override
+  void initState() {
+    super.initState();
+    v.level.addListener(sample);
+    if (v.active)
+      timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (v.active)
+          setState(() {});
+        else
+          timer?.cancel();
+      });
+  }
+
+  void sample() {
+    if (v.phase != 'recording') return;
+    samples.setRange(0, samples.length - 1, samples, 1);
+    samples.last = v.level.value;
+    setState(() => revision++);
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    v.level.removeListener(sample);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sec = elapsed.elapsed.inSeconds;
+    final dest = switch (v.options.target) {
+      VoiceTarget.cursor =>
+        v.destination.isEmpty
+            ? tr('Курсор', 'Cursor', 'Курсор')
+            : v.destination,
+      VoiceTarget.codex => 'Codex',
+      VoiceTarget.note => tr('Заметки', 'Notes', 'Нотатки'),
+      VoiceTarget.clipboard => tr('Буфер', 'Clipboard', 'Буфер'),
+    };
+    final status = switch (v.phase) {
+      'done' || 'pastedOnly' => tr('Вставлено', 'Inserted', 'Вставлено'),
+      'saved' => tr('Текст в буфере', 'In clipboard', 'Текст у буфері'),
+      'retry' => tr(
+        'Не удалось вставить',
+        'Could not paste',
+        'Не вдалося вставити',
+      ),
+      'note' => tr('Заметка сохранена', 'Note saved', 'Нотатку збережено'),
+      'microphone' => tr(
+        'Проверьте микрофон',
+        'Check microphone',
+        'Перевірте мікрофон',
+      ),
+      'silence' => tr(
+        'Речь не обнаружена',
+        'No speech detected',
+        'Мовлення не виявлено',
+      ),
+      'empty' => tr(
+        'Пока нет расшифровки',
+        'No transcript yet',
+        'Ще немає тексту',
+      ),
+      'engine' => tr('Проверьте TinyASR', 'Check TinyASR', 'Перевірте TinyASR'),
+      _ => tr('Ошибка диктовки', 'Dictation failed', 'Помилка диктування'),
+    };
+    final close = IconButton(
+      tooltip: tr('Закрыть', 'Close', 'Закрити'),
+      icon: const Icon(Icons.close, size: 17, color: Color(0xffbcbcc1)),
+      onPressed: widget.onClose,
+    );
+    final ok = {'done', 'pastedOnly', 'note', 'saved'}.contains(v.phase);
+    return Material(
+      color: Colors.black,
+      textStyle: const TextStyle(
+        fontFamily: 'Segoe UI',
+        color: Colors.white,
+        fontSize: 13,
+      ),
+      child: SizedBox(
+        width: widget.review
+            ? 416
+            : v.active
+            ? 342
+            : 354,
+        height: widget.review
+            ? 178
+            : v.active
+            ? 54
+            : 62,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: widget.review
+              ? Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            tr(
+                              'Оригинал диктовки',
+                              'Original transcript',
+                              'Оригінал диктування',
+                            ),
+                          ),
+                        ),
+                        close,
+                      ],
+                    ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Text(v.original.isEmpty ? v.last : v.original),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(
+                            text: v.original.isEmpty ? v.last : v.original,
+                          ),
+                        );
+                        if (mounted) setState(() => copied = true);
+                      },
+                      child: Text(
+                        copied ? '✓' : tr('Скопировать', 'Copy', 'Скопіювати'),
+                      ),
+                    ),
+                  ],
+                )
+              : v.active
+              ? Row(
+                  children: [
+                    const Icon(Icons.circle, color: coral, size: 8),
+                    const SizedBox(width: 7),
+                    SizedBox(
+                      width: 68,
+                      child: Text(
+                        dest,
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
+                    ),
+                    Expanded(
+                      child: v.phase == 'processing'
+                          ? Text(
+                              tr('Распознаю…', 'Transcribing…', 'Розпізнаю…'),
+                              textAlign: TextAlign.center,
+                            )
+                          : CustomPaint(
+                              size: const Size(110, 32),
+                              painter: _Meter(samples, revision),
+                            ),
+                    ),
+                    const SizedBox(width: 9),
+                    Text(
+                      '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}',
+                      style: const TextStyle(
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    if (v.phase == 'recording')
+                      IconButton(
+                        tooltip: tr('Остановить', 'Stop', 'Зупинити'),
+                        onPressed: () => v.action('stop'),
+                        icon: const Icon(
+                          Icons.stop_circle_rounded,
+                          color: coral,
+                          size: 24,
+                        ),
+                      ),
+                    IconButton(
+                      tooltip: tr('Отмена', 'Cancel', 'Скасувати'),
+                      onPressed: () => v.action('cancel'),
+                      icon: const Icon(
+                        Icons.close,
+                        size: 17,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Icon(
+                      ok ? Icons.check_rounded : Icons.info_outline,
+                      color: ok ? const Color(0xff97deb0) : coral,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        status,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if ({'retry', 'saved'}.contains(v.phase) &&
+                        v.last.isNotEmpty)
+                      TextButton(
+                        onPressed: widget.onReview,
+                        child: Text(tr('Показать', 'Review', 'Показати')),
+                      ),
+                    close,
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Meter extends CustomPainter {
+  _Meter(this.data, this.revision);
+  final List<double> data;
+  final int revision;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dx = size.width / data.length, cy = size.height / 2;
+    final paint = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = dx * .57;
+    for (var i = 0; i < data.length; i++) {
+      final x = dx * (i + .5), h = .45 + data[i] * (cy - 2);
+      paint.color = Color.lerp(
+        const Color(0xffff705f),
+        const Color(0xffffdfbd),
+        data[i],
+      )!;
+      canvas.drawLine(Offset(x, cy - h), Offset(x, cy + h), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Meter old) => old.revision != revision;
+}

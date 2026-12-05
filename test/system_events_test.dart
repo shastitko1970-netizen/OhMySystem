@@ -135,7 +135,7 @@ void main() {
       );
       await t.pump(const Duration(seconds: 16));
       await settle(t);
-      expect(shapes.last, [204.0, 28.0, 1.0]);
+      expect(shapes.last, [82.0, 25.0, 1.0]);
       await send(t, SystemMonitor.channel, 'event', {
         'kind': 'usb',
         'connected': true,

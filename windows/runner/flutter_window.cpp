@@ -1,3 +1,4 @@
+#include "edge_region.h"
 #include "flutter_window.h"
 
 #include <flutter/standard_method_codec.h>
@@ -38,7 +39,7 @@ constexpr UINT kClipboard = 4;
 constexpr UINT kSettings = 5;
 constexpr UINT kLauncher = 6;
 constexpr int kClipboardHotkey = 0x492;
-constexpr int kTopGap = 10;
+constexpr int kTopGap = 0;
 
 struct Shortcut {
   const char* title;
@@ -107,28 +108,6 @@ bool MouseButtonDown() {
            GetAsyncKeyState(VK_MBUTTON)) & 0x8000) != 0;
 }
 
-// Blend the horizontal outline at each row. The inverse cosine describes
-// a raised-cosine bead with horizontal tangents at the lip and at its tip.
-HRGN DropletRegion(int x, int top, int width, int height, int diameter,
-                   double drop, int style) {
-  constexpr double pi = 3.141592653589793;
-  const double half = width * 0.5;
-  const double radius = std::min({half, height * 0.5, diameter * 0.5});
-  std::vector<POINT> points(2 * (height + 1));
-  for (int y = 0; y <= height; ++y) {
-    const double dy = std::max(0.0, radius - std::min(y, height - y));
-    const double pill = radius - std::sqrt(radius * radius - dy * dy);
-    // Keep a flat, full-width reading area. Only curve the outer shoulders.
-    const double curve = std::acos(1.0 - 2.0 * y / height) / pi;
-    const double margin = style == 1 ? 1.65 : 0.48;
-    const double bead = width < height * 4 ? half * curve
-        : height * margin * (style == 1 ? curve : curve * curve);
-    const int inset = std::lround(pill + (bead - pill) * drop);
-    points[y] = {x + inset, top + y};
-    points[points.size() - 1 - y] = {x + width - inset, top + y};
-  }
-  return CreatePolygonRgn(points.data(), static_cast<int>(points.size()), WINDING);
-}
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -174,13 +153,7 @@ void FlutterWindow::ClipIsland() {
   const RECT bounds{x, top, x + width, top + height};
   const bool same_bounds = EqualRect(&bounds, &clip_bounds_) != FALSE;
   if (same_bounds && clip_drop_ == drop_) return;
-  const int diameter = std::lround(48 * scale_);
-  // An HWND region clips both rendering and input. The unseen part of the
-  // fixed Flutter surface must not intercept clicks intended for other apps.
-  HRGN region = drop_ > 0 && height > 0
-                    ? DropletRegion(x, top, width, height, diameter, drop_, drop_style_)
-                    : CreateRoundRectRgn(x, top, bounds.right + 1, bounds.bottom + 1,
-                                         diameter, diameter);
+  HRGN region = OmsEdge(x,width,height,scale_,std::lround((drop_style_==1 ? 20 : 13)*scale_));
   if (!region) return;
   // Eased motion can advance without changing a single physical pixel.
   if (same_bounds && clip_drop_ >= 0) {

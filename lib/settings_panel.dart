@@ -840,7 +840,7 @@ class _SettingsState extends State<SettingsPanel> {
           ),
         ),
         toggle(
-          tr('Нижняя панель', 'Bottom bar'),
+          tr('Результат диктовки', 'Dictation result', 'Результат диктування'),
           widget.prefs.voiceBar,
           () => widget.change(
             widget.prefs.copyWith(voiceBar: !widget.prefs.voiceBar),
@@ -1052,6 +1052,13 @@ class _SettingsState extends State<SettingsPanel> {
               ),
       ),
       toggle(
+        tr('Открывать в острове с клавиатуры','Open in island from keyboard','Відкривати в острівці з клавіатури'),
+        prefs.launcherAttached,
+        () => widget.change(prefs.copyWith(launcherAttached: !prefs.launcherAttached)),
+        icon: Icons.vertical_align_top,
+        sub: tr('Win и Ctrl+Alt+L. Лупа всегда открывает поиск сверху.', 'Win and Ctrl+Alt+L. The island button always opens at the top.', 'Win і Ctrl+Alt+L. Лупа завжди відкриває пошук угорі.'),
+      ),
+      toggle(
         tr('Быстрый запуск', 'Keep Launcher ready', 'Швидкий запуск'),
         prefs.launcherReady,
         () =>
@@ -1139,7 +1146,7 @@ class _SettingsState extends State<SettingsPanel> {
       icon:Icons.power_settings_new_rounded,sub:failed?tr('Ошибка автозапуска. Нажмите для повтора','Startup unavailable. Click to retry','Помилка автозапуску. Натисніть для повтору'):null);
     }),
     caption(tr('Форма капли','Drop shape','Форма краплі')),
-    variants([0,1,2],widget.prefs.dropStyle,(v)=>widget.change(widget.prefs.copyWith(dropStyle:v)),(i)=>[tr('Острые края','Tight corners','Гострі краї'),tr('Длинная волна','Wide curve','Довга хвиля'),tr('Под камеру · β','Camera gap · β','Під камеру · β')][i]),
+    variants([0,1,2],widget.prefs.dropStyle,(v)=>widget.change(widget.prefs.copyWith(dropStyle:v)),(i)=>[tr('Компактно','Compact','Компактно'),tr('Широко','Wide','Широко'),tr('Под камеру · β','Camera gap · β','Під камеру · β')][i]),
     toggle(
       tr('Сворачивать при работе агента','Collapse while agents work','Згортати під час роботи агента'),widget.prefs.quietAgent,()=>widget.change(widget.prefs.copyWith(quietAgent:!widget.prefs.quietAgent)),icon:Icons.bubble_chart_outlined,
     ),
@@ -1157,15 +1164,15 @@ class _SettingsState extends State<SettingsPanel> {
       ),
     ),
     toggle(
-      tr('Нижняя панель', 'Bottom bar'),
+      tr('Результат диктовки', 'Dictation result', 'Результат диктування'),
       widget.prefs.voiceBar,
       () => widget.change(
         widget.prefs.copyWith(voiceBar: !widget.prefs.voiceBar),
       ),
       icon: Icons.mic_none_rounded,
       sub: tr(
-        'Локальная диктовка TinyASR, буфер и заметки. Кнопки можно изменить в разделе «Диктовка».',
-        'Local TinyASR dictation, clipboard and notes. Configure shortcuts under Dictation.',
+        'Показывать запись и результат у верхнего края.',
+        'Show recording and result at the top edge.', 'Показувати запис і результат угорі.',
       ),
     ),
     toggle(
