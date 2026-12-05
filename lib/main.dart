@@ -1761,11 +1761,14 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     activity?.cancel();
     lastSignal.dispose();
     subscription.cancel();
+    compactStates.dispose();
     tick.cancel();
     progress.dispose();
     motion.dispose();
     super.dispose();
   }
+
+  final compactStates = WidgetStatesController();
 
   Widget touch(
     String title,
@@ -1773,6 +1776,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     Widget child, {
     Color? color,
     double radius = 18,
+    bool edge = false,
   }) => Semantics(
     button: true,
     label: title,
@@ -1782,7 +1786,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       child: InkWell(
         onTap: action,
         borderRadius: BorderRadius.circular(radius),
-        hoverColor: ink.withValues(alpha: 0.1),
+        statesController: edge ? compactStates : null,
+        overlayColor: edge
+            ? const WidgetStatePropertyAll(Colors.transparent)
+            : null,
+        splashFactory: edge ? NoSplash.splashFactory : null,
+        hoverColor: edge ? Colors.transparent : ink.withValues(alpha: 0.1),
         child: child,
       ),
     ),
@@ -2136,6 +2145,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                       Icon(Icons.reply_rounded, color: ink, size: 19),
                     ],
                   ),
+                  edge: true,
                 ),
               ),
               touch(
@@ -2336,15 +2346,23 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                 SizedBox(
                   width: 26,
                   height: 36,
-                  child: Icon(
-                    Icons.expand_more_rounded,
-                    size: 18,
-                    color: muted,
+                  child: ValueListenableBuilder<Set<WidgetState>>(
+                    valueListenable: compactStates,
+                    builder: (_, states, _) => Icon(
+                      Icons.expand_more_rounded,
+                      size: 18,
+                      color: states.contains(WidgetState.focused)
+                          ? accent
+                          : states.contains(WidgetState.hovered)
+                          ? ink
+                          : muted,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
+          edge: true,
         );
 
   Widget focusPanel() => Column(

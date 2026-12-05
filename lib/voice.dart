@@ -34,7 +34,16 @@ class VoiceController extends ChangeNotifier {
   String original = '';
   String phase = 'idle', partial = '', last = '';
   bool get active => phase == 'recording' || phase == 'processing';
-  final level = ValueNotifier<double>(0);
+  // Count every native frame, including repeated silence and sustained tones.
+  double _level = 0;
+  int _frame = 0;
+  int get frame => _frame;
+  double get level => _level;
+  set level(double value) {
+    _level = value.clamp(0.0, 1.0);
+    _frame++;
+  }
+
   String destination = '';
   Completer<String?>? _search;
   bool _abandoned = false;
@@ -76,7 +85,7 @@ class VoiceController extends ChangeNotifier {
         return;
       }
       if (call.method == 'level') {
-        level.value = (call.arguments as num).toDouble().clamp(0.0, 1.0);
+        level = (call.arguments as num).toDouble();
         return;
       }
       if (call.method != 'event') return;
@@ -102,6 +111,7 @@ class VoiceController extends ChangeNotifier {
         if (state == 'result' || state == 'repeat') {
           await (_delivery = deliver(text, repeat: state == 'repeat'));
         } else {
+          if (state == 'recording' && phase != 'recording') level = 0;
           phase = state == 'error' ? text : state;
           partial = state == 'recording' ? text : '';
           _notify();
@@ -210,7 +220,6 @@ class VoiceController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    level.dispose();
     _search?.complete(null);
     _search = null;
     channel.setMethodCallHandler(null);

@@ -33,6 +33,11 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.6.15 Experimental · Quiet edges**
+
+- Hovering the compact island highlights the chevron without drawing a second rounded background. System alerts share the island surface.
+- The voice waveform advances every 40 ms while recording. Silence and missing samples clear the previous speech within the visible 1.2-second window. Only the meter repaints at this rate.
+
 **0.6.14 Experimental · OMS Black**
 
 The island stays flush with the top edge. Track and agent alerts briefly expand it for six seconds. Open it manually to keep it visible. Custom colors and the option to keep agent activity visible still work.

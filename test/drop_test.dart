@@ -71,6 +71,34 @@ void main() {
   IslandMascot mascot(WidgetTester tester) =>
       tester.widget<IslandMascot>(find.byType(IslandMascot));
 
+  testWidgets(
+    'compact hover highlights the chevron without painting a second pill',
+    (tester) async {
+      await launch(tester);
+      final arrow = find.byIcon(Icons.expand_more_rounded);
+      final before = tester.widget<Icon>(arrow).color;
+      final surface = tester
+          .widgetList<InkWell>(
+            find.ancestor(of: arrow, matching: find.byType(InkWell)),
+          )
+          .singleWhere((w) => w.statesController != null);
+      for (final state in [
+        WidgetState.hovered,
+        WidgetState.pressed,
+        WidgetState.focused,
+      ]) {
+        expect(surface.overlayColor?.resolve({state}), Colors.transparent);
+      }
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(190, 23));
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<Icon>(arrow).color, isNot(before));
+      await mouse.removePointer();
+      await finish(tester);
+    },
+  );
+
   testWidgets('nearby cursor updates only the gaze and never wakes a droplet', (
     tester,
   ) async {

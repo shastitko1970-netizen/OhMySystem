@@ -375,19 +375,9 @@ class EventBanner extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: Material(
-        color: const Color(0xff101014),
-        borderRadius: BorderRadius.circular(24),
-        clipBehavior: Clip.antiAlias,
-        child: Container(
+        type: MaterialType.transparency,
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                color.withValues(alpha: .13),
-                color.withValues(alpha: .015),
-              ],
-            ),
-          ),
           child: Row(
             children: [
               Container(

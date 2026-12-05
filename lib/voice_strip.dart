@@ -26,14 +26,19 @@ class _VoiceStripState extends State<VoiceStrip> {
   static const coral = Color(0xffff705f);
   final elapsed = Stopwatch()..start();
   Timer? timer;
-  final samples = List<double>.filled(30, 0);
-  int revision = 0;
+  final trace = VoiceTrace();
+  Timer? meterClock;
   bool copied = false;
   VoiceController get v => widget.voice;
   @override
   void initState() {
     super.initState();
-    v.level.addListener(sample);
+    if (v.phase == 'recording') {
+      meterClock = Timer.periodic(const Duration(milliseconds: 40), (clock) {
+        if (v.phase != 'recording') return clock.cancel();
+        trace.advance(clock.tick, v.frame, v.level);
+      });
+    }
     if (v.active)
       timer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (v.active)
@@ -43,17 +48,11 @@ class _VoiceStripState extends State<VoiceStrip> {
       });
   }
 
-  void sample() {
-    if (v.phase != 'recording') return;
-    samples.setRange(0, samples.length - 1, samples, 1);
-    samples.last = v.level.value;
-    setState(() => revision++);
-  }
-
   @override
   void dispose() {
     timer?.cancel();
-    v.level.removeListener(sample);
+    meterClock?.cancel();
+    trace.dispose();
     super.dispose();
   }
 
@@ -178,9 +177,11 @@ class _VoiceStripState extends State<VoiceStrip> {
                               tr('Распознаю…', 'Transcribing…', 'Розпізнаю…'),
                               textAlign: TextAlign.center,
                             )
-                          : CustomPaint(
-                              size: const Size(110, 32),
-                              painter: _Meter(samples, revision),
+                          : RepaintBoundary(
+                              child: CustomPaint(
+                                size: const Size(110, 32),
+                                painter: _Meter(trace),
+                              ),
                             ),
                     ),
                     const SizedBox(width: 9),
@@ -241,10 +242,31 @@ class _VoiceStripState extends State<VoiceStrip> {
   }
 }
 
+// The horizontal axis measures time, independent of microphone callbacks.
+class VoiceTrace extends ChangeNotifier {
+  final samples = List<double>.filled(30, 0);
+  int _tick = 0, _frame = -1, _lastInput = 0;
+  void advance(int tick, int frame, double level) {
+    final shift = (tick - _tick).clamp(0, samples.length);
+    if (shift == 0) return;
+    _tick = tick;
+    if (frame != _frame) {
+      _frame = frame;
+      _lastInput = tick;
+    }
+    // Absorb a single late frame. Missing audio must never freeze the trace.
+    final end = samples.length - shift;
+    samples.setRange(0, end, samples, shift);
+    samples.fillRange(end, samples.length, 0);
+    samples.last = tick - _lastInput <= 1 ? level : 0;
+    notifyListeners();
+  }
+}
+
 class _Meter extends CustomPainter {
-  _Meter(this.data, this.revision);
-  final List<double> data;
-  final int revision;
+  _Meter(this.trace) : super(repaint: trace);
+  final VoiceTrace trace;
+  List<double> get data => trace.samples;
   @override
   void paint(Canvas canvas, Size size) {
     final dx = size.width / data.length, cy = size.height / 2;
@@ -263,5 +285,5 @@ class _Meter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Meter old) => old.revision != revision;
+  bool shouldRepaint(_Meter old) => old.trace != trace;
 }

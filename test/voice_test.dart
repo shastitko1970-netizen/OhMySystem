@@ -75,6 +75,29 @@ void main() {
     },
   );
 
+  test('silence scrolls past speech even with repeated or missing frames', () {
+    final trace = VoiceTrace();
+    addTearDown(trace.dispose);
+    void tick(int n) => trace.advance(n, voice.frame, voice.level);
+    for (var i = 1; i <= 3; i++) {
+      voice.level = .8;
+      tick(i);
+    }
+    expect(trace.samples.skip(27), [.8, .8, .8]);
+    voice.level = 0;
+    tick(4);
+    tick(5);
+    expect(trace.samples.skip(25), [.8, .8, .8, 0, 0]);
+    tick(33);
+    expect(trace.samples, everyElement(0));
+    voice.level = .7;
+    tick(34);
+    tick(36);
+    expect(trace.samples.last, 0);
+    tick(200);
+    expect(trace.samples, everyElement(0));
+  });
+
   testWidgets('top strip fits capture, processing and recovery', (t) async {
     for (final phase in ['recording', 'processing', 'retry', 'review']) {
       voice.phase = phase;
@@ -95,7 +118,7 @@ void main() {
           ),
         ),
       );
-      voice.level.value = .85;
+      voice.level = .85;
       await t.pump();
       expect(t.takeException(), isNull);
       if (review) expect(find.text('original'), findsOneWidget);
