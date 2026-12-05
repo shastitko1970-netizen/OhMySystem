@@ -1,6 +1,4 @@
-import 'optical.dart';
 import 'l10n.dart' as l10n;
-import 'preferences.dart' show IslandColors;
 
 import 'dart:async';
 
@@ -380,140 +378,131 @@ class EventBanner extends StatelessWidget {
         color: const Color(0xff101014),
         borderRadius: BorderRadius.circular(24),
         clipBehavior: Clip.antiAlias,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            DecoratedBox(
-              decoration: optical(
-                IslandColors(accent: color),
-                24,
-                shell: true,
-                lens: true,
-              ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                color.withValues(alpha: .13),
+                color.withValues(alpha: .015),
+              ],
             ),
-            if (level != null)
-              LevelGlass(
-                level,
-                prefs.colored
-                    ? switch (e.kind) {
-                        SystemKind.volume => const Color(0xff147aff),
-                        SystemKind.brightness => const Color(0xfff39a21),
-                        SystemKind.battery when e.ac => const Color(0xff00bb89),
-                        _ => color,
-                      }
-                    : color,
-                speed,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: color.withValues(alpha: .12),
+                ),
+                child: AnimatedSwitcher(
+                  duration: speed,
+                  child: Icon(
+                    e.icon,
+                    key: ValueKey(e.icon),
+                    size: 20,
+                    color: color,
+                  ),
+                ),
               ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    color.withValues(alpha: .13),
-                    color.withValues(alpha: .015),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      e.title(prefs, english: english),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'Segoe UI',
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    if (level != null)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(5),
+                        child: TweenAnimationBuilder<double>(
+                          duration: speed,
+                          tween: Tween(end: level / 100),
+                          curve: Curves.easeOutCubic,
+                          builder: (_, v, _) => LinearProgressIndicator(
+                            value: v,
+                            minHeight: 4,
+                            backgroundColor: Colors.white.withValues(
+                              alpha: .16,
+                            ),
+                            color: color,
+                          ),
+                        ),
+                      )
+                    else
+                      Text(
+                        e.kind == SystemKind.touchpad
+                            ? (english
+                                  ? (e.connected ? 'Enabled' : 'Disabled')
+                                  : l10n.ukrainian
+                                  ? (e.connected ? 'Увімкнено' : 'Вимкнено')
+                                  : (e.connected ? 'Включён' : 'Выключен'))
+                            : e.kind.label(english) +
+                                  ' · ' +
+                                  (english
+                                      ? (e.connected
+                                            ? 'Connected'
+                                            : 'Disconnected')
+                                      : l10n.ukrainian
+                                      ? (e.connected
+                                            ? 'Підключено'
+                                            : 'Від’єднано')
+                                      : (e.connected
+                                            ? 'Подключено'
+                                            : 'Отключено')),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'Segoe UI',
+                          color: color,
+                          fontSize: 11,
+                          height: 1,
+                        ),
+                      ),
                   ],
                 ),
               ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: color.withValues(alpha: .12),
-                    ),
-                    child: AnimatedSwitcher(
-                      duration: speed,
-                      child: Icon(
-                        e.icon,
-                        key: ValueKey(e.icon),
-                        size: 20,
-                        color: level == null ? color : Colors.white,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          e.title(prefs, english: english),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: 'Segoe UI',
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                            height: 1.15,
-                          ),
-                        ),
-                        if (level == null) const SizedBox(height: 5),
-                        if (level == null)
-                          Text(
-                            e.kind == SystemKind.touchpad
-                                ? (english
-                                      ? (e.connected ? 'Enabled' : 'Disabled')
-                                      : l10n.ukrainian
-                                      ? (e.connected ? 'Увімкнено' : 'Вимкнено')
-                                      : (e.connected ? 'Включён' : 'Выключен'))
-                                : e.kind.label(english) +
-                                      ' · ' +
-                                      (english
-                                          ? (e.connected
-                                                ? 'Connected'
-                                                : 'Disconnected')
-                                          : l10n.ukrainian
-                                          ? (e.connected
-                                                ? 'Підключено'
-                                                : 'Від’єднано')
-                                          : (e.connected
-                                                ? 'Подключено'
-                                                : 'Отключено')),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontFamily: 'Segoe UI',
-                              color: color,
-                              fontSize: 11,
-                              height: 1,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  if (level != null)
-                    SizedBox(
-                      width: 48,
-                      child: Text(
-                        level.toString() + '%',
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                          fontFamily: 'Segoe UI',
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    )
-                  else
-                    Icon(
-                      e.connected
-                          ? Icons.check_circle_rounded
-                          : Icons.link_off_rounded,
+              const SizedBox(width: 12),
+              if (level != null)
+                SizedBox(
+                  width: 48,
+                  child: Text(
+                    level.toString() + '%',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontFamily: 'Segoe UI',
+                      fontWeight: FontWeight.w700,
                       color: color,
-                      size: 20,
+                      fontSize: 15,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                ],
-              ),
-            ),
-          ],
+                  ),
+                )
+              else
+                Icon(
+                  e.connected
+                      ? Icons.check_circle_rounded
+                      : Icons.link_off_rounded,
+                  color: color,
+                  size: 20,
+                ),
+            ],
+          ),
         ),
       ),
     );

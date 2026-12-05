@@ -1,4 +1,3 @@
-import 'optical.dart';
 import 'voice.dart';
 import 'google_panel.dart';
 import 'connections.dart';
@@ -151,7 +150,8 @@ class _SettingsState extends State<SettingsPanel> {
     Color? tint,
   }) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 2),
-    child: OpticalSurface(c,shell:false,
+    child: Material(
+      color: c.panel.withValues(alpha: .72),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -1226,7 +1226,8 @@ class _SettingsState extends State<SettingsPanel> {
       widget.journal,
       IslandStorage.instance,
     ]),
-    builder: (_, _) => OpticalSurface(c,
+    builder: (_, _) => Material(
+      color: c.background,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 13),
         child: Column(
@@ -1280,7 +1281,10 @@ class _SettingsState extends State<SettingsPanel> {
                                 padding: const EdgeInsets.only(bottom: 3),
                                 child: Tooltip(
                                   message: s.$1,
-                                  child: OpticalSurface(c,shell:false,selected:i==page,
+                                  child: Material(
+                                    color: i == page
+                                        ? c.accent.withValues(alpha: .15)
+                                        : Colors.transparent,
                                     borderRadius: BorderRadius.circular(13),
                                     child: InkWell(
                                       borderRadius: BorderRadius.circular(13),

@@ -1,4 +1,3 @@
-import 'optical.dart';
 import 'l10n.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -140,7 +139,14 @@ class IslandTabs extends StatelessWidget {
     final target = _bounds[selected];
     final pill = DecoratedBox(
       key: const ValueKey('island-tab-highlight'),
-      decoration: optical(colors, 17, selected: true, lens: true),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          colors.accent.withValues(alpha: 0.09),
+          colors.panel,
+        ),
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: colors.accent.withValues(alpha: 0.1)),
+      ),
     );
     return SizedBox(
       width: 188,

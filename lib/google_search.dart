@@ -1,4 +1,3 @@
-import 'optical.dart';
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -227,7 +226,8 @@ class _GoogleSearchState extends State<GoogleSearch> {
         'Найближчі · пошук подій',
       ),
     };
-    return OpticalSurface(c,
+    return Material(
+      color: c.panel,
       borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias,
       child: CallbackShortcuts(

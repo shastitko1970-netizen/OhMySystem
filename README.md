@@ -33,14 +33,6 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
-**0.6.13 Experimental · Smoked Glass** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.13)
-
-- Type **settings** and use the arrow keys. The counter shows your position in the results. The search field, island, workspace and app panels share a tinted edge that follows your palette.
-- Adjust volume or brightness to see the level fill the capsule. During dictation, the lower bar shows elapsed time and a waveform driven by the microphone level.
-- OMS reuses the dictation drawing buffer, skips unchanged media updates and checks Windows less often when Core Audio notifications are available.
-
-<p align="center"><img src="docs/launcher-613.png" width="60%" alt="Searching Windows settings in OMS Launcher"> <img src="docs/levels-613.png" width="36%" alt="Volume, brightness and charge indicators"></p>
-
 **0.6.12 Experimental · System tray and laptop controls** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.12)
 
 - Search for **tray** or use the dot grid on the island to open Windows’ own hidden icons. Right-click an icon for its app menu. On unsupported shell layouts or languages, Windows may focus the tray instead. Use the arrow keys and Enter.

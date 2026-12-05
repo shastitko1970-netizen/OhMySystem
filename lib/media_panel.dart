@@ -5,7 +5,6 @@ import 'dart:async';
 import 'preferences.dart';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:material_ui/material_ui.dart';
 
 const _channel = MethodChannel('island/media');
@@ -81,13 +80,11 @@ class MediaController extends ChangeNotifier {
       _schedule(const Duration(milliseconds: 160));
       return;
     }
-    final changed =
-        _loading || _error != failed || !mapEquals(previous, result);
     _track = result;
     _loading = false;
     _error = failed;
     _schedule(Duration(seconds: result?['playing'] == true ? 1 : 3));
-    if (changed) notifyListeners();
+    notifyListeners();
   }
 
   Future<void> _command(String method) async {

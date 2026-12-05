@@ -1,4 +1,3 @@
-import 'optical.dart';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -466,7 +465,16 @@ class _Actions extends State<ActionPanel> {
           fontSize: 14,
         ),
         child: DecoratedBox(
-          decoration: optical(c,18,shell:true),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                c.panel,
+                Color.alphaBlend(c.panel.withValues(alpha: .45), c.background),
+              ],
+            ),
+          ),
           child: Column(
             children: [
               SizedBox(

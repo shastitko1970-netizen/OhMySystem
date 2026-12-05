@@ -1,4 +1,3 @@
-import 'optical.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -113,7 +112,8 @@ class _Windows extends State<WindowSwitcher> {
           }
         },
       },
-      child: OpticalSurface(c,
+      child: Material(
+        color: c.background,
         borderRadius: BorderRadius.circular(18),
         clipBehavior: Clip.antiAlias,
         child: Column(
