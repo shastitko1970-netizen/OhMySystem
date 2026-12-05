@@ -48,7 +48,7 @@ void main() {
           events: events.stream,
         ),
       );
-      expect(shapes.last, [156.0, 40.0]);
+      expect(shapes.last, [136.0, 40.0]);
       await tester.tapAt(const Offset(190, 24));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));

@@ -33,6 +33,13 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.6.16 Experimental · Usability and stability**
+
+- Click the destination, waveform or timer to use the island while recording. The red button finishes dictation. The bin asks before discarding. Escape closes the focused Launcher first. If the destination loses focus, check the recovery prompt.
+- Open AI Actions from the Launcher header, type `AI Actions` or press **Ctrl+J**. Going back restores compact search and the previous query. Active rows in the full window have explicit Pin and Unpin actions.
+- The idle island is narrower. Interrupted tasks show a brief message instead of a persistent stop symbol. The Launcher shows focus timer status.
+- **Phone in Launcher** reads the local Phone Link device name and last contact when available. Windows can retain old timestamps. Only a current Bluetooth connection is described as connected. No messages, contacts or photos are requested. This optional cache format can change with Windows updates.
+
 **0.6.15 Experimental · Quiet edges**
 
 - Hovering the compact island highlights the chevron without drawing a second rounded background. System alerts share the island surface.
@@ -56,7 +63,7 @@ The island stays flush with the top edge. Track and agent alerts briefly expand 
 
 - Type **settings** to open Windows Settings. Pin an app or command with the pin icon or **Ctrl+K**. Up to 24 pins appear before recent items.
 - Open **Open windows** from Launcher or the island to switch, minimize or request closure with confirmation. Use Task Manager for background processes.
-- Choose a Launcher size in settings. The optional phone shortcut shows the Bluetooth name of a connected phone when available and opens Phone Link. It does not read messages or battery data.
+- Choose a Launcher size in settings. The optional phone shortcut opens Phone Link and shows the last known contact or Bluetooth connection. It does not read messages or battery data.
 - Press **Ctrl+G** to explicitly send the current query to Google through the local Aside CLI. Ordinary local search stays separate.
 - Choose tight corners, a wider curve or a centered camera gap in Island settings. The camera layout is a Windows preview.
 - Use the installer to register OMS in Windows Installed apps. Portable copies remain independent.

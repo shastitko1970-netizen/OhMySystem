@@ -454,27 +454,13 @@ class _Actions extends State<ActionPanel> {
       },
       child: Material(
         color: c.background,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: line),
-        ),
-        clipBehavior: Clip.antiAlias,
         textStyle: TextStyle(
           color: c.text,
           fontFamily: 'Segoe UI',
           fontSize: 14,
         ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                c.panel,
-                Color.alphaBlend(c.panel.withValues(alpha: .45), c.background),
-              ],
-            ),
-          ),
+        child: ColoredBox(
+          color: c.background,
           child: Column(
             children: [
               SizedBox(
@@ -938,13 +924,21 @@ class _Actions extends State<ActionPanel> {
                             : (v) => setState(() => allow = v!),
                       ),
                       Expanded(
-                        child: Text(
-                          tr(
-                            'Использовать лимит ChatGPT',
-                            'Use ChatGPT plan',
-                            'Використати ліміт ChatGPT',
+                        child: InkWell(
+                          onTap: busy
+                              ? null
+                              : () => setState(() => allow = !allow),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Text(
+                              tr(
+                                'Отправить в ChatGPT за счёт подписки',
+                                'Use my ChatGPT plan to send',
+                                'Надіслати в ChatGPT коштом підписки',
+                              ),
+                              style: TextStyle(fontSize: 12, color: c.muted),
+                            ),
                           ),
-                          style: TextStyle(fontSize: 12, color: c.muted),
                         ),
                       ),
                     ] else

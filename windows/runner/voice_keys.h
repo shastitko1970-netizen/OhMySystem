@@ -17,6 +17,7 @@ class VoiceKeys {
   bool Configure(const std::string& shortcut, bool hold);
   bool ConfigureRepeat(const std::string& shortcut);
   void SetActive(bool active);
+  void SetNavigation(bool navigating);
   bool HandleMessage(UINT message, WPARAM wparam);
 
  private:
@@ -32,6 +33,7 @@ class VoiceKeys {
   UINT key_ = 0;
   bool repeat_ = false;
   bool escape_ = false;
+  bool navigating_ = false;
   bool active_ = false;
   bool hold_ = false;
   bool held_ = false;

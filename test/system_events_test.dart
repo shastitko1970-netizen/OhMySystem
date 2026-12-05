@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:island_bot/main.dart';
+import 'package:island_bot/voice.dart';
+import 'package:island_bot/voice_strip.dart';
 import 'package:island_bot/preferences.dart';
 import 'package:island_bot/system_events.dart';
 import 'package:island_bot/desktop.dart';
@@ -154,10 +156,108 @@ void main() {
       expect(shapes.last.first, 336);
       await t.pump(const Duration(seconds: 3));
       await settle(t);
-      expect(shapes.last.first, 156);
+      expect(shapes.last.first, 136);
       await finish(t);
     },
   );
+  testWidgets(
+    'recording survives island, settings, outside click and undo discard',
+    (t) async {
+      final actions = <Object?>[];
+      final m = t.binding.defaultBinaryMessenger;
+      m.setMockMethodCallHandler(VoiceController.channel, (call) async {
+        if (call.method == 'configure') return [true, true, true];
+        if (call.method == 'action') actions.add(call.arguments);
+        return null;
+      });
+      addTearDown(
+        () => m.setMockMethodCallHandler(VoiceController.channel, null),
+      );
+      await launch(t);
+      t.view.physicalSize = const Size(816, 552);
+      await send(t, VoiceController.channel, 'event', ['recording', '']);
+      await settle(t);
+      expect(shapes.last, [380.0, 54.0]);
+      final strip = find.byType(VoiceStrip);
+      final state = t.state(strip);
+      await t.tap(find.byKey(const ValueKey('voice-island')));
+      await settle(t);
+      expect(shapes.last, [500.0, 254.0]);
+      await t.tap(find.byIcon(Icons.settings_outlined).first);
+      await settle(t);
+      expect(shapes.last, [816.0, 544.0]);
+      expect(find.byType(SettingsPanel), findsOneWidget);
+      expect(t.state(strip), same(state));
+      await send(t, Desktop.channel, 'outsideClick');
+      await settle(t);
+      await settle(t);
+      expect(shapes.last, [380.0, 54.0]);
+      await t.tap(find.byIcon(Icons.delete_outline_rounded).first);
+      await t.pump();
+      await t.tap(find.byIcon(Icons.undo_rounded).first);
+      await t.pump();
+      expect(actions, ['navigate', 'resumeKeys']);
+      expect(t.state(strip), same(state));
+      await t.tap(find.byKey(const ValueKey('voice-island')));
+      await settle(t);
+      await send(t, VoiceController.channel, 'escape');
+      await settle(t);
+      expect(shapes.last, [380.0, 54.0]);
+      expect(t.state(strip), same(state));
+      await t.tap(find.byIcon(Icons.stop_circle_rounded).first);
+      await t.pump();
+      expect(actions, ['navigate', 'resumeKeys', 'stop']);
+      await finish(t);
+    },
+  );
+  testWidgets('all six workspaces open from the desktop shortcut bridge', (
+    t,
+  ) async {
+    await launch(t);
+    final labels = [
+      'Сессии',
+      'Файлы',
+      'Заметки',
+      'Буфер',
+      'Виджеты',
+      'Проекты',
+    ];
+    for (final (i, label) in labels.indexed) {
+      await send(t, Desktop.channel, 'workspaceSection', i);
+      await settle(t);
+      expect(find.text(label), findsWidgets, reason: label);
+      expect(t.takeException(), isNull, reason: label);
+    }
+    await finish(t);
+  });
+  for (final width in [500.0, 816.0]) {
+    testWidgets('visit every settings section at $width', (t) async {
+      await launch(t, width: width);
+      await send(t, Desktop.channel, 'openSettings');
+      await settle(t);
+      for (final name in [
+        'События',
+        'Виджеты таблетки',
+        'Буфер',
+        'ИИ-агент',
+        'Хранилище',
+        'Островок',
+        'Диктовка',
+        'Обновления',
+        'OMS Launcher',
+        'Сервисы',
+      ]) {
+        final tab = find.byTooltip(name);
+        await t.ensureVisible(tab.first);
+        await settle(t);
+        await t.tap(tab.first);
+        await settle(t);
+        expect(find.text(name), findsWidgets, reason: name);
+        expect(t.takeException(), isNull, reason: name);
+      }
+      await finish(t);
+    });
+  }
   for (final width in [500.0, 816.0]) {
     testWidgets('settings, pin and outside click at $width', (t) async {
       await launch(t, width: width);

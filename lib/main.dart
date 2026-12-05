@@ -193,7 +193,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   double get expandedWidth => coreWidth + sideWidth;
   double faceX(double width) =>
       width / 2 -
-      40 -
+      40 +
+      idleInset * .30 * (1 - progress.value) -
       extraWidth / 2 +
       (40 - expandedWidth / 2 + (portraitWidth + 8) / 2) * progress.value;
   double get faceY => 20 + 80 * progress.value;
@@ -204,6 +205,21 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       : 158;
   double get messageWidth =>
       (panelWidth - 156 - pinWidth - musicWidth - focusWidth).clamp(0.0, 264.0);
+  // Keep the compact clock and mascot close without moving the hit targets.
+  double get idleInset =>
+      !busy &&
+          !unread &&
+          !tgAlert &&
+          !timer.running &&
+          !timer.done &&
+          powerDue == null &&
+          googleReminder.value.isEmpty &&
+          banner == 0 &&
+          musicWidth == 0 &&
+          focusWidth == 0 &&
+          pinWidth == 0
+      ? 20
+      : 0;
   double get extraWidth => tgAlert
       ? (islandWidth - 156).clamp(0.0, 202.0) * (1 - progress.value)
       : (musicWidth + focusWidth + pinWidth) * (1 - progress.value) +
@@ -472,6 +488,14 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   int settingsPage = 0;
   final launcher = LauncherController();
 
+  bool paletteShown = false, voiceNavigation = false;
+  void updateVoiceNavigation() {
+    final navigating = voice.active && (paletteShown || editor);
+    if (navigating == voiceNavigation) return;
+    voiceNavigation = navigating;
+    unawaited(voice.action(navigating ? 'navigate' : 'resumeKeys'));
+  }
+
   Future<dynamic> handlePalette(MethodCall call) async {
     if (!mounted) return null;
     if (const {
@@ -488,6 +512,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         call.method,
         call.arguments,
       );
+    }
+    if (call.method == 'presented' || call.method == 'dismissed') {
+      paletteShown = call.method == 'presented';
+      updateVoiceNavigation();
+      return true;
     }
     if (call.method == 'voiceQuery') return voice.search();
     if (call.method == 'stopQuery' && voice.searching) {
@@ -634,6 +663,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             prefs.favorites,
             prefs.phoneCard,
             attached ?? prefs.launcherAttached,
+            timer.running ? timer.deadline!.millisecondsSinceEpoch : null,
+            timer.done
+                ? tr('Готово', 'Done', 'Готово')
+                : (timer.remaining != Duration(minutes: timer.minutes)
+                      ? '${tr("Пауза", "Paused", "Пауза")} · ${timer.label}'
+                      : tr('Не запущен', 'Not running', 'Не запущено')),
           ]);
         if (shown == true) return;
       } on Exception {
@@ -1367,9 +1402,23 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         case CodexPhase.interrupted:
           react(MascotEvent.interrupted);
           active.remove(event.id);
-          interrupted = true;
           receivedAt = now;
-          unread = !expanded || !codex || editor || media;
+          if (active.isEmpty) {
+            interrupted = true;
+            completedId = id;
+            unread = false;
+            if (!expanded && !editor && prefs.events.notifyDone) {
+              showComment(
+                tr(
+                  '$agentName · Прервано',
+                  '$agentName · Interrupted',
+                  '$agentName · Перервано',
+                ),
+                id,
+                done: true,
+              );
+            }
+          }
         case CodexPhase.completed:
           react(MascotEvent.completed);
           if (!expanded &&
@@ -1433,6 +1482,14 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     launcher.start(prefs, openLauncher);
     if (prefs.launcherReady) detached.keepReady(true);
 
+    voice.onEscape = () {
+      if (!mounted || paletteShown || editor) return;
+      if (expanded) {
+        toggle();
+      } else {
+        unawaited(voice.action('cancel'));
+      }
+    };
     voice.addListener(voiceChanged);
     voice.start(prefs.voice, prefs.voiceBar);
     unawaited(SystemMonitor.setLanguage(uiLanguage));
@@ -1598,6 +1655,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void voiceChanged() {
     if (!mounted || voicePhase == voice.phase) return;
     voicePhase = voice.phase;
+    updateVoiceNavigation();
     voiceTimeout?.cancel();
     setState(() {
       showOriginal = false;
@@ -1627,19 +1685,38 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     resize();
   }
 
+  double get voiceHeight => !voiceVisible
+      ? 0
+      : showOriginal
+      ? 178
+      : voice.active
+      ? 54
+      : 62;
+  bool get voiceOnly =>
+      voiceVisible && (showOriginal || (!expanded && !editor));
+  void toggleUnderVoice() {
+    if (editor) {
+      unawaited(dismissVoicePanel());
+    } else {
+      toggle();
+      resize();
+    }
+  }
+
+  Future<void> dismissVoicePanel() async {
+    await showSheet(false);
+    if (mounted && expanded) toggle();
+  }
+
   void resize() {
-    if (voiceVisible) {
+    if (voiceOnly) {
       final shape = (
         showOriginal
             ? 416.0
             : voice.active
-            ? 342.0
+            ? 380.0
             : 354.0,
-        showOriginal
-            ? 178.0
-            : voice.active
-            ? 54.0
-            : 62.0,
+        voiceHeight,
         0.0,
       );
       if (shape != lastShape) {
@@ -1662,12 +1739,15 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                 ? 80
                 : 110) *
             squeeze +
-        extraWidth * (1 - squeeze));
+        (extraWidth - idleInset * (1 - progress.value)) * (1 - squeeze));
+    final baseWidth =
+        (normal + (336 - normal) * hudT * (1 - progress.value) * (1 - d)) *
+            (1 - t) +
+        sheetWidth * t;
     final shape = (
-      (normal + (336 - normal) * hudT * (1 - progress.value) * (1 - d)) *
-              (1 - t) +
-          sheetWidth * t,
-      (40 +
+      voiceVisible ? baseWidth.clamp(380.0, 816.0) : baseWidth,
+      voiceHeight +
+          (40 +
                   8 * hudT * (1 - progress.value) * (1 - d) +
                   (160 + shelfHeight + pinnedHeight) * progress.value -
                   (prefs.dropInfo
@@ -2233,8 +2313,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const SizedBox(width: 48),
-              const SizedBox(width: 6),
+              SizedBox(width: idleInset > 0 ? 43 : 54),
               if (busy) ...[
                 if (!MediaQuery.disableAnimationsOf(context))
                   SizedBox.square(
@@ -2274,13 +2353,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                   ),
                 ),
               ] else if (unread)
-                Icon(
-                  interrupted
-                      ? Icons.stop_circle_outlined
-                      : Icons.mark_chat_unread_rounded,
-                  color: accent,
-                  size: 18,
-                )
+                Icon(Icons.mark_chat_unread_rounded, color: accent, size: 18)
               else
                 Flexible(
                   child: FittedBox(
@@ -2717,6 +2790,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   Future<void> watchOutside({bool stop = false}) async {
+    if (!stop) updateVoiceNavigation();
     try {
       await Desktop.channel.invokeMethod<void>(
         'watchOutside',
@@ -2982,14 +3056,15 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                 child: Icon(Icons.grid_view_rounded, color: muted, size: 20),
               ),
             ),
-            touch(
-              tr('Свернуть', 'Collapse'),
-              toggle,
-              SizedBox.square(
-                dimension: 25,
-                child: Icon(Icons.expand_less_rounded, color: ink, size: 20),
+            if (!voice.active || voice.searching)
+              touch(
+                tr('Свернуть', 'Collapse'),
+                toggle,
+                SizedBox.square(
+                  dimension: 25,
+                  child: Icon(Icons.expand_less_rounded, color: ink, size: 20),
+                ),
               ),
-            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -3187,72 +3262,93 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             return Stack(
               alignment: Alignment.topCenter,
               children: [
-                if (t < 1)
-                  IgnorePointer(
-                    ignoring: editor,
+                Padding(
+                  padding: EdgeInsets.only(top: voiceHeight),
+                  child: IgnorePointer(
+                    ignoring: voiceOnly,
                     child: ExcludeSemantics(
-                      excluding: editor,
-                      child: Opacity(
-                        opacity: 1 - Curves.easeOut.transform(t),
-                        child: SizedBox(
-                          width: panelWidth,
-                          height: 254 + pinnedHeight,
-                          child: LayoutBuilder(
-                            builder: (_, constraints) =>
-                                regular(constraints.maxWidth),
-                          ),
-                        ),
+                      excluding: voiceOnly,
+                      child: Stack(
+                        alignment: Alignment.topCenter,
+                        children: [
+                          if (t < 1)
+                            IgnorePointer(
+                              ignoring: editor,
+                              child: ExcludeSemantics(
+                                excluding: editor,
+                                child: Opacity(
+                                  opacity: 1 - Curves.easeOut.transform(t),
+                                  child: SizedBox(
+                                    width: panelWidth,
+                                    height: 254 + pinnedHeight,
+                                    child: LayoutBuilder(
+                                      builder: (_, constraints) =>
+                                          regular(constraints.maxWidth),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (child != null)
+                            IgnorePointer(
+                              ignoring: t < .92,
+                              child: ExcludeSemantics(
+                                excluding: t < .92,
+                                child: Opacity(
+                                  opacity: const Interval(
+                                    .18,
+                                    1,
+                                    curve: Curves.easeOut,
+                                  ).transform(t),
+                                  child: Transform.scale(
+                                    alignment: Alignment.topCenter,
+                                    scale: .83 + .17 * t,
+                                    child: child,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (signal != null &&
+                              hud.value > 0 &&
+                              !editor &&
+                              !voiceVisible)
+                            Positioned(
+                              top: 0,
+                              width: 336,
+                              height: 48,
+                              child: GestureDetector(
+                                onTap: hideHud,
+                                child: Opacity(
+                                  opacity: hudT,
+                                  child: Transform.scale(
+                                    scale: .94 + .06 * hudT,
+                                    child: AnimatedSwitcher(
+                                      duration: reduced
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 150),
+                                      child: EventBanner(
+                                        english: english,
+                                        key: ValueKey(signal!.kind),
+                                        event: signal!,
+                                        prefs: prefs.events,
+                                        accent: accent,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
-                if (child != null)
-                  IgnorePointer(
-                    ignoring: t < .92,
-                    child: ExcludeSemantics(
-                      excluding: t < .92,
-                      child: Opacity(
-                        opacity: const Interval(
-                          .18,
-                          1,
-                          curve: Curves.easeOut,
-                        ).transform(t),
-                        child: Transform.scale(
-                          alignment: Alignment.topCenter,
-                          scale: .83 + .17 * t,
-                          child: child,
-                        ),
-                      ),
-                    ),
-                  ),
-                if (signal != null && hud.value > 0 && !editor && !voiceVisible)
+                ),
+                if (voiceVisible)
                   Positioned(
                     top: 0,
-                    width: 336,
-                    height: 48,
-                    child: GestureDetector(
-                      onTap: hideHud,
-                      child: Opacity(
-                        opacity: hudT,
-                        child: Transform.scale(
-                          scale: .94 + .06 * hudT,
-                          child: AnimatedSwitcher(
-                            duration: reduced
-                                ? Duration.zero
-                                : const Duration(milliseconds: 150),
-                            child: EventBanner(
-                              english: english,
-                              key: ValueKey(signal!.kind),
-                              event: signal!,
-                              prefs: prefs.events,
-                              accent: accent,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                if (voiceVisible)
-                  Positioned.fill(
+                    left: 0,
+                    right: 0,
+                    height: voiceHeight,
                     child: ColoredBox(
                       color: Colors.black,
                       child: Align(
@@ -3261,6 +3357,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                           key: ValueKey(voice.phase),
                           voice: voice,
                           review: showOriginal,
+                          expanded: expanded || editor,
+                          onToggle: toggleUnderVoice,
                           onReview: () {
                             voiceTimeout?.cancel();
                             setState(() => showOriginal = true);
@@ -3345,7 +3443,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                         top: y - 4,
                         width: tgAlert
                             ? 156 + extraWidth
-                            : 156 +
+                            : 156 -
+                                  idleInset +
                                   musicWidth +
                                   focusWidth +
                                   pinWidth +

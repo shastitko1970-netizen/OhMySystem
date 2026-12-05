@@ -85,8 +85,14 @@ struct VoiceBridge::State {
     channel.InvokeMethod("event", std::make_unique<Value>(List{Value(phase), Value(text)}));
   }
   void Action(const std::string& action) {
-    if (closing || !ready) return;
-    if (action == "cancel") {
+    if (closing) return;
+    if (action == "navigate" || action == "resumeKeys") {
+      keys.SetNavigation(action == "navigate");
+    } else if (!ready) {
+      return;
+    } else if (action == "escape") {
+      channel.InvokeMethod("escape", nullptr);
+    } else if (action == "cancel") {
       capture.Cancel();
     } else if (action == "stop" || (action == "toggle" && capture.Active())) {
       capture.Stop();

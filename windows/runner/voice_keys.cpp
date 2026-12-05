@@ -153,7 +153,13 @@ void VoiceKeys::SetActive(bool active) {
   if (!active) EndHold();
   if (active_ == active) return;
   active_ = active;
-  if (active) {
+  SetNavigation(navigating_);
+}
+
+void VoiceKeys::SetNavigation(bool navigating) {
+  navigating_ = navigating;
+  if (escape_ == (active_ && !navigating_)) return;
+  if (active_ && !navigating_) {
     escape_ = RegisterHotKey(owner_, kCancel, MOD_NOREPEAT, VK_ESCAPE) != FALSE;
   } else {
     if (escape_) UnregisterHotKey(owner_, kCancel);
@@ -201,8 +207,7 @@ bool VoiceKeys::HandleMessage(UINT message, WPARAM wparam) {
     return true;
   }
   if (wparam == kCancel && escape_) {
-    EndHold();
-    action_("cancel");
+    action_("escape");
     return true;
   }
   if (wparam == kRepeat && repeat_) {

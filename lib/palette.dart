@@ -8,6 +8,9 @@ import 'google_api.dart';
 
 import 'dart:async';
 
+import 'phone_status.dart';
+import 'focus_timer.dart';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -103,6 +106,8 @@ class _HostState extends State<_Host> {
               ? (args[5] as List).cast<String>()
               : const [],
           phoneCard: args.length > 6 && args[6] == true,
+          focusDeadline: args.length > 10 ? args[8] as int? : null,
+          focusStatus: args.length > 10 ? args[9] as String : '',
           hasTask: args[2],
           close: () => _window.invokeMethod<void>('hide'),
         ),
@@ -150,6 +155,9 @@ class PaletteScreen extends StatefulWidget {
     required this.hasTask,
     this.favorites = const [],
     this.phoneCard = false,
+    this.phoneReader = readLinkedPhones,
+    this.focusDeadline,
+    this.focusStatus = '',
     required this.colors,
     required this.close,
   });
@@ -159,6 +167,9 @@ class PaletteScreen extends StatefulWidget {
   final CalculatorService calculator;
   final String agent;
   final bool hasTask, phoneCard;
+  final Future<List<LinkedPhone>> Function() phoneReader;
+  final int? focusDeadline;
+  final String focusStatus;
   final List<String> favorites;
   final IslandColors colors;
   final Future<void> Function() close;
@@ -183,7 +194,18 @@ class _PaletteState extends State<PaletteScreen> {
   late bool attached = widget.attached;
   double get rowHeight => attached ? 37 : 44;
   final activeAction = GlobalKey();
-  bool listening = false;
+  bool listening = false, returnToEdge = false;
+  String get focusStatus {
+    final until = widget.focusDeadline;
+    if (until == null) return widget.focusStatus;
+    final remaining = ((until - DateTime.now().millisecondsSinceEpoch) / 1000)
+        .ceil();
+    return remaining <= 0
+        ? tr('Готово', 'Done', 'Готово')
+        : clockLabel(remaining ~/ 60, remaining % 60);
+  }
+
+  Timer? focusTick;
   void changeMode(bool value) {
     if (!mounted || value == attached) return;
     setState(() {
@@ -247,13 +269,48 @@ class _PaletteState extends State<PaletteScreen> {
       failed = false;
   String filter = 'all';
   bool tg = false, switcher = false;
-  String phone = '';
+  String bluetooth = '';
+  bool phoneLoaded = false;
+  List<LinkedPhone> phones = [];
+  String get phone => phones.isNotEmpty
+      ? phones.first.name
+      : bluetooth.isNotEmpty
+      ? bluetooth
+      : tr('Телефон', 'Phone', 'Телефон');
+  String get phoneDetail => !phoneLoaded
+      ? '…'
+      : bluetooth.isNotEmpty &&
+            (phones.isEmpty || bluetooth.toLowerCase() == phone.toLowerCase())
+      ? tr('Bluetooth подключён', 'Bluetooth connected', 'Bluetooth підключено')
+      : phones.isNotEmpty
+      ? lastContact(phones.first.seen)
+      : tr(
+          'Нет данных · Phone Link',
+          'No data · Phone Link',
+          'Немає даних · Phone Link',
+        );
+  String get phoneHint => [
+    'Phone Link',
+    if (bluetooth.isNotEmpty) 'Bluetooth · $bluetooth',
+    for (final item in phones) '${item.name} · ${lastContact(item.seen)}',
+    if (phones.isEmpty && bluetooth.isEmpty) phoneDetail,
+  ].join('\n');
   late final favorites = [...widget.favorites];
   Future<void> loadPhone() async {
+    if (!widget.phoneCard) return;
+    final linked = await widget.phoneReader();
+    String bt = '';
     try {
-      final name = await _api.invokeMethod<String>('phoneStatus');
-      if (mounted) setState(() => phone = name ?? '');
-    } catch (_) {}
+      bt = await _api.invokeMethod<String>('phoneStatus') ?? '';
+    } on Exception {
+      /* The last contact remains useful without a radio. */
+    }
+    if (mounted)
+      setState(() {
+        phones = linked;
+        bluetooth = bt;
+        phoneLoaded = true;
+      });
   }
 
   bool canPin(LauncherEntry e) =>
@@ -367,6 +424,13 @@ class _PaletteState extends State<PaletteScreen> {
   void initState() {
     super.initState();
     items = [];
+    if (widget.focusDeadline != null) {
+      focusTick = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (DateTime.now().millisecondsSinceEpoch >= widget.focusDeadline!)
+          timer.cancel();
+        if (mounted) setState(() {});
+      });
+    }
     unawaited(reloadRecipes());
     if (widget.phoneCard)
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -389,6 +453,7 @@ class _PaletteState extends State<PaletteScreen> {
     progressDelay?.cancel();
     host.removeListener(updated);
     custom.removeListener(updated);
+    focusTick?.cancel();
     text.dispose();
     scroll.dispose();
     input.dispose();
@@ -422,6 +487,13 @@ class _PaletteState extends State<PaletteScreen> {
             _catalog ??= [
               ...custom.entries,
               ...builtins,
+              LauncherEntry(
+                'aiActions',
+                'AI Actions',
+                Icons.auto_awesome_outlined,
+                CommandGroup.island,
+                'ai actions chatgpt gpt ии действия с текстом перевод спросить ші дії переклад',
+              ),
               ...recipes,
               LauncherEntry(
                 'studio',
@@ -663,6 +735,10 @@ class _PaletteState extends State<PaletteScreen> {
       await pin(e);
       return;
     }
+    if (mode == 'run' && e.id == 'aiActions') {
+      openPanel('ai', '');
+      return;
+    }
     if (mode == 'run' && e.id == 'switcher') {
       setState(() {
         menu = false;
@@ -799,6 +875,10 @@ class _PaletteState extends State<PaletteScreen> {
     final k = e.logicalKey;
     if (text.value.composing.isValid && !text.value.composing.isCollapsed) {
       return KeyEventResult.ignored;
+    }
+    if (k == LogicalKeyboardKey.escape && listening) {
+      if (e is KeyDownEvent) unawaited(_api.invokeMethod('cancelQuery'));
+      return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.f6) {
       if (e is KeyDownEvent) changeMode(!attached);
@@ -1112,7 +1192,11 @@ class _PaletteState extends State<PaletteScreen> {
 
   Widget row(LauncherEntry e, int i) {
     final active = i == selected;
-    final meta = detail[e.id] ?? custom.target(e.id);
+    final meta = e.id == "focus" && focusStatus.isNotEmpty
+        ? focusStatus
+        : e.id == 'phoneLink' && widget.phoneCard
+        ? '$phone · $phoneDetail'
+        : detail[e.id] ?? custom.target(e.id);
     final label = category(e);
     final radius = BorderRadius.circular(9);
     return Semantics(
@@ -1158,7 +1242,33 @@ class _PaletteState extends State<PaletteScreen> {
                     ],
                   ),
                 ),
-                if (canPin(e) && (active || favorites.contains(e.id)))
+                if (canPin(e) &&
+                    active &&
+                    !attached &&
+                    MediaQuery.sizeOf(context).width >= 650)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: favorites.contains(e.id)
+                          ? c.accent
+                          : c.muted,
+                      minimumSize: const Size(0, 30),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                    ),
+                    onPressed: () => pin(e),
+                    icon: Icon(
+                      favorites.contains(e.id)
+                          ? Icons.push_pin_rounded
+                          : Icons.push_pin_outlined,
+                      size: 16,
+                    ),
+                    label: Text(
+                      favorites.contains(e.id)
+                          ? tr('Открепить', 'Unpin', 'Відкріпити')
+                          : tr('Закрепить', 'Pin', 'Закріпити'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  )
+                else if (canPin(e) && (active || favorites.contains(e.id)))
                   IconButton(
                     tooltip: favorites.contains(e.id)
                         ? tr('Открепить', 'Unpin', 'Відкріпити')
@@ -1167,8 +1277,8 @@ class _PaletteState extends State<PaletteScreen> {
                       favorites.contains(e.id)
                           ? Icons.push_pin_rounded
                           : Icons.push_pin_outlined,
-                      color: favorites.contains(e.id) ? c.accent : c.muted,
-                      size: 16,
+                      color: favorites.contains(e.id) ? c.accent : c.text,
+                      size: 18,
                     ),
                     onPressed: () => pin(e),
                   ),
@@ -1346,12 +1456,16 @@ class _PaletteState extends State<PaletteScreen> {
                   ),
                   cursorColor: c.accent,
                   decoration: InputDecoration(
-                    hintText: fileMode
+                    hintText: listening
+                        ? tr('Слушаю…', 'Listening…', 'Слухаю…')
+                        : fileMode
                         ? tr(
                             'Имя файла или папки…',
                             'File or folder name…',
                             'Назва файлу або папки…',
                           )
+                        : attached
+                        ? tr('Поиск…', 'Search…', 'Пошук…')
                         : tr(
                             'Приложения, файлы, команды…',
                             'Search apps, files and commands…',
@@ -1373,14 +1487,41 @@ class _PaletteState extends State<PaletteScreen> {
                 tooltip: tr('Очистить', 'Clear', 'Очистити'),
                 icon: Icon(Icons.cancel_rounded, size: 17, color: c.muted),
               ),
+            if (MediaQuery.sizeOf(context).width >= 480)
+              Tooltip(
+                message: 'AI Actions · Ctrl+J',
+                child: TextButton.icon(
+                  key: const ValueKey('launcher-ai'),
+                  onPressed: listening ? null : () => openPanel('ai'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: c.accent,
+                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                  label: Text(
+                    attached || MediaQuery.sizeOf(context).width < 760
+                        ? 'AI'
+                        : 'AI Actions',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
             const SizedBox(width: 6),
             IconButton(
               tooltip: listening
-                  ? tr('Остановить', 'Stop', 'Зупинити')
+                  ? tr(
+                      'Остановить и найти',
+                      'Stop and search',
+                      'Зупинити й знайти',
+                    )
                   : tr(
-                      'Продиктовать запрос',
-                      'Dictate search',
-                      'Продиктувати запит',
+                      'Начать диктовку запроса · нажмите ещё раз для поиска',
+                      'Dictate search · click again to search',
+                      'Продиктувати запит · натисніть знову для пошуку',
                     ),
               onPressed: dictate,
               icon: Icon(
@@ -1505,7 +1646,7 @@ class _PaletteState extends State<PaletteScreen> {
                 IconButton(
                   tooltip: id == 'tray'
                       ? tr('Системный трей', 'System tray', 'Системний трей')
-                      : 'Phone Link · $phone',
+                      : phoneHint,
                   icon: Icon(
                     id == 'tray'
                         ? Icons.keyboard_arrow_up_rounded
@@ -1581,7 +1722,71 @@ class _PaletteState extends State<PaletteScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Row(
         children: [
-          if (attached)
+          if (attached && q.isEmpty && !fileMode && !menu) ...[
+            for (final id in ['tray', 'preferences'])
+              IconButton(
+                tooltip: builtins.firstWhere((e) => e.id == id).title,
+                onPressed: () =>
+                    execute(builtins.firstWhere((e) => e.id == id)),
+                icon: Icon(
+                  id == 'tray'
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.settings_outlined,
+                  color: c.muted,
+                  size: 18,
+                ),
+              ),
+          ],
+          if (attached &&
+              widget.phoneCard &&
+              q.isEmpty &&
+              !fileMode &&
+              !menu &&
+              !failed)
+            Expanded(
+              child: Tooltip(
+                message: phoneHint,
+                child: InkWell(
+                  onTap: () =>
+                      execute(builtins.firstWhere((e) => e.id == 'phoneLink')),
+                  child: Row(
+                    children: [
+                      Icon(Icons.smartphone_rounded, color: c.muted, size: 16),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              phone,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: c.text,
+                                fontSize: 12,
+                                height: 1.1,
+                              ),
+                            ),
+                            Text(
+                              phoneDetail,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: c.muted,
+                                fontSize: 11,
+                                height: 1.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else if (attached)
             Expanded(
               child: Text(
                 failed
@@ -1601,6 +1806,7 @@ class _PaletteState extends State<PaletteScreen> {
                   child: InkWell(
                     onTap: () {
                       host.refresh(force: true);
+                      unawaited(loadPhone());
                       focus();
                     },
                     borderRadius: BorderRadius.circular(7),
@@ -1644,6 +1850,7 @@ class _PaletteState extends State<PaletteScreen> {
             IconButton(
               onPressed: () {
                 host.refresh(force: true);
+                unawaited(loadPhone());
                 focus();
               },
               tooltip: failed
@@ -1776,14 +1983,38 @@ class _PaletteState extends State<PaletteScreen> {
                     Icon(item.icon, size: 18, color: c.accent),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        id == 'phoneLink' && phone.isNotEmpty
-                            ? 'BT · $phone'
-                            : item.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13),
-                      ),
+                      child: id == 'phoneLink'
+                          ? Tooltip(
+                              message: phoneHint,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    phone,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                  Text(
+                                    phoneDetail,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: c.muted,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : Text(
+                              id == 'focus' && focusStatus.isNotEmpty
+                                  ? '${item.title} · $focusStatus'
+                                  : item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13),
+                            ),
                     ),
                   ],
                 ),
@@ -1803,9 +2034,27 @@ class _PaletteState extends State<PaletteScreen> {
             managing ||
             preview)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) changeMode(false);
+        if (mounted && attached) {
+          returnToEdge = true;
+          changeMode(false);
+        }
       });
       return ColoredBox(color: c.background);
+    }
+    if (returnToEdge &&
+        !attached &&
+        !preview &&
+        !managing &&
+        !switcher &&
+        !tg &&
+        google == null &&
+        panel == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && returnToEdge) {
+          returnToEdge = false;
+          changeMode(true);
+        }
+      });
     }
     final e = current;
     final line = c.text.withValues(alpha: .105);

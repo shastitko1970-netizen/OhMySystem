@@ -91,6 +91,8 @@ class PaletteProcess {
       child.exitCode.then((_) {
         if (_host == child) {
           _host = null;
+          _visible = false;
+          unawaited(handle(const MethodCall("dismissed")));
           unawaited(handle(const MethodCall("cancelQuery")));
         }
       });

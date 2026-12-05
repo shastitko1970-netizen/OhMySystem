@@ -14,9 +14,12 @@ class VoiceStrip extends StatefulWidget {
     required this.review,
     required this.onReview,
     required this.onClose,
+    this.onToggle,
+    this.expanded = false,
   });
   final VoiceController voice;
-  final bool review;
+  final bool review, expanded;
+  final VoidCallback? onToggle;
   final VoidCallback onReview, onClose;
   @override
   State<VoiceStrip> createState() => _VoiceStripState();
@@ -28,7 +31,21 @@ class _VoiceStripState extends State<VoiceStrip> {
   Timer? timer;
   final trace = VoiceTrace();
   Timer? meterClock;
-  bool copied = false;
+  bool copied = false, confirming = false;
+  Timer? confirmTimeout;
+  void discard() {
+    if (confirming) {
+      confirmTimeout?.cancel();
+      setState(() => confirming = false);
+      unawaited(v.action('cancel'));
+      return;
+    }
+    setState(() => confirming = true);
+    confirmTimeout = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => confirming = false);
+    });
+  }
+
   VoiceController get v => widget.voice;
   @override
   void initState() {
@@ -50,6 +67,7 @@ class _VoiceStripState extends State<VoiceStrip> {
 
   @override
   void dispose() {
+    confirmTimeout?.cancel();
     timer?.cancel();
     meterClock?.cancel();
     trace.dispose();
@@ -112,7 +130,7 @@ class _VoiceStripState extends State<VoiceStrip> {
         width: widget.review
             ? 416
             : v.active
-            ? 342
+            ? 380
             : 354,
         height: widget.review
             ? 178
@@ -161,55 +179,164 @@ class _VoiceStripState extends State<VoiceStrip> {
               : v.active
               ? Row(
                   children: [
-                    const Icon(Icons.circle, color: coral, size: 8),
-                    const SizedBox(width: 7),
-                    SizedBox(
-                      width: 68,
-                      child: Text(
-                        dest,
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
-                    ),
                     Expanded(
-                      child: v.phase == 'processing'
-                          ? Text(
-                              tr('Распознаю…', 'Transcribing…', 'Розпізнаю…'),
-                              textAlign: TextAlign.center,
-                            )
-                          : RepaintBoundary(
-                              child: CustomPaint(
-                                size: const Size(110, 32),
-                                painter: _Meter(trace),
+                      child: Tooltip(
+                        message: widget.expanded
+                            ? tr(
+                                'Свернуть остров',
+                                'Collapse island',
+                                'Згорнути острівець',
+                              )
+                            : tr(
+                                'Открыть остров, продолжая запись',
+                                'Open island while recording',
+                                'Відкрити острівець під час запису',
                               ),
+                        child: InkWell(
+                          key: const ValueKey('voice-island'),
+                          onTap: widget.onToggle,
+                          overlayColor: const WidgetStatePropertyAll(
+                            Colors.transparent,
+                          ),
+                          child: SizedBox(
+                            height: 48,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  widget.expanded
+                                      ? Icons.expand_less_rounded
+                                      : Icons.expand_more_rounded,
+                                  size: 17,
+                                  color: Colors.white70,
+                                ),
+                                const SizedBox(width: 6),
+                                const Icon(Icons.circle, color: coral, size: 8),
+                                const SizedBox(width: 7),
+                                SizedBox(
+                                  width: 65,
+                                  child: Text(
+                                    dest,
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: v.phase == 'processing'
+                                      ? Text(
+                                          tr(
+                                            'Распознаю…',
+                                            'Transcribing…',
+                                            'Розпізнаю…',
+                                          ),
+                                          textAlign: TextAlign.center,
+                                        )
+                                      : RepaintBoundary(
+                                          child: CustomPaint(
+                                            size: const Size(110, 32),
+                                            painter: _Meter(trace),
+                                          ),
+                                        ),
+                                ),
+                                const SizedBox(width: 9),
+                                SizedBox(
+                                  width: 42,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: Colors.white,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                    ),
-                    const SizedBox(width: 9),
-                    Text(
-                      '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}',
-                      style: const TextStyle(
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    if (v.phase == 'recording')
-                      IconButton(
-                        tooltip: tr('Остановить', 'Stop', 'Зупинити'),
-                        onPressed: () => v.action('stop'),
-                        icon: const Icon(
-                          Icons.stop_circle_rounded,
-                          color: coral,
-                          size: 24,
+                          ),
                         ),
                       ),
-                    IconButton(
-                      tooltip: tr('Отмена', 'Cancel', 'Скасувати'),
-                      onPressed: () => v.action('cancel'),
-                      icon: const Icon(
-                        Icons.close,
-                        size: 17,
-                        color: Colors.white70,
-                      ),
                     ),
+                    const SizedBox(width: 12),
+                    if (confirming) ...[
+                      TextButton(
+                        onPressed: discard,
+                        style: TextButton.styleFrom(foregroundColor: coral),
+                        child: Text(tr('Удалить?', 'Discard?', 'Видалити?')),
+                      ),
+                      IconButton(
+                        tooltip: tr(
+                          'Продолжить',
+                          'Keep recording',
+                          'Продовжити',
+                        ),
+                        onPressed: () {
+                          confirmTimeout?.cancel();
+                          setState(() => confirming = false);
+                        },
+                        icon: const Icon(
+                          Icons.undo_rounded,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ] else ...[
+                      if (v.phase == 'recording')
+                        IconButton(
+                          tooltip: switch (v.options.target) {
+                            VoiceTarget.clipboard => tr(
+                              'Завершить и скопировать',
+                              'Finish and copy',
+                              'Завершити й скопіювати',
+                            ),
+                            VoiceTarget.note => tr(
+                              'Завершить и сохранить заметку',
+                              'Finish and save note',
+                              'Завершити й зберегти нотатку',
+                            ),
+                            _ => tr(
+                              'Завершить и вставить',
+                              'Finish and insert',
+                              'Завершити й вставити',
+                            ),
+                          },
+                          style: IconButton.styleFrom(
+                            fixedSize: const Size.square(36),
+                            minimumSize: const Size.square(36),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: EdgeInsets.zero,
+                          ),
+                          onPressed: () => v.action('stop'),
+                          icon: const Icon(
+                            Icons.stop_circle_rounded,
+                            color: coral,
+                            size: 24,
+                          ),
+                        ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: tr(
+                          'Отменить без вставки',
+                          'Discard without inserting',
+                          'Скасувати без вставлення',
+                        ),
+                        onPressed: discard,
+                        style: IconButton.styleFrom(
+                          fixedSize: const Size.square(36),
+                          minimumSize: const Size.square(36),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: EdgeInsets.zero,
+                        ),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 19,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
                   ],
                 )
               : Row(

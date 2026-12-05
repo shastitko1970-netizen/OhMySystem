@@ -473,7 +473,7 @@ void main() {
           expect(opening ? x <= last : x >= last, isTrue);
           last = x;
         }
-        expect(last, opening ? 36 : 150);
+        expect(last, opening ? 36 : 156);
       }
       await finish(tester);
     },
@@ -520,10 +520,10 @@ void main() {
     await mouse.addPointer(location: const Offset(190, 5));
     await mouse.moveTo(const Offset(190, 6));
     await animate(tester);
-    expect(shapes.last, [156.0, 40.0]);
+    expect(shapes.last, [136.0, 40.0]);
     expect(mascot(tester).signal?.event, MascotEvent.wake);
     await tester.pump(const Duration(seconds: 20));
-    expect(shapes.last, [156.0, 40.0]);
+    expect(shapes.last, [136.0, 40.0]);
     await mouse.moveTo(const Offset(-5, -5));
     await tester.pump(const Duration(seconds: 16));
     await animate(tester);
@@ -554,9 +554,9 @@ void main() {
       await mouse.removePointer();
       await tester.tap(find.byIcon(Icons.expand_less_rounded));
       await animate(tester);
-      expect(shapes.last, [156.0, 40.0]);
+      expect(shapes.last, [136.0, 40.0]);
       await tester.pump(const Duration(seconds: 14));
-      expect(shapes.last, [156.0, 40.0]);
+      expect(shapes.last, [136.0, 40.0]);
       await tester.pump(const Duration(seconds: 1));
       await animate(tester);
       expect(shapes.last, [46.0, 14.0, 1.0]);

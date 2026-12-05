@@ -11,6 +11,7 @@ class VoiceController extends ChangeNotifier {
   VoiceController(this.clips, {this.notes = const NotebookStore()});
   static const channel = MethodChannel('island/voice');
   final ClipboardHistory clips;
+  VoidCallback? onEscape;
   final NotebookStore notes;
   VoiceOptions options = const VoiceOptions();
   List<({String id, String name, bool primary})> devices = const [];
@@ -80,6 +81,10 @@ class VoiceController extends ChangeNotifier {
   void start(VoiceOptions value, bool visible) {
     channel.setMethodCallHandler((call) async {
       if (_disposed) return;
+      if (call.method == 'escape') {
+        if (active) onEscape?.call();
+        return;
+      }
       if (call.method == 'target') {
         destination = call.arguments as String;
         return;

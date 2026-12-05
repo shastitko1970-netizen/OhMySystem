@@ -23,7 +23,7 @@ class FlutterWindow : public Win32Window {
  public:
   // All visible shapes share this fixed, DPI-scaled Flutter surface.
   static constexpr int kWidth = 816;
-  static constexpr int kHeight = 500;
+  static constexpr int kHeight = 552;
 
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
   explicit FlutterWindow(const flutter::DartProject& project);

@@ -7,6 +7,7 @@ import 'package:island_bot/launcher.dart';
 import 'package:island_bot/launcher_custom.dart';
 import 'package:island_bot/launcher_math.dart';
 import 'package:island_bot/palette.dart';
+import 'package:island_bot/ai_panel.dart';
 import 'package:island_bot/preferences.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -42,6 +43,7 @@ class _Harness {
   Future<void> start({
     String language = 'en',
     bool attached = false,
+    bool phoneCard = false,
     double width = 680,
   }) async {
     uiLanguage = language;
@@ -128,6 +130,10 @@ class _Harness {
       MaterialApp(
         home: PaletteScreen(
           attached: attached,
+          phoneCard: phoneCard,
+          phoneReader: () async => [
+            (name: 'Test Android', seen: DateTime(2026, 12, 2, 0, 12)),
+          ],
           controller: host,
           custom: custom,
           calculator: CalculatorService(),
@@ -163,6 +169,52 @@ class _Harness {
 }
 
 void main() {
+  for (final edge in [true, false]) {
+    testWidgets('Phone Link last contact without Bluetooth, edge=$edge', (
+      t,
+    ) async {
+      final h = _Harness(t);
+      await h.start(attached: edge, width: edge ? 514 : 816, phoneCard: true);
+      expect(find.text('Test Android'), findsOneWidget);
+      expect(find.textContaining('02.12 00:12'), findsOneWidget);
+      await t.tap(find.text('Test Android'));
+      await t.pumpAndSettle();
+      expect(h.callsFor('launch'), contains('phoneLink'));
+    });
+  }
+
+  for (final edge in [true, false]) {
+    testWidgets('AI Actions visible and opens from Launcher, edge=$edge', (
+      t,
+    ) async {
+      final h = _Harness(t);
+      const channel = MethodChannel('oms/palette');
+      final m = t.binding.defaultBinaryMessenger;
+      m.setMockMethodCallHandler(channel, (call) async => null);
+      addTearDown(() => m.setMockMethodCallHandler(channel, null));
+      await h.start(attached: edge, width: edge ? 514 : 816);
+      await h.search('Example');
+      await t.tap(find.byKey(const ValueKey('launcher-ai')));
+      t.view.physicalSize = const Size(816, 540);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 450));
+      expect(find.byType(ActionPanel), findsOneWidget);
+      expect(t.widget<ActionPanel>(find.byType(ActionPanel)).source, 'Example');
+      expect(h.callsFor('launch'), isEmpty);
+      t.widget<ActionPanel>(find.byType(ActionPanel)).close();
+      await t.pump();
+      await t.pump();
+      if (edge) t.view.physicalSize = const Size(514, 248);
+      await t.pumpAndSettle();
+      expect(find.text('Example'), findsOneWidget);
+      expect(
+        find.byIcon(Icons.open_in_full_rounded),
+        edge ? findsOneWidget : findsNothing,
+      );
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('edge search keeps its query when detached', (t) async {
     final h = _Harness(t);
     const channel = MethodChannel('oms/palette');
