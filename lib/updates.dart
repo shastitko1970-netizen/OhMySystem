@@ -12,20 +12,25 @@ import 'package:material_ui/material_ui.dart';
 
 import 'codex_thread.dart' show openCodexWebLink;
 
-const islandVersion = '0.6.16';
+const islandVersion = '0.7.0-alpha.1';
 const _repository = 'shastitko1970-netizen/OhMySystem';
 const _releases = 'https://github.com/$_repository/releases';
 const _maxSetup = 128 * 1024 * 1024;
-final _tag = RegExp(r'^v(0|[1-9]\d{0,6})\.(0|[1-9]\d{0,6})\.(0|[1-9]\d{0,6})$');
+final _version = RegExp(
+  r'^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})(?:-(alpha|beta|rc)\.([1-9]\d{0,6}))?$',
+);
 final _digest = RegExp(r'^sha256:([a-f0-9]{64})$');
 
-int _compare(String a, String b) {
-  final x = a.split('.'), y = b.split('.');
-  for (var i = 0; i < 3; i++) {
-    final c = int.parse(x[i]).compareTo(int.parse(y[i]));
+int _compare(RegExpMatch a, RegExpMatch b) {
+  for (var i = 1; i <= 3; i++) {
+    final c = int.parse(a[i]!).compareTo(int.parse(b[i]!));
     if (c != 0) return c;
   }
-  return 0;
+  const stages = ['alpha', 'beta', 'rc', null];
+  final stage = stages.indexOf(a[4]).compareTo(stages.indexOf(b[4]));
+  return stage != 0
+      ? stage
+      : int.parse(a[5] ?? '0').compareTo(int.parse(b[5] ?? '0'));
 }
 
 class IslandRelease {
@@ -43,15 +48,18 @@ class IslandRelease {
   static IslandRelease? newest(Object? releases, {required bool previews}) {
     if (releases is! List) throw const FormatException();
     IslandRelease? best;
+    var highest = _version.firstMatch(islandVersion)!;
     for (final r in releases) {
       if (r is! Map || r['draft'] != false || r['prerelease'] is! bool)
         continue;
-      final preview = r['prerelease'] == true;
-      if (preview && !previews) continue;
       final tag = r['tag_name'];
-      if (tag is! String || !_tag.hasMatch(tag)) continue;
+      if (tag is! String || !tag.startsWith('v')) continue;
       final version = tag.substring(1);
-      if (_compare(version, best?.version ?? islandVersion) <= 0) continue;
+      final parsed = _version.firstMatch(version);
+      if (parsed == null || parsed.end != version.length) continue;
+      final preview = r['prerelease'] == true || parsed[4] != null;
+      if ((preview && !previews) || _compare(parsed, highest) <= 0) continue;
+      highest = parsed;
       best = IslandRelease._(version, preview, null, 0);
       final assets = r['assets'];
       if (assets is! List) continue;

@@ -25,12 +25,22 @@ void main() {
     await const IslandPreferences()
         .copyWith(
           dropStyle: 2,
+          dropMinWidth: 240,
+          dropClock: true,
+          dropBattery: true,
+          dropHover: false,
+          gameDrop: true,
           launcherSize: 0,
           phoneCard: true,
           favorites: ['taskManager', 'settings'],
         )
         .save(directory: temp);
     final p = await IslandPreferences.load(directory: temp);
+    expect(p.dropMinWidth, 240);
+    expect(
+      [p.dropClock, p.dropBattery, p.dropHover, p.gameDrop],
+      [true, true, false, true],
+    );
     expect(
       [p.dropStyle, p.launcherSize, p.phoneCard, ...p.favorites],
       [2, 0, true, 'taskManager', 'settings'],

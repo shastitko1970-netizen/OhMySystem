@@ -154,6 +154,9 @@ VoiceBridge::~VoiceBridge() {
   Shutdown();
   state_->channel.SetMethodCallHandler(nullptr);
 }
+bool VoiceBridge::Busy() const {
+  return state_->capture.Active() || state_->delivering;
+}
 void VoiceBridge::Shutdown() {
   state_->closing = true;
   state_->capture.Cancel();

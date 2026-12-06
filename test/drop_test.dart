@@ -11,6 +11,7 @@ import 'package:island_bot/codex_events.dart';
 import 'package:island_bot/mascot.dart';
 import 'package:island_bot/pocket.dart';
 import 'package:island_bot/preferences.dart';
+import 'package:island_bot/system_events.dart';
 
 void main() {
   setUp(() {
@@ -28,6 +29,7 @@ void main() {
     WidgetTester tester, {
     int seconds = 15,
     bool quiet = true,
+    IslandPreferences? preferences,
   }) async {
     tester.view.physicalSize = const Size(380, 210);
     tester.view.devicePixelRatio = 1;
@@ -44,12 +46,14 @@ void main() {
     await tester.pumpWidget(
       IslandApp(
         events: events.stream,
-        preferences: IslandPreferences(
-          language: 'ru',
-          idleSeconds: seconds,
-          dropInfo: false,
-          quietAgent: quiet,
-        ),
+        preferences:
+            preferences ??
+            IslandPreferences(
+              language: 'ru',
+              idleSeconds: seconds,
+              dropInfo: false,
+              quietAgent: quiet,
+            ),
         save: (v) async {
           changes.add(v);
         },
@@ -70,6 +74,73 @@ void main() {
 
   IslandMascot mascot(WidgetTester tester) =>
       tester.widget<IslandMascot>(find.byType(IslandMascot));
+
+  testWidgets('a wider drop keeps the clock and charge during agent work', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemMonitor.channel, (call) async {
+      return call.method == 'batteryReading'
+          ? {'kind': 'battery', 'value': 93, 'charging': true}
+          : null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemMonitor.channel, null),
+    );
+    await launch(
+      tester,
+      preferences: const IslandPreferences(
+        idleSeconds: 15,
+        dropMinWidth: 240,
+        dropClock: true,
+        dropBattery: true,
+        dropHover: false,
+      ),
+    );
+    events.add(const CodexEvent('working', CodexPhase.started));
+    await animate(tester);
+    await tester.pump(const Duration(seconds: 16));
+    await animate(tester);
+    expect(shapes.last, [240.0, 25.0, 1.0]);
+    expect(find.text('93%'), findsOneWidget);
+    expect(find.text('Codex  '), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^\d{2}:\d{2}$')), findsWidgets);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(190, 9));
+    await animate(tester);
+    expect(shapes.last, [240.0, 25.0, 1.0]);
+    await mouse.removePointer();
+    await finish(tester);
+  });
+
+  testWidgets('game mode suppresses hover and agent peeks but a click opens', (
+    tester,
+  ) async {
+    await launch(
+      tester,
+      preferences: const IslandPreferences(
+        idleSeconds: 0,
+        dropMinWidth: 240,
+        dropClock: true,
+        gameDrop: true,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 7));
+    await animate(tester);
+    expect(shapes.last, [46.0, 14.0, 1.0]);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(190, 9));
+    events.add(const CodexEvent('working', CodexPhase.started));
+    events.add(const CodexEvent('working', CodexPhase.completed, 'Done'));
+    await animate(tester);
+    expect(shapes.last, [46.0, 14.0, 1.0]);
+    await mouse.removePointer();
+    await tester.tapAt(const Offset(190, 9));
+    await animate(tester);
+    expect(shapes.last, hasLength(2));
+    expect(shapes.last[1], greaterThan(100));
+    await finish(tester);
+  });
 
   testWidgets(
     'compact hover highlights the chevron without painting a second pill',

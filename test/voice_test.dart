@@ -191,6 +191,29 @@ void main() {
     expect(clips.items, isEmpty);
   });
   test(
+    'failed insertion preserves both texts without copying or storing history',
+    () async {
+      messenger.setMockMethodCallHandler(clipboardChannel, (call) async {
+        expect(call.method, 'dictate');
+        expect(call.arguments['copy'], false);
+        throw PlatformException(code: 'targetGone');
+      });
+      await voice.configure(
+        const VoiceOptions(
+          copy: false,
+          history: false,
+          dictionary: 'клоуд = Cloud',
+        ),
+        false,
+      );
+      await voice.deliver('клоуд');
+      expect(voice.needsRecovery, isTrue);
+      expect(voice.original, 'клоуд');
+      expect(voice.last, 'Cloud');
+      expect(clips.items, isEmpty);
+    },
+  );
+  test(
     'auto detection and automatic insertion are independent of backup',
     () async {
       final original = VoiceOptions.read({'key': 'Mouse5'});

@@ -33,6 +33,12 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.7.0-alpha.1 · Preview**
+
+- Esc and the trash button share a confirmation before discarding dictation. If delivery fails, open **Review last dictation** in Launcher to recover the original or processed text.
+- Choose a minimum drop width, always-visible clock, battery and hover behavior in **Settings → Island**. Game mode keeps the drop small and opens it on click.
+- Windows installations can move enabled startup to a per-user logon task. The update checker recognizes alpha, beta and release candidate tags, with previews opt-in.
+
 **0.6.16 Experimental · Usability and stability**
 
 - Click the destination, waveform or timer to use the island while recording. The red button finishes dictation. The bin asks before discarding. Escape closes the focused Launcher first. If the destination loses focus, check the recovery prompt.

@@ -146,6 +146,14 @@ List<LauncherEntry> commands(String agent, bool hasTask) {
     'voice tinyasr микрофон мікрофон',
   );
   add(
+    'voiceReview',
+    Icons.subject_rounded,
+    'Review last dictation',
+    'Последняя диктовка',
+    'Останнє диктування',
+    'transcript recovery tinyasr расшифровка відновлення',
+  );
+  add(
     'player',
     Icons.headphones_rounded,
     'Media player',

@@ -161,6 +161,55 @@ void main() {
     },
   );
   testWidgets(
+    'system levels never overlap an active agent or expanded controls',
+    (t) async {
+      await launch(t);
+      events.add(const CodexEvent('work', CodexPhase.started));
+      await settle(t);
+      final face = find.byKey(const ValueKey('moving-face'));
+      final initial = t.getRect(face);
+      final banner = find.byType(EventBanner);
+      Future<void> level(String kind) =>
+          send(t, SystemMonitor.channel, 'event', {'kind': kind, 'value': 6});
+      void separate() {
+        expect(banner, findsOneWidget);
+        expect(t.getRect(banner).overlaps(t.getRect(face)), isFalse);
+      }
+
+      await level('volume');
+      await t.pump(const Duration(milliseconds: 90));
+      separate();
+      await settle(t);
+      separate();
+      expect(find.text('6%'), findsOneWidget);
+      expect(shapes.last.take(2), [336.0, 48.0]);
+      await level('brightness');
+      await t.pump(const Duration(milliseconds: 70));
+      separate();
+      await t.tapAt(t.getCenter(banner));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 90));
+      separate();
+      await settle(t);
+      expect(t.getRect(face), initial);
+      await t.tap(find.byIcon(Icons.expand_more_rounded).first);
+      await settle(t);
+      final settings = find.byIcon(Icons.settings_outlined).first;
+      final before = t.getRect(settings);
+      final height = shapes.last[1] as double;
+      await level('volume');
+      await settle(t);
+      separate();
+      expect(t.getRect(settings).top, before.top + 48);
+      expect(shapes.last[1], height + 48);
+      await t.pump(const Duration(seconds: 4));
+      await settle(t);
+      expect(t.getRect(settings), before);
+      await finish(t);
+    },
+  );
+
+  testWidgets(
     'recording survives island, settings, outside click and undo discard',
     (t) async {
       final actions = <Object?>[];
@@ -207,6 +256,13 @@ void main() {
       await t.tap(find.byIcon(Icons.stop_circle_rounded).first);
       await t.pump();
       expect(actions, ['navigate', 'resumeKeys', 'stop']);
+      await send(t, VoiceController.channel, 'escape');
+      await settle(t);
+      expect(find.text('Удалить?'), findsOneWidget);
+      expect(actions, ['navigate', 'resumeKeys', 'stop']);
+      await send(t, VoiceController.channel, 'escape');
+      await settle(t);
+      expect(actions, ['navigate', 'resumeKeys', 'stop', 'cancel']);
       await finish(t);
     },
   );

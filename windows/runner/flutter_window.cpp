@@ -22,6 +22,7 @@
 #include "voice_bridge.h"
 #include "launcher.h"
 #include "resource.h"
+#include "startup.h"
 
 namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
@@ -426,35 +427,10 @@ bool FlutterWindow::OnCreate() {
       &flutter::StandardMethodCodec::GetInstance());
   channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     if (call.method_name() == "launchAtLogin") {
-      constexpr auto key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-      constexpr auto name = L"OhMySystem";
-      wchar_t path[MAX_PATH]{};
-      const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-      if (!length || length >= MAX_PATH) {
-        result->Error("path", "Invalid startup path");
-        return;
-      }
-      const std::wstring command = std::wstring(L"\"") + path + L"\"";
-      if (const auto* enable = call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr) {
-        const auto code = *enable
-            ? RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ, command.c_str(),
-                              static_cast<DWORD>((command.size()+1)*sizeof(wchar_t)))
-            : RegDeleteKeyValueW(HKEY_CURRENT_USER, key, name);
-        if (code != ERROR_SUCCESS && !(!*enable && code == ERROR_FILE_NOT_FOUND)) {
-          result->Error("startup", "Cannot update startup");
-          return;
-        }
-      }
-      wchar_t value[MAX_PATH + 3]{};
-      DWORD bytes = sizeof(value);
-      const auto status = RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_SZ,
-                                       nullptr, value, &bytes);
-      if (status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND) {
-        result->Error("startup", "Cannot read startup");
-        return;
-      }
-      result->Success(flutter::EncodableValue(status == ERROR_SUCCESS &&
-                                              _wcsicmp(value, command.c_str()) == 0));
+      const auto* enable = call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
+      const auto status = StartupAtLogin(enable ? std::optional(*enable) : std::nullopt);
+      if (status) result->Success(flutter::EncodableValue(*status));
+      else result->Error("startup", "Cannot change startup registration");
       return;
     }
     if (call.method_name() == "activatePalette" && call.arguments() && !closing_) {
@@ -671,6 +647,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       break;
     case WM_CLOSE:
       if (workspace_ && workspace_->busy()) return 0;
+      if (voice_ && voice_->Busy()) return 0;
       if (closing_) return 0;
       if (channel_ && SetTimer(hwnd, kCloseDeadline, 5000, nullptr)) {
         closing_ = true;

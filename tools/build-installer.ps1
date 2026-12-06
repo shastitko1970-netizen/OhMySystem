@@ -16,9 +16,11 @@ if (!$Compiler) {
 if (!$Compiler) { throw 'Install Inno Setup 6.3+ or provide -Compiler ...\ISCC.exe' }
 $exe = Get-Item -LiteralPath (Join-Path $payload 'OhMySystem.exe')
 $build = $exe.VersionInfo.ProductVersion
-if ($build -notmatch '^(\d+\.\d+\.\d+)\+\d+$') { throw 'Invalid application version' }
+if ($build -cnotmatch '\A((0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})(?:-(?:alpha|beta|rc)\.[1-9]\d{0,6})?)\+(\d{1,5})\z') { throw 'Invalid application version' }
 $version = $Matches[1]
-$flags = @('/Q', "/DAppVersion=$version")
+$fileVersion = @($Matches[2],$Matches[3],$Matches[4],$Matches[5])
+if ($fileVersion | Where-Object { [int]$_ -gt 65535 }) { throw 'Windows version component out of range' }
+$flags = @('/Q', "/DAppVersion=$version", "/DFileVersion=$($fileVersion -join '.')")
 $artifact = Join-Path $tools "OhMySystem-$version-windows-x64-setup.exe"
 if ($SmokeTest) {
   $flags += '/DSmokeTest'

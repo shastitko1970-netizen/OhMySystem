@@ -468,6 +468,18 @@ struct SystemBridge::State {
         reply->Success();
       } else if (method == "stats") {
         reply->Success(Value(Stats()));
+      } else if (method == "batteryReading") {
+        const auto battery = Power();
+        if (!battery) {
+          reply->Success();
+        } else {
+          reply->Success(Value(Map{
+              {Value("kind"), Value("battery")},
+              {Value("value"), Value(battery->value)},
+              {Value("ac"), Value(battery->ac)},
+              {Value("charging"), Value(battery->charging)},
+          }));
+        }
       } else if (method == "openTool") {
         const auto* name = std::get_if<std::string>(call.arguments());
         reply->Success(Value(name && OpenTool(*name)));

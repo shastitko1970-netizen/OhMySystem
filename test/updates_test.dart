@@ -58,7 +58,7 @@ void main() {
       fixture('$nextMajor.0.10'),
       fixture('0.5.9'),
       fixture('$nextMajor.0.12', draft: true),
-      fixture('$nextMajor.0.22-rc.2'),
+      fixture('$nextMajor.0.22-rc.latest'),
     ];
     expect(
       IslandRelease.newest(all, previews: true)!.version,
@@ -75,6 +75,25 @@ void main() {
       ], previews: true),
       isNull,
     );
+  });
+  test('preview sequence sorts numerically and stable wins at the same core version', () {
+    final previews = [fixture('0.7.0-alpha.2'), fixture('0.7.0-alpha.10')];
+    expect(
+      IslandRelease.newest(previews, previews: true)!.version,
+      '0.7.0-alpha.10',
+    );
+    previews.addAll([
+      fixture('0.7.0-rc.1', preview: false),
+      fixture('0.7.0-beta.2'),
+    ]);
+    expect(
+      IslandRelease.newest(previews, previews: true)!.version,
+      '0.7.0-rc.1',
+    );
+    expect(IslandRelease.newest(previews, previews: false), isNull);
+    previews.add(fixture('0.7.0', preview: false));
+    expect(IslandRelease.newest(previews, previews: true)!.version, '0.7.0');
+    expect(IslandRelease.newest(previews, previews: false)!.version, '0.7.0');
   });
   test('noncanonical URL, missing digest and invalid sizes can only link to GitHub', () {
     for (final x in [

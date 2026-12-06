@@ -8,7 +8,9 @@ AppVersion={#AppVersion}
 AppPublisher=Oh My System contributors
 AppPublisherURL=https://github.com/shastitko1970-netizen/OhMySystem
 AppUpdatesURL={#ReleasePage}
-VersionInfoVersion={#AppVersion}.0
+VersionInfoVersion={#FileVersion}
+VersionInfoProductVersion={#FileVersion}
+VersionInfoProductTextVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\OhMySystem
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -60,7 +62,11 @@ Name: "{userprograms}\Oh My System (OMS)"; Filename: "{app}\{#AppExe}"
 Name: "{userdesktop}\Oh My System (OMS)"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
+Filename: "{app}\{#AppExe}"; Parameters: "--migrate-startup"; Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,Oh My System}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{app}\{#AppExe}"; Parameters: "--remove-startup"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveOmsStartup"
 
 [CustomMessages]
 english.StartAtLogin=Start Oh My System when I sign in

@@ -280,6 +280,17 @@ class SystemMonitor {
   }
 
   final ValueChanged<SystemSignal> onEvent;
+  static Future<SystemSignal?> batteryReading() async {
+    try {
+      final reading = SystemSignal.parse(
+        await channel.invokeMethod('batteryReading'),
+      );
+      return reading?.kind == SystemKind.battery ? reading : null;
+    } on Exception {
+      return null;
+    }
+  }
+
   final available = ValueNotifier<Map<String, bool>>({});
   static const channel = MethodChannel('island/system');
   EventPreferences prefs = const EventPreferences();

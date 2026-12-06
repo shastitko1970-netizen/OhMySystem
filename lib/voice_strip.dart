@@ -31,25 +31,15 @@ class _VoiceStripState extends State<VoiceStrip> {
   Timer? timer;
   final trace = VoiceTrace();
   Timer? meterClock;
-  bool copied = false, confirming = false;
-  Timer? confirmTimeout;
-  void discard() {
-    if (confirming) {
-      confirmTimeout?.cancel();
-      setState(() => confirming = false);
-      unawaited(v.action('cancel'));
-      return;
-    }
-    setState(() => confirming = true);
-    confirmTimeout = Timer(const Duration(seconds: 4), () {
-      if (mounted) setState(() => confirming = false);
-    });
-  }
+  bool copied = false, original = true, copyFailed = false;
+
+  void refresh() => setState(() {});
 
   VoiceController get v => widget.voice;
   @override
   void initState() {
     super.initState();
+    v.addListener(refresh);
     if (v.phase == 'recording') {
       meterClock = Timer.periodic(const Duration(milliseconds: 40), (clock) {
         if (v.phase != 'recording') return clock.cancel();
@@ -67,7 +57,7 @@ class _VoiceStripState extends State<VoiceStrip> {
 
   @override
   void dispose() {
-    confirmTimeout?.cancel();
+    v.removeListener(refresh);
     timer?.cancel();
     meterClock?.cancel();
     trace.dispose();
@@ -77,6 +67,8 @@ class _VoiceStripState extends State<VoiceStrip> {
   @override
   Widget build(BuildContext context) {
     final sec = elapsed.elapsed.inSeconds;
+    final hasAlternate = v.original.isNotEmpty && v.original != v.last;
+    final transcript = original && v.original.isNotEmpty ? v.original : v.last;
     final dest = switch (v.options.target) {
       VoiceTarget.cursor =>
         v.destination.isEmpty
@@ -158,21 +150,56 @@ class _VoiceStripState extends State<VoiceStrip> {
                     ),
                     Expanded(
                       child: SingleChildScrollView(
-                        child: Text(v.original.isEmpty ? v.last : v.original),
+                        child: SelectableText(transcript),
                       ),
                     ),
-                    TextButton(
-                      onPressed: () async {
-                        await Clipboard.setData(
-                          ClipboardData(
-                            text: v.original.isEmpty ? v.last : v.original,
+                    Row(
+                      children: [
+                        if (hasAlternate)
+                          TextButton(
+                            onPressed: () => setState(() {
+                              original = !original;
+                              copied = copyFailed = false;
+                            }),
+                            child: Text(
+                              original
+                                  ? tr(
+                                      'Готовый текст',
+                                      'Processed text',
+                                      'Готовий текст',
+                                    )
+                                  : tr('Оригинал', 'Original', 'Оригінал'),
+                            ),
                           ),
-                        );
-                        if (mounted) setState(() => copied = true);
-                      },
-                      child: Text(
-                        copied ? '✓' : tr('Скопировать', 'Copy', 'Скопіювати'),
-                      ),
+                        const Spacer(),
+                        TextButton(
+                          onPressed: () async {
+                            try {
+                              await Clipboard.setData(
+                                ClipboardData(text: transcript),
+                              );
+                              if (mounted)
+                                setState(() {
+                                  copied = true;
+                                  copyFailed = false;
+                                });
+                            } on PlatformException {
+                              if (mounted) setState(() => copyFailed = true);
+                            }
+                          },
+                          child: Text(
+                            copyFailed
+                                ? tr(
+                                    'Повторить копирование',
+                                    'Retry copy',
+                                    'Повторити копіювання',
+                                  )
+                                : copied
+                                ? '✓'
+                                : tr('Скопировать', 'Copy', 'Скопіювати'),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 )
@@ -261,9 +288,9 @@ class _VoiceStripState extends State<VoiceStrip> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    if (confirming) ...[
+                    if (v.discardPending) ...[
                       TextButton(
-                        onPressed: discard,
+                        onPressed: v.requestDiscard,
                         style: TextButton.styleFrom(foregroundColor: coral),
                         child: Text(tr('Удалить?', 'Discard?', 'Видалити?')),
                       ),
@@ -273,10 +300,7 @@ class _VoiceStripState extends State<VoiceStrip> {
                           'Keep recording',
                           'Продовжити',
                         ),
-                        onPressed: () {
-                          confirmTimeout?.cancel();
-                          setState(() => confirming = false);
-                        },
+                        onPressed: v.keepRecording,
                         icon: const Icon(
                           Icons.undo_rounded,
                           size: 18,
@@ -323,7 +347,7 @@ class _VoiceStripState extends State<VoiceStrip> {
                           'Discard without inserting',
                           'Скасувати без вставлення',
                         ),
-                        onPressed: discard,
+                        onPressed: v.requestDiscard,
                         style: IconButton.styleFrom(
                           fixedSize: const Size.square(36),
                           minimumSize: const Size.square(36),

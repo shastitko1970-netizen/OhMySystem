@@ -89,6 +89,11 @@ class IslandPreferences {
     this.launcherAttached = false,
     this.launcherSize = 1,
     this.dropStyle = 0,
+    this.dropMinWidth = 0,
+    this.dropClock = false,
+    this.dropBattery = false,
+    this.dropHover = true,
+    this.gameDrop = false,
     this.phoneCard = false,
     this.favorites = const [],
     this.copilotApp = '',
@@ -125,7 +130,9 @@ class IslandPreferences {
   final VoiceOptions voice;
   final Assistant agent;
   final Set<Assistant> backgroundAgents;
-  final int idleSeconds, launcherSize, dropStyle;
+  static const dropWidths = [0, 160, 240, 384];
+  final int idleSeconds, launcherSize, dropStyle, dropMinWidth;
+  final bool dropClock, dropBattery, dropHover, gameDrop;
   final bool phoneCard;
   final List<String> favorites;
   final bool desktopStatus;
@@ -160,6 +167,11 @@ class IslandPreferences {
     bool? launcherAttached,
     int? launcherSize,
     int? dropStyle,
+    int? dropMinWidth,
+    bool? dropClock,
+    bool? dropBattery,
+    bool? dropHover,
+    bool? gameDrop,
     bool? phoneCard,
     List<String>? favorites,
     bool? launcherWin,
@@ -194,6 +206,11 @@ class IslandPreferences {
     launcherAttached: launcherAttached ?? this.launcherAttached,
     launcherSize: launcherSize ?? this.launcherSize,
     dropStyle: dropStyle ?? this.dropStyle,
+    dropMinWidth: dropMinWidth ?? this.dropMinWidth,
+    dropClock: dropClock ?? this.dropClock,
+    dropBattery: dropBattery ?? this.dropBattery,
+    dropHover: dropHover ?? this.dropHover,
+    gameDrop: gameDrop ?? this.gameDrop,
     phoneCard: phoneCard ?? this.phoneCard,
     favorites: favorites ?? this.favorites,
     launcherWin: launcherWin ?? this.launcherWin,
@@ -269,6 +286,15 @@ class IslandPreferences {
                 data['dropStyle'] is int
             ? data['dropStyle']
             : 0,
+        dropMinWidth:
+            data['dropMinWidth'] is int &&
+                dropWidths.contains(data['dropMinWidth'])
+            ? data['dropMinWidth']
+            : 0,
+        dropClock: data['dropClock'] == true,
+        dropBattery: data['dropBattery'] == true,
+        dropHover: data['dropHover'] != false,
+        gameDrop: data['gameDrop'] == true,
         phoneCard: data['phoneCard'] == true,
         favorites: data['favorites'] is List
             ? (data['favorites'] as List)
@@ -354,6 +380,11 @@ class IslandPreferences {
           'launcherAttached': launcherAttached,
           'launcherSize': launcherSize,
           'dropStyle': dropStyle,
+          'dropMinWidth': dropMinWidth,
+          'dropClock': dropClock,
+          'dropBattery': dropBattery,
+          'dropHover': dropHover,
+          'gameDrop': gameDrop,
           'phoneCard': phoneCard,
           'favorites': favorites,
           'launcherWin': launcherWin,

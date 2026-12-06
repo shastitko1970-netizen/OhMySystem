@@ -15,6 +15,7 @@ class VoiceBridge {
   void Show(bool visible);
   void SetLanguage(const std::string& language);
   void Shutdown();
+  bool Busy() const;
  private:
   struct State;
   std::unique_ptr<State> state_;

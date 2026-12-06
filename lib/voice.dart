@@ -35,6 +35,29 @@ class VoiceController extends ChangeNotifier {
   String original = '';
   String phase = 'idle', partial = '', last = '';
   bool get active => phase == 'recording' || phase == 'processing';
+  bool get needsRecovery => phase == 'retry' && last.isNotEmpty;
+  bool discardPending = false;
+  Timer? _discardTimeout;
+
+  void requestDiscard() {
+    if (!active || searching) return;
+    if (discardPending) {
+      keepRecording();
+      unawaited(action('cancel'));
+    } else {
+      discardPending = true;
+      _discardTimeout = Timer(const Duration(seconds: 4), keepRecording);
+      _notify();
+    }
+  }
+
+  void keepRecording() {
+    _discardTimeout?.cancel();
+    if (!discardPending) return;
+    discardPending = false;
+    _notify();
+  }
+
   // Count every native frame, including repeated silence and sustained tones.
   double _level = 0;
   int _frame = 0;
@@ -114,8 +137,10 @@ class VoiceController extends ChangeNotifier {
           return;
         }
         if (state == 'result' || state == 'repeat') {
+          keepRecording();
           await (_delivery = deliver(text, repeat: state == 'repeat'));
         } else {
+          if (state != phase) keepRecording();
           if (state == 'recording' && phase != 'recording') level = 0;
           phase = state == 'error' ? text : state;
           partial = state == 'recording' ? text : '';
@@ -170,24 +195,38 @@ class VoiceController extends ChangeNotifier {
       if (!repeat) original = text;
       last = result;
       if (!repeat && config.history) clips.rememberDictation(result);
+      if (!repeat && config.target == VoiceTarget.note) {
+        await notes.addVoice(result);
+        phase = 'note';
+        status = 'done';
+        if (config.copy) {
+          try {
+            await clipboardChannel.invokeMethod<String>('copy', {
+              'kind': 'text',
+              'copy': true,
+              'text': result,
+              'codex': false,
+            });
+          } on Exception {
+            // The note has already been saved. The optional copy is separate.
+          }
+        }
+        return;
+      }
       final paste =
           repeat ||
           config.target == VoiceTarget.cursor ||
           config.target == VoiceTarget.codex;
-      final outcome =
-          !paste && config.target == VoiceTarget.note && !config.copy
-          ? 'note'
-          : await clipboardChannel.invokeMethod<String>(
-              paste ? 'dictate' : 'copy',
-              {
-                'kind': 'text',
-                'copy':
-                    config.copy ||
-                    config.target == VoiceTarget.clipboard && !repeat,
-                'text': result,
-                'codex': !repeat && config.target == VoiceTarget.codex,
-              },
-            );
+      final outcome = await clipboardChannel.invokeMethod<String>(
+        paste ? 'dictate' : 'copy',
+        {
+          'kind': 'text',
+          'copy':
+              config.copy || config.target == VoiceTarget.clipboard && !repeat,
+          'text': result,
+          'codex': !repeat && config.target == VoiceTarget.codex,
+        },
+      );
       if (outcome == 'pasted') {
         phase = status = 'done';
       } else if (outcome == 'pastedOnly') {
@@ -196,15 +235,11 @@ class VoiceController extends ChangeNotifier {
       } else if (outcome == 'copied') {
         phase = status = 'saved';
       } else {
-        phase = paste ? 'retry' : 'error';
-      }
-      if (!repeat && config.target == VoiceTarget.note) {
-        await notes.addVoice(result);
-        phase = 'note';
-        status = 'done';
+        phase = 'retry';
       }
     } catch (_) {
-      status = phase = 'error';
+      status = 'error';
+      phase = result.isNotEmpty ? 'retry' : 'error';
     } finally {
       _notify();
       try {
@@ -225,6 +260,7 @@ class VoiceController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _discardTimeout?.cancel();
     _search?.complete(null);
     _search = null;
     channel.setMethodCallHandler(null);
