@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:island_bot/launcher.dart';
+import 'package:island_bot/launcher_layout.dart';
 import 'package:island_bot/preferences.dart';
 import 'package:island_bot/window_switcher.dart';
 
@@ -30,12 +31,25 @@ void main() {
           dropBattery: true,
           dropHover: false,
           gameDrop: true,
+          launcherLayout: const LauncherLayout(
+            order: [
+              LauncherSection.apps,
+              LauncherSection.recent,
+              LauncherSection.pinned,
+              LauncherSection.quick,
+            ],
+            hidden: {LauncherSection.recent},
+            services: false,
+          ),
           launcherSize: 0,
           phoneCard: true,
           favorites: ['taskManager', 'settings'],
         )
         .save(directory: temp);
     final p = await IslandPreferences.load(directory: temp);
+    expect(p.launcherLayout.order.first, LauncherSection.apps);
+    expect(p.launcherLayout.hidden, {LauncherSection.recent});
+    expect(p.launcherLayout.services, isFalse);
     expect(p.dropMinWidth, 240);
     expect(
       [p.dropClock, p.dropBattery, p.dropHover, p.gameDrop],

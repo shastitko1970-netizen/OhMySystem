@@ -7,13 +7,14 @@ import 'voice_strip.dart';
 import 'launcher.dart';
 import 'connections.dart';
 import 'launcher_custom.dart';
+import 'launcher_layout.dart';
 import 'palette.dart';
 import 'palette_process.dart';
 import 'agents.dart';
 import 'l10n.dart';
 
 import 'dart:async';
-import 'dart:io' show Process, Platform, File;
+import 'dart:io' show Process, Platform, File, pid;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -501,6 +502,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     if (const {
       'apps',
       'running',
+      'trayApps',
+      'trayAppOpen',
       'windowAction',
       'phoneStatus',
       'icon',
@@ -527,6 +530,16 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       voice.cancelSearch();
       return true;
     }
+    if (call.method == 'trayBattery') {
+      return SystemMonitor.channel.invokeMethod<Object?>('batteryReading');
+    }
+    if (call.method == 'launcherLayout' && call.arguments is Map) {
+      configure(
+        prefs.copyWith(launcherLayout: LauncherLayout.read(call.arguments)),
+      );
+      await writes;
+      return true;
+    }
     if (call.method == 'asideSearch') {
       final query = (call.arguments as String).trim();
       if (query.isEmpty || query.length > 400) return false;
@@ -551,6 +564,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           .take(24)
           .toList();
       configure(prefs.copyWith(favorites: items));
+      await writes;
       return true;
     }
     if (call.method == 'google')
@@ -669,6 +683,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                 : (timer.remaining != Duration(minutes: timer.minutes)
                       ? '${tr("Пауза", "Paused", "Пауза")} · ${timer.label}'
                       : tr('Не запущен', 'Not running', 'Не запущено')),
+            prefs.launcherLayout.toJson(),
+            pid,
           ]);
         if (shown == true) return;
       } on Exception {

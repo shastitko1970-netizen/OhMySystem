@@ -33,6 +33,12 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.7.0-alpha.3 · Preview**
+
+- Pin apps from search results with **Ctrl+K**. On the home screen, drag a pin by its handle or use **Ctrl+K → Move up / Move down**. The order is shared by both Launcher layouts.
+- Open **Filters and search → Customize home** to show, hide and reorder sections. The desktop panel and connected services have their own switches.
+- Search for **System tray** to see running apps with known notification icons, battery status and quick links to sound, network settings, Bluetooth and Task Manager. Use **Open Windows tray** for app-specific menus and icons OMS cannot identify.
+
 **0.7.0-alpha.2 · Preview**
 
 - A shared black theme brings consistent surfaces, fields, buttons and selection states to the island, Launcher, settings and workspaces.

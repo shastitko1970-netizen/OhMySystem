@@ -2,6 +2,7 @@
 #include "tray_popup.h"
 #include "launcher_keys.h"
 #include "launcher_shell.h"
+#include "launcher_tray.h"
 
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
@@ -37,6 +38,7 @@ constexpr UINT kOpen = WM_APP + 102;
 constexpr UINT kCopilot = WM_APP + 103;
 constexpr UINT kIcon = WM_APP + 104;
 constexpr UINT kFiles = WM_APP + 105;
+constexpr UINT kTrayApps = WM_APP + 106;
 using Bytes = std::vector<uint8_t>;
 
 struct App {
@@ -122,7 +124,40 @@ struct Mailbox {
   unsigned completed = 0;
   std::wstring query;
   std::vector<launcher::shell::Match> results;
+  struct TrayEntry {
+    launcher::tray::App app;
+    std::string name;
+    Bytes icon;
+  };
+  std::vector<TrayEntry> tray;
 };
+
+void ReadTray(std::shared_ptr<Mailbox> box) {
+  std::vector<Mailbox::TrayEntry> rows;
+  if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+    try {
+      for (auto& app : launcher::tray::Snapshot()) {
+        const auto leaf = app.path.substr(app.path.find_last_of(L'\\') + 1);
+        const auto label = leaf.substr(0, leaf.size() - 4);
+        PIDLIST_ABSOLUTE item = nullptr;
+        Bytes icon;
+        if (SUCCEEDED(SHParseDisplayName(app.path.c_str(), nullptr, &item, 0, nullptr)) &&
+            item) {
+          const App file{"", {item, CoTaskMemFree}};
+          icon = ReadIcon(file);
+        }
+        rows.push_back({std::move(app), winrt::to_string(label), std::move(icon)});
+      }
+    } catch (...) {
+      rows.clear();
+    }
+    CoUninitialize();
+  }
+  std::lock_guard lock(box->mutex);
+  if (!box->owner) return;
+  box->tray.swap(rows);
+  PostMessageW(box->owner, kTrayApps, 0, 0);
+}
 
 // Keep at most one worker and the newest search, even while the Windows
 // index provider is starting. An old result must never replace a new one.
@@ -219,6 +254,23 @@ bool WindowEntry(HWND w, Map* entry) {
                {Value("minimized"),Value(IsIconic(w)!=FALSE)}};
   return true;
 }
+
+HWND TrayAppWindow(DWORD pid) {
+  struct Search {
+    DWORD pid;
+    HWND found = nullptr;
+  } search{pid};
+  EnumWindows([](HWND h, LPARAM context) -> BOOL {
+    auto& state = *reinterpret_cast<Search*>(context);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(h, &pid);
+    Map entry;
+    if (pid != state.pid || !WindowEntry(h, &entry)) return TRUE;
+    state.found = h;
+    return FALSE;
+  }, reinterpret_cast<LPARAM>(&search));
+  return search.found;
+}
 struct WindowQuery {
   List rows;
   std::string wanted;
@@ -305,6 +357,8 @@ struct Launcher::State {
   launcher::shell::Target target;
   std::map<std::string, launcher::shell::Match> files;
   Reply file_reply;
+  Reply tray_reply;
+  std::map<std::string, launcher::tray::App> tray_apps;
   bool scanning = false, shortcut = false, closing = false;
   ULONGLONG loaded = 0;
   bool use_win = false, copilot_ready = false;
@@ -334,6 +388,37 @@ struct Launcher::State {
         const int answer = MessageBoxW(nullptr, message.c_str(), L"Oh My System",
             MB_TOPMOST | MB_SETFOREGROUND | (confirm ? MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONWARNING : MB_OK | MB_ICONINFORMATION));
         return result->Success(Value(answer == IDOK));
+      } else if (name == "trayApps") {
+        if (tray_reply) return result->Error("busy");
+        tray_reply = std::move(result);
+        tray_apps.clear();
+        try {
+          std::thread(ReadTray, mailbox).detach();
+        } catch (...) {
+          tray_reply->Error("trayScan");
+          tray_reply.reset();
+        }
+      } else if (name == "trayAppOpen") {
+        const auto* key = arg ? std::get_if<std::string>(arg) : nullptr;
+        if (!key || !tray_apps.contains(*key)) return result->Success(Value(false));
+        const auto& app = tray_apps.at(*key);
+        const auto live = launcher::tray::Process(app.pid);
+        if (!live || live->created != app.created || _wcsicmp(app.path.c_str(), live->path.c_str()))
+          return result->Success(Value(false));
+        if (const auto window = TrayAppWindow(app.pid)) {
+          if (IsIconic(window)) ShowWindowAsync(window, SW_RESTORE);
+          if (SetForegroundWindow(window)) return result->Success(Value(true));
+          // If Windows declined foreground, leave the existing window intact.
+          return result->Success(Value(false));
+        }
+        const auto directory = app.path.substr(0, app.path.find_last_of(L'\\'));
+        SHELLEXECUTEINFOW open{sizeof(SHELLEXECUTEINFOW)};
+        open.fMask = SEE_MASK_FLAG_NO_UI;
+        open.lpVerb = L"open";
+        open.lpFile = app.path.c_str();
+        open.lpDirectory = directory.c_str();
+        open.nShow = SW_SHOWNORMAL;
+        return result->Success(Value(ShellExecuteExW(&open) != FALSE));
       } else if (name == "running") {
         WindowQuery q;
         EnumWindows(VisitWindow,reinterpret_cast<LPARAM>(&q));
@@ -572,6 +657,23 @@ struct Launcher::State {
     }
   }
 
+  void DeliverTray() {
+    if (!tray_reply) return;
+    std::vector<Mailbox::TrayEntry> rows;
+    {
+      std::lock_guard lock(mailbox->mutex);
+      rows.swap(mailbox->tray);
+    }
+    List reply;
+    for (auto& entry : rows) {
+      const auto key = entry.app.Key();
+      tray_apps.try_emplace(key, std::move(entry.app));
+      reply.emplace_back(List{Value(key), Value(entry.name), Value(std::move(entry.icon))});
+    }
+    auto result = std::move(tray_reply);
+    result->Success(Value(reply));
+  }
+
   void UpdateHook() {
     copilot_ready = !closing && apps.contains(copilot);
     if (!closing && (use_win || copilot_ready)) {
@@ -644,6 +746,8 @@ void Launcher::Shutdown() {
   }
   for (auto& reply : s.waiting) reply->Error("closing");
   if (s.file_reply) s.file_reply->Success(Value(List{}));
+  if (s.tray_reply) s.tray_reply->Error("closing");
+  s.tray_reply.reset();
   s.file_reply.reset();
   s.waiting.clear();
   for (auto& reply : s.configuring) reply->Error("closing");
@@ -662,6 +766,8 @@ bool Launcher::HandleMessage(UINT message, WPARAM wparam) {
     s.DeliverIcons();
   } else if (message == kFiles) {
     s.DeliverFiles(wparam);
+  } else if (message == kTrayApps) {
+    s.DeliverTray();
   } else if ((message == WM_HOTKEY && wparam == kShortcut && s.shortcut) ||
              (message == kOpen && s.use_win)) {
     Open();

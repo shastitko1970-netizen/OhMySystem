@@ -2,6 +2,7 @@ import 'voice_options.dart';
 import 'agents.dart';
 import 'widget_layout.dart';
 import 'system_events.dart';
+import 'launcher_layout.dart';
 
 import 'dart:convert';
 import 'dart:io';
@@ -96,6 +97,7 @@ class IslandPreferences {
     this.gameDrop = false,
     this.phoneCard = false,
     this.favorites = const [],
+    this.launcherLayout = const LauncherLayout(),
     this.copilotApp = '',
     this.horizontal = true,
     this.dropInfo = true,
@@ -135,6 +137,7 @@ class IslandPreferences {
   final bool dropClock, dropBattery, dropHover, gameDrop;
   final bool phoneCard;
   final List<String> favorites;
+  final LauncherLayout launcherLayout;
   final bool desktopStatus;
   final bool startWithoutRepeat;
   final bool clipboardEnabled;
@@ -174,6 +177,7 @@ class IslandPreferences {
     bool? gameDrop,
     bool? phoneCard,
     List<String>? favorites,
+    LauncherLayout? launcherLayout,
     bool? launcherWin,
     bool? horizontal,
     bool? dropInfo,
@@ -213,6 +217,7 @@ class IslandPreferences {
     gameDrop: gameDrop ?? this.gameDrop,
     phoneCard: phoneCard ?? this.phoneCard,
     favorites: favorites ?? this.favorites,
+    launcherLayout: launcherLayout ?? this.launcherLayout,
     launcherWin: launcherWin ?? this.launcherWin,
     copilotApp: copilotApp ?? this.copilotApp,
     horizontal: horizontal ?? this.horizontal,
@@ -296,6 +301,7 @@ class IslandPreferences {
         dropHover: data['dropHover'] != false,
         gameDrop: data['gameDrop'] == true,
         phoneCard: data['phoneCard'] == true,
+        launcherLayout: LauncherLayout.read(data['launcherLayout']),
         favorites: data['favorites'] is List
             ? (data['favorites'] as List)
                   .whereType<String>()
@@ -387,6 +393,7 @@ class IslandPreferences {
           'gameDrop': gameDrop,
           'phoneCard': phoneCard,
           'favorites': favorites,
+          'launcherLayout': launcherLayout.toJson(),
           'launcherWin': launcherWin,
           'copilotApp': copilotApp,
           'horizontal': horizontal,

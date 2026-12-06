@@ -15,6 +15,7 @@ class PaletteWindow {
   HWND window_ = nullptr;
   HWND child_ = nullptr;
   HWND previous_ = nullptr;
+  DWORD parent_pid_ = 0;
   bool attached_ = false;
   int size_index_ = 1;
   bool ready_ = false;
@@ -133,6 +134,10 @@ class PaletteWindow {
             if (const auto* args = std::get_if<flutter::EncodableList>(call.arguments()); args && args->size() > 4) {
               attached_=args->size()>8 && std::get_if<bool>(&args->at(7)) && std::get<bool>(args->at(7));
               if (const auto* preset = std::get_if<int>(&args->at(4))) size_index_ = *preset;
+              if (args->size() > 12) {
+                if (const auto* pid = std::get_if<int>(&args->at(11)); pid && *pid > 0)
+                  parent_pid_ = static_cast<DWORD>(*pid);
+              }
             }
             previous_=GetForegroundWindow();
             Place();
@@ -149,6 +154,11 @@ class PaletteWindow {
           else if (shown_ && GetForegroundWindow() == previous_)
             bridge_->InvokeMethod("activate", nullptr);
           view_->ForceRedraw();
+        } else if (call.method_name() == "allowParentForeground") {
+          // The foreground Launcher grants only its own parent a handoff
+          // after the user explicitly opens an app from the tray.
+          if (parent_pid_ && GetForegroundWindow() == window_)
+            AllowSetForegroundWindow(parent_pid_);
         } else if(call.method_name()=="hide") Hide(true);
         result->Success();
       });

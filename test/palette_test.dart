@@ -6,6 +6,7 @@ import 'package:island_bot/l10n.dart';
 import 'package:island_bot/launcher.dart';
 import 'package:island_bot/launcher_custom.dart';
 import 'package:island_bot/launcher_math.dart';
+import 'package:island_bot/launcher_layout.dart';
 import 'package:island_bot/palette.dart';
 import 'package:island_bot/ai_panel.dart';
 import 'package:island_bot/preferences.dart';
@@ -45,6 +46,8 @@ class _Harness {
     bool attached = false,
     bool phoneCard = false,
     double width = 680,
+    List<String> favorites = const [],
+    LauncherLayout layout = const LauncherLayout(),
   }) async {
     uiLanguage = language;
     final m = t.binding.defaultBinaryMessenger;
@@ -81,6 +84,11 @@ class _Harness {
         case 'apps':
           return [
             {'name': 'Example Writer', 'id': 'app:writer'},
+            {'name': 'Example Paint', 'id': 'app:paint'},
+          ];
+        case 'trayApps':
+          return [
+            ['42/1', 'Example background app', Uint8List(0)],
           ];
         case 'files':
           if (call.arguments == 'oldquery') return blocked.future;
@@ -116,6 +124,8 @@ class _Harness {
               ['clip:1', 'Clipboard example', 'Synthetic clip'],
           ];
         case 'favorites':
+        case 'launcherLayout':
+        case 'trayAppOpen':
         case 'asideSearch':
         case 'launch':
         case 'command':
@@ -131,6 +141,8 @@ class _Harness {
         home: PaletteScreen(
           attached: attached,
           phoneCard: phoneCard,
+          favorites: favorites,
+          layout: layout,
           phoneReader: () async => [
             (name: 'Test Android', seen: DateTime(2026, 12, 2, 0, 12)),
           ],
@@ -238,12 +250,15 @@ void main() {
     expect(find.text('Example Writer'), findsOneWidget);
   });
 
-  testWidgets('Desktop opens the shell tray separately from window switching', (
-    t,
-  ) async {
+  testWidgets('Desktop opens the OMS tray with a Windows fallback', (t) async {
     final h = _Harness(t);
     await h.start(width: 816);
     await t.tap(find.text('System tray').first);
+    await t.pumpAndSettle();
+    expect(h.callsFor('trayApps'), ['null']);
+    expect(h.callsFor('launch'), isEmpty);
+    expect(find.text('Example background app'), findsOneWidget);
+    await t.tap(find.text('Open Windows tray'));
     await t.pumpAndSettle();
     expect(h.callsFor('launch'), ['tray']);
     expect(h.closes, 1);
@@ -274,12 +289,49 @@ void main() {
     await t.pumpAndSettle();
     expect(h.callsFor('favorites'), ['[app:writer]']);
     await h.search('');
-    expect(find.text('Pinned & recent'), findsOneWidget);
+    expect(find.text('Pinned'), findsOneWidget);
     expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
     await t.tap(find.byIcon(Icons.push_pin_rounded));
     await t.pumpAndSettle();
     expect(h.callsFor('favorites').last, '[]');
   });
+  testWidgets('dragging a pinned app persists its new order', (t) async {
+    final h = _Harness(t);
+    await h.start(width: 816, favorites: ['app:writer', 'app:paint']);
+    final writer = find.byKey(const ValueKey('launcher-grip:app:writer'));
+    final paint = find.byKey(const ValueKey('launcher-grip:app:paint'));
+    final offset = t.getCenter(paint) - t.getCenter(writer);
+    await t.drag(writer, offset + const Offset(0, 1));
+    await t.pumpAndSettle();
+    expect(h.callsFor('favorites'), ['[app:paint, app:writer]']);
+    expect(t.getCenter(paint).dy, lessThan(t.getCenter(writer).dy));
+  });
+
+  testWidgets(
+    'home section visibility and order are editable without changing search',
+    (t) async {
+      final h = _Harness(t);
+      await h.start(width: 816, favorites: ['app:writer']);
+      await t.tap(find.byTooltip('Search options'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Customize home'));
+      await t.pumpAndSettle();
+      await t.tap(find.byType(Switch).first);
+      await t.tap(find.byTooltip('Move down').first);
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(
+        h.calls
+            .where((call) => call.method == 'launcherLayout')
+            .single
+            .arguments,
+        containsPair('order', ['recent', 'pinned', 'quick', 'apps']),
+      );
+      expect(find.text('Pinned'), findsNothing);
+      await h.search('writer');
+      expect(find.text('Example Writer'), findsOneWidget);
+    },
+  );
   testWidgets('web query requires an explicit action', (t) async {
     final h = _Harness(t);
     await h.start(width: 960);

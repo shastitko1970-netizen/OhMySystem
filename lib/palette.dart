@@ -18,6 +18,10 @@ import 'launcher.dart';
 import 'palette_process.dart';
 import 'launcher_math.dart';
 import 'launcher_custom.dart';
+import 'launcher_home_editor.dart';
+import 'launcher_layout.dart';
+import 'launcher_tray.dart';
+import 'system_events.dart';
 import 'codex_thread.dart';
 import 'preferences.dart';
 import 'oms_theme.dart';
@@ -100,6 +104,7 @@ class _HostState extends State<_Host> {
           phoneCard: args.length > 6 && args[6] == true,
           focusDeadline: args.length > 10 ? args[8] as int? : null,
           focusStatus: args.length > 10 ? args[9] as String : '',
+          layout: LauncherLayout.read(args.length > 11 ? args[10] : null),
           hasTask: args[2],
           close: () => _window.invokeMethod<void>('hide'),
         ),
@@ -146,6 +151,7 @@ class PaletteScreen extends StatefulWidget {
     required this.agent,
     required this.hasTask,
     this.favorites = const [],
+    this.layout = const LauncherLayout(),
     this.phoneCard = false,
     this.phoneReader = readLinkedPhones,
     this.focusDeadline,
@@ -163,6 +169,7 @@ class PaletteScreen extends StatefulWidget {
   final int? focusDeadline;
   final String focusStatus;
   final List<String> favorites;
+  final LauncherLayout layout;
   final IslandColors colors;
   final Future<void> Function() close;
   @override
@@ -177,6 +184,16 @@ class _PaletteState extends State<PaletteScreen> {
   final files = <LauncherEntry>[], personal = <LauncherEntry>[];
   final revealOnly = <String>{};
   late List<LauncherEntry> items;
+  late LauncherLayout layout = widget.layout;
+  final homeHeadings = <int, LauncherSection>{};
+  static const headingHeight = 26.0;
+  double topOf(int index) =>
+      rowHeight * index +
+      headingHeight * homeHeadings.keys.where((i) => i < index).length;
+  double rowExtent(int index) =>
+      rowHeight + (homeHeadings.containsKey(index) ? headingHeight : 0);
+  bool get home => q.isEmpty && !fileMode && filter == 'all';
+  bool homeEditor = false, tray = false, savingPins = false;
   late final host = widget.controller;
   late final custom = widget.custom;
   late final math = widget.calculator;
@@ -208,14 +225,15 @@ class _PaletteState extends State<PaletteScreen> {
     focus();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !scroll.hasClients) return;
-      final top = selected * rowHeight;
+      final top = topOf(selected);
       scroll.jumpTo(
         scroll.offset
             .clamp(
-              (top + rowHeight + 4 - scroll.position.viewportDimension).clamp(
-                0.0,
-                top,
-              ),
+              (top +
+                      rowExtent(selected) +
+                      4 -
+                      scroll.position.viewportDimension)
+                  .clamp(0.0, top),
               top,
             )
             .clamp(0.0, scroll.position.maxScrollExtent),
@@ -312,7 +330,7 @@ class _PaletteState extends State<PaletteScreen> {
       !e.id.startsWith('power:') &&
       e.id != 'asideSearch';
   Future<void> pin(LauncherEntry e) async {
-    if (!canPin(e)) return;
+    if (!canPin(e) || savingPins) return;
     final next = [...favorites];
     if (!next.remove(e.id)) {
       if (next.length >= 24) {
@@ -321,6 +339,22 @@ class _PaletteState extends State<PaletteScreen> {
       }
       next.insert(0, e.id);
     }
+    await savePins(next);
+  }
+
+  Future<void> reorderPin(String from, String target) async {
+    if (savingPins || from == target) return;
+    final fromIndex = favorites.indexOf(from);
+    final toIndex = favorites.indexOf(target);
+    if (fromIndex < 0 || toIndex < 0) return;
+    final next = [...favorites]..removeAt(fromIndex);
+    next.insert(toIndex, from);
+    await savePins(next, keep: from);
+    if (mounted) revealSelection();
+  }
+
+  Future<void> savePins(List<String> next, {String? keep}) async {
+    setState(() => savingPins = true);
     try {
       if (await _api.invokeMethod<bool>('favorites', next) != true)
         throw StateError('save');
@@ -333,10 +367,32 @@ class _PaletteState extends State<PaletteScreen> {
         navigating = false;
         selected = 0;
         updateItems();
+        if (keep != null) {
+          final index = items.indexWhere((e) => e.id == keep);
+          if (index >= 0) selected = index;
+        }
       });
       focus();
     } catch (_) {
       if (mounted) setState(() => failed = true);
+    } finally {
+      if (mounted) setState(() => savingPins = false);
+    }
+  }
+
+  Future<bool> saveHome(LauncherLayout next) async {
+    try {
+      if (await _api.invokeMethod<bool>('launcherLayout', next.toJson()) !=
+              true ||
+          !mounted)
+        return false;
+      setState(() {
+        layout = next;
+        updateItems();
+      });
+      return true;
+    } on Exception {
+      return false;
     }
   }
 
@@ -503,28 +559,50 @@ class _PaletteState extends State<PaletteScreen> {
             q,
             host.recent,
           );
-    final home = q.isEmpty && !fileMode;
-    final pinned = home && favorites.isNotEmpty
-        ? {
-            for (final e in ranked)
-              if (favorites.contains(e.id)) e.id: e,
-          }
-        : <String, LauncherEntry>{};
-    items = [
-      for (final id in favorites)
-        if (pinned.containsKey(id)) pinned[id]!,
-      if (result != null)
-        LauncherEntry(
-          'calc',
-          result,
-          Icons.calculate_outlined,
-          CommandGroup.island,
-        ),
-      ...ranked.take(5).where((e) => !pinned.containsKey(e.id)),
-      ...personal,
-      ...files,
-      ...ranked.skip(5).where((e) => !pinned.containsKey(e.id)),
-    ];
+    homeHeadings.clear();
+    if (home) {
+      final byId = {for (final e in ranked) e.id: e};
+      final reservePins = !layout.hidden.contains(LauncherSection.pinned);
+      final used = <String>{};
+      items = [];
+      for (final section in layout.order) {
+        if (layout.hidden.contains(section)) continue;
+        final candidates = switch (section) {
+          LauncherSection.pinned => favorites.map((id) => byId[id]).nonNulls,
+          LauncherSection.recent =>
+            host.recent.map((id) => byId[id]).nonNulls.take(12),
+          LauncherSection.quick =>
+            ranked.where((e) => e.group != CommandGroup.app).take(16),
+          LauncherSection.apps => host.apps,
+        };
+        final rows = candidates
+            .where(
+              (e) =>
+                  (!reservePins ||
+                      section == LauncherSection.pinned ||
+                      !favorites.contains(e.id)) &&
+                  used.add(e.id),
+            )
+            .toList();
+        if (rows.isEmpty) continue;
+        homeHeadings[items.length] = section;
+        items.addAll(rows);
+      }
+    } else {
+      items = [
+        if (result != null)
+          LauncherEntry(
+            'calc',
+            result,
+            Icons.calculate_outlined,
+            CommandGroup.island,
+          ),
+        ...ranked.take(5),
+        ...personal,
+        ...files,
+        ...ranked.skip(5),
+      ];
+    }
     if (!fileMode && filter != 'all')
       items.removeWhere(
         (e) => switch (filter) {
@@ -669,6 +747,19 @@ class _PaletteState extends State<PaletteScreen> {
             : tr('Закрепить вверху', 'Pin to top', 'Закріпити вгорі'),
         Icons.push_pin_outlined,
       ),
+    if (favorites.indexOf(e.id) > 0)
+      (
+        'pinUp',
+        tr('Переместить выше', 'Move up', 'Перемістити вище'),
+        Icons.arrow_upward,
+      ),
+    if (favorites.contains(e.id) &&
+        favorites.indexOf(e.id) + 1 < favorites.length)
+      (
+        'pinDown',
+        tr('Переместить ниже', 'Move down', 'Перемістити нижче'),
+        Icons.arrow_downward,
+      ),
     if (file(e) && !revealOnly.contains(e.id))
       (
         'reveal',
@@ -725,6 +816,21 @@ class _PaletteState extends State<PaletteScreen> {
     if (pending) return;
     if (mode == 'pin') {
       await pin(e);
+      return;
+    }
+    if (mode == 'pinUp' || mode == 'pinDown') {
+      final index = favorites.indexOf(e.id);
+      final next = index + (mode == 'pinUp' ? -1 : 1);
+      if (index >= 0 && next >= 0 && next < favorites.length) {
+        await reorderPin(e.id, favorites[next]);
+      }
+      return;
+    }
+    if (mode == 'run' && e.id == 'tray') {
+      setState(() {
+        menu = false;
+        tray = true;
+      });
       return;
     }
     if (mode == 'run' && e.id == 'aiActions') {
@@ -842,16 +948,21 @@ class _PaletteState extends State<PaletteScreen> {
     }
     navigating = true;
     setState(() => selected = (selected + d) % items.length);
+    revealSelection();
+  }
+
+  void revealSelection() {
     if (!scroll.hasClients) return;
     final p = scroll.position;
+    final top = topOf(selected);
     scroll.jumpTo(
       p.pixels
           .clamp(
-            ((selected + 1) * rowHeight + 4 - p.viewportDimension).clamp(
+            (top + rowExtent(selected) + 4 - p.viewportDimension).clamp(
               0.0,
-              selected * rowHeight,
+              top,
             ),
-            selected * rowHeight,
+            top,
           )
           .clamp(0.0, p.maxScrollExtent),
     );
@@ -1192,7 +1303,11 @@ class _PaletteState extends State<PaletteScreen> {
     final label = category(e);
     final ui = OmsTheme(c);
     const radius = OmsTheme.controlRadius;
-    return Semantics(
+    final pinned =
+        home &&
+        !layout.hidden.contains(LauncherSection.pinned) &&
+        favorites.contains(e.id);
+    Widget contents(bool dropTarget) => Semantics(
       selected: active,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 1),
@@ -1200,7 +1315,11 @@ class _PaletteState extends State<PaletteScreen> {
           animationDuration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
               : const Duration(milliseconds: 85),
-          color: active ? ui.selected : Colors.transparent,
+          color: dropTarget
+              ? c.accent.withValues(alpha: .26)
+              : active
+              ? ui.selected
+              : Colors.transparent,
           borderRadius: radius,
           child: InkWell(
             borderRadius: radius,
@@ -1273,6 +1392,50 @@ class _PaletteState extends State<PaletteScreen> {
                     ),
                     onPressed: () => pin(e),
                   ),
+                if (pinned)
+                  Draggable<String>(
+                    key: ValueKey('launcher-grip:${e.id}'),
+                    data: e.id,
+                    maxSimultaneousDrags: savingPins ? 0 : 1,
+                    feedback: Material(
+                      color: ui.selected,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: OmsTheme.controlRadius,
+                        side: BorderSide(color: c.accent),
+                      ),
+                      child: SizedBox(
+                        width: 218,
+                        child: Padding(
+                          padding: OmsTheme.compactInsets,
+                          child: Text(
+                            e.title,
+                            style: TextStyle(color: c.text),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ),
+                    child: Tooltip(
+                      message: tr(
+                        'Перетащить закрепление',
+                        'Drag to reorder pin',
+                        'Перетягніть закріплення',
+                      ),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.grab,
+                        child: SizedBox(
+                          width: 26,
+                          height: 34,
+                          child: Icon(
+                            Icons.drag_indicator_rounded,
+                            size: 17,
+                            color: c.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 const SizedBox(width: 12),
                 Text(
                   label,
@@ -1289,7 +1452,45 @@ class _PaletteState extends State<PaletteScreen> {
         ),
       ),
     );
+    if (!pinned) return contents(false);
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (details) =>
+          !savingPins &&
+          details.data != e.id &&
+          favorites.contains(details.data),
+      onAcceptWithDetails: (details) =>
+          unawaited(reorderPin(details.data, e.id)),
+      builder: (_, candidates, _) => contents(candidates.isNotEmpty),
+    );
   }
+
+  Widget homeRow(int i) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (homeHeadings[i] case final section?)
+        SizedBox(
+          height: headingHeight,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Semantics(
+                header: true,
+                child: Text(
+                  launcherSectionLabel(section),
+                  style: TextStyle(
+                    color: c.muted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      SizedBox(height: rowHeight, child: row(items[i], i)),
+    ],
+  );
 
   Widget calculation(LauncherEntry e) {
     final source = math.ratesDate == null ? null : detail[e.id];
@@ -1549,6 +1750,8 @@ class _PaletteState extends State<PaletteScreen> {
               onSelected: (v) {
                 if (v == 'settings') {
                   manage(true);
+                } else if (v == 'home') {
+                  setState(() => homeEditor = true);
                 } else if (v == 'saved' || v == 'ai') {
                   openPanel(v);
                 } else if (v == 'preview') {
@@ -1561,6 +1764,11 @@ class _PaletteState extends State<PaletteScreen> {
               itemBuilder: (_) => [
                 for (final r in {
                   'settings': '$manageTitle  Ctrl+,',
+                  'home': tr(
+                    'Настроить главную',
+                    'Customize home',
+                    'Налаштувати головну',
+                  ),
                   'saved':
                       tr('Сохранённые', 'Saved searches', 'Збережені') +
                       '  Ctrl+D',
@@ -1591,14 +1799,8 @@ class _PaletteState extends State<PaletteScreen> {
         ? tr('Файлы и папки', 'Files and folders', 'Файли й папки')
         : q.isNotEmpty
         ? tr('Результаты', 'Results', 'Результати')
-        : items.isNotEmpty && favorites.contains(items.first.id)
-        ? tr(
-            'Закреплённые и недавние',
-            'Pinned & recent',
-            'Закріплені та останні',
-          )
-        : host.recent.isNotEmpty
-        ? tr('Недавние', 'Recent', 'Нещодавні')
+        : home
+        ? tr('Главная', 'Home', 'Головна')
         : tr('Быстрый доступ', 'Quick access', 'Швидкий доступ');
     return SizedBox(
       height: 33,
@@ -1650,13 +1852,13 @@ class _PaletteState extends State<PaletteScreen> {
                   onPressed: () =>
                       execute(builtins.firstWhere((e) => e.id == id)),
                 ),
-            if (!narrow && q.isEmpty && !fileMode)
+            if (layout.services && !narrow && q.isEmpty && !fileMode)
               IconButton(
                 tooltip: 'Telegram',
                 icon: Icon(Icons.send_rounded, color: c.accent, size: 16),
                 onPressed: () => setState(() => tg = true),
               ),
-            if (!narrow && q.isEmpty && !fileMode)
+            if (layout.services && !narrow && q.isEmpty && !fileMode)
               for (final part in GooglePart.values)
                 TextButton(
                   style: TextButton.styleFrom(
@@ -1718,7 +1920,7 @@ class _PaletteState extends State<PaletteScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Row(
         children: [
-          if (attached && q.isEmpty && !fileMode && !menu) ...[
+          if ((attached || !layout.desktop) && home && !menu) ...[
             for (final id in ['tray', 'preferences'])
               IconButton(
                 tooltip: builtins.firstWhere((e) => e.id == id).title,
@@ -2026,6 +2228,8 @@ class _PaletteState extends State<PaletteScreen> {
   Widget build(BuildContext context) {
     if (attached &&
         (switcher ||
+            tray ||
+            homeEditor ||
             tg ||
             google != null ||
             panel != null ||
@@ -2043,6 +2247,8 @@ class _PaletteState extends State<PaletteScreen> {
         !attached &&
         !preview &&
         !managing &&
+        !homeEditor &&
+        !tray &&
         !switcher &&
         !tg &&
         google == null &&
@@ -2061,6 +2267,45 @@ class _PaletteState extends State<PaletteScreen> {
       'Customize Launcher',
       'Налаштувати пошук',
     );
+    if (homeEditor) {
+      return LauncherHomeEditor(
+        layout: layout,
+        colors: c,
+        save: saveHome,
+        close: () {
+          setState(() => homeEditor = false);
+          focus();
+        },
+      );
+    }
+    if (tray) {
+      return LauncherTray(
+        colors: c,
+        scan: () => _api.invokeMethod<Object?>('trayApps'),
+        power: () async =>
+            SystemSignal.parse(await _api.invokeMethod<Object?>('trayBattery')),
+        open: (key) async {
+          try {
+            await _window.invokeMethod<void>('allowParentForeground');
+          } on MissingPluginException {
+            // Embedded and test launchers already share the window process.
+          }
+          final ok = await _api.invokeMethod<bool>('trayAppOpen', key) ?? false;
+          if (ok && mounted) await widget.close();
+          return ok;
+        },
+        system: (id) async {
+          if (id == 'tray') await widget.close();
+          final ok = await host.launch(id);
+          if (ok && mounted && id != 'tray') await widget.close();
+          return ok;
+        },
+        close: () {
+          setState(() => tray = false);
+          focus();
+        },
+      );
+    }
     if (switcher)
       return WindowSwitcher(c, () {
         setState(() => switcher = false);
@@ -2161,18 +2406,36 @@ class _PaletteState extends State<PaletteScreen> {
               children: [
                 header(tiny, manageTitle),
                 Divider(height: 1, color: line),
-                if (!attached) sectionLabel(tiny, singleCalculation),
+                if (!attached && (!home || layout.services))
+                  sectionLabel(tiny, singleCalculation),
                 Expanded(
                   child: Row(
                     children: [
                       Expanded(
                         child: items.isEmpty
-                            ? emptyResults()
+                            ? home
+                                  ? Center(
+                                      child: TextButton.icon(
+                                        onPressed: () =>
+                                            setState(() => homeEditor = true),
+                                        icon: const Icon(
+                                          Icons.dashboard_customize_outlined,
+                                        ),
+                                        label: Text(
+                                          tr(
+                                            'Настроить главную',
+                                            'Customize home',
+                                            'Налаштувати головну',
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : emptyResults()
                             : singleCalculation
                             ? calculation(e!)
                             : ListView.builder(
                                 controller: scroll,
-                                itemExtent: rowHeight,
+                                itemExtentBuilder: (i, _) => rowExtent(i),
                                 scrollCacheExtent:
                                     const ScrollCacheExtent.pixels(88),
                                 padding: const EdgeInsets.symmetric(
@@ -2180,10 +2443,11 @@ class _PaletteState extends State<PaletteScreen> {
                                   vertical: 2,
                                 ),
                                 itemCount: items.length,
-                                itemBuilder: (_, i) => row(items[i], i),
+                                itemBuilder: (_, i) => homeRow(i),
                               ),
                       ),
-                      if (!preview &&
+                      if (layout.desktop &&
+                          !preview &&
                           !fileMode &&
                           q.isEmpty &&
                           filter == 'all' &&
