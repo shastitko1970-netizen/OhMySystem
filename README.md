@@ -33,6 +33,12 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.7.0-alpha.4 · Preview**
+
+- Select text and press **Ctrl+Alt+Shift+Space** to dictate a context action. Use **Stop and run** to see the result in Launcher, or stop and edit the recognized command first. Choose **Copy result** when you want to use it elsewhere.
+- Use local commands such as **uppercase**, **lowercase** and **make a list**, or send a text task through the ChatGPT account connected to Codex. If an app does not expose a selection, paste the source into **Context action**.
+- Choose **Web · Aside** or **History · Aside** to search through the installed CLI. These modes use the query field. They require a working Aside connection and history search uses its configured history access.
+
 **0.7.0-alpha.3 · Preview**
 
 - Pin apps from search results with **Ctrl+K**. On the home screen, drag a pin by its handle or use **Ctrl+K → Move up / Move down**. The order is shared by both Launcher layouts.

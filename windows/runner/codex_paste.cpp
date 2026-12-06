@@ -4,6 +4,7 @@
 #include <initializer_list>
 #include <uiautomation.h>
 #include <wrl/client.h>
+#include "utils.h"
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -56,6 +57,36 @@ bool NoModifiers() {
 }  // namespace
 
 bool IsCodexWindow(HWND window) { return IsCodex(window); }
+
+std::string ReadSelectedText(HWND foreground) {
+  if (!foreground || GetForegroundWindow() != foreground) return {};
+  ComPtr<IUIAutomation2> ui;
+  if (FAILED(CoCreateInstance(CLSID_CUIAutomation8, nullptr, CLSCTX_INPROC_SERVER,
+                             IID_PPV_ARGS(&ui)))) return {};
+  ui->put_ConnectionTimeout(500);
+  ui->put_TransactionTimeout(650);
+  ComPtr<IUIAutomationElement> focused;
+  BOOL password = TRUE;
+  ComPtr<IUIAutomationTextPattern> text;
+  ComPtr<IUIAutomationTextRangeArray> ranges;
+  ComPtr<IUIAutomationTextRange> range;
+  int count = 0;
+  if (FAILED(ui->GetFocusedElement(&focused)) || !focused ||
+      FAILED(focused->get_CurrentIsPassword(&password)) || password ||
+      FAILED(focused->GetCurrentPatternAs(UIA_TextPatternId, IID_PPV_ARGS(&text))) ||
+      !text || FAILED(text->GetSelection(&ranges)) || !ranges ||
+      FAILED(ranges->get_Length(&count)) || count != 1 ||
+      FAILED(ranges->GetElement(0, &range)) || !range ||
+      GetForegroundWindow() != foreground) return {};
+  BSTR raw = nullptr;
+  const HRESULT read = range->GetText(16001, &raw);
+  const auto selected = SUCCEEDED(read) && raw && SysStringLen(raw) <= 16000 &&
+                                GetForegroundWindow() == foreground
+                            ? Utf8FromUtf16(raw)
+                            : std::string{};
+  SysFreeString(raw);
+  return selected;
+}
 
 bool PasteIntoCodex(HWND owner, DWORD sequence) {
   HWND target = nullptr;

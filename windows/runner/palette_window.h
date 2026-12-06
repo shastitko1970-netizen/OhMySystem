@@ -21,6 +21,7 @@ class PaletteWindow {
   bool ready_ = false;
   bool shown_ = false;
   bool pending_ = false;
+  static constexpr UINT kCheckFocus = WM_APP + 1;
   std::unique_ptr<flutter::FlutterViewController> view_;
   std::unique_ptr<Channel> bridge_;
   static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -28,8 +29,19 @@ class PaletteWindow {
       reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCT*>(l)->lpCreateParams));
     auto* self = reinterpret_cast<PaletteWindow*>(GetWindowLongPtr(h, GWLP_USERDATA));
     if (self) {
-      if (m == WM_CLOSE || (m == WM_ACTIVATE && LOWORD(w)==WA_INACTIVE && self->shown_)) {
-        self->Hide(m == WM_CLOSE);
+      if (m == WM_CLOSE) {
+        self->Hide(true);
+        return 0;
+      }
+      if (m == WM_ACTIVATE && LOWORD(w) == WA_INACTIVE && self->shown_)
+        PostMessageW(h, kCheckFocus, 0, 0);
+      if (m == kCheckFocus) {
+        // SetWindowRgn and the child view can emit intermediate activation
+        // changes while the attached Launcher opens a full-size panel.
+        const HWND foreground = GetForegroundWindow();
+        if (self->shown_ && foreground && foreground != h &&
+            GetAncestor(foreground, GA_ROOTOWNER) != h)
+          self->Hide(false);
         return 0;
       }
       if (m == WM_SETFOCUS && self->child_) SetFocus(self->child_);
@@ -73,7 +85,8 @@ class PaletteWindow {
     const int lip=MulDiv(13,dpi,96);
     auto region=attached_ ? OmsEdge(lip,w-2*lip,h,dpi/96.,lip) : CreateRoundRectRgn(0,0,w+1,h+1,corner,corner);
     if (!SetWindowRgn(window_,region,TRUE)) DeleteObject(region);
-    if(child_) MoveWindow(child_,0,0,w,h,TRUE);
+    if (child_) SetWindowPos(child_, nullptr, 0, 0, w, h,
+                            SWP_NOACTIVATE | SWP_NOZORDER);
   }
  public:
   ~PaletteWindow() {
@@ -129,9 +142,12 @@ class PaletteWindow {
           }
         }
         else if(call.method_name()=="toggle") {
-          if(active()) Hide(true);
+          const auto* args = std::get_if<flutter::EncodableList>(call.arguments());
+          const bool context = args && args->size() > 13 &&
+                               std::holds_alternative<std::string>(args->at(12));
+          if(active() && !context) Hide(true);
           else {
-            if (const auto* args = std::get_if<flutter::EncodableList>(call.arguments()); args && args->size() > 4) {
+            if (args && args->size() > 4) {
               attached_=args->size()>8 && std::get_if<bool>(&args->at(7)) && std::get<bool>(args->at(7));
               if (const auto* preset = std::get_if<int>(&args->at(4))) size_index_ = *preset;
               if (args->size() > 12) {
@@ -139,7 +155,7 @@ class PaletteWindow {
                   parent_pid_ = static_cast<DWORD>(*pid);
               }
             }
-            previous_=GetForegroundWindow();
+            if (!active()) previous_=GetForegroundWindow();
             Place();
             pending_=true;
             bridge_->InvokeMethod("present",std::make_unique<Value>(*call.arguments()));

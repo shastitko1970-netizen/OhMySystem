@@ -8,13 +8,14 @@ import 'launcher.dart';
 import 'connections.dart';
 import 'launcher_custom.dart';
 import 'launcher_layout.dart';
+import 'aside_cli.dart';
 import 'palette.dart';
 import 'palette_process.dart';
 import 'agents.dart';
 import 'l10n.dart';
 
 import 'dart:async';
-import 'dart:io' show Process, Platform, File, pid;
+import 'dart:io' show Process, Platform, pid;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -541,20 +542,13 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       return true;
     }
     if (call.method == 'asideSearch') {
-      final query = (call.arguments as String).trim();
-      if (query.isEmpty || query.length > 400) return false;
-      final url = Uri.https('www.google.com', '/search', {
-        'q': query,
-      }).toString().replaceAll("'", '%27');
-      final exe = File(
-        '${Platform.environment["LOCALAPPDATA"]}/Aside/CLI/current/aside.exe',
-      );
-      if (!await exe.exists()) return false;
-      final r = await Process.run(exe.path, [
-        'repl',
-        'await openTab("$url")',
-      ], runInShell: false).timeout(const Duration(seconds: 20));
-      return r.exitCode == 0;
+      return const AsideCli().search((call.arguments as String).trim());
+    }
+    if (call.method == 'asideHistory') {
+      return (await const AsideCli().history(call.arguments as String))
+          .characters
+          .take(8000)
+          .toString();
     }
     if (call.method == 'favorites') {
       final items = (call.arguments as List)
@@ -658,7 +652,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   late final detached = PaletteProcess(handlePalette);
-  Future<void> openLauncher({bool pick = false, bool? attached}) async {
+  Future<void> openLauncher({
+    bool pick = false,
+    bool? attached,
+    String? voiceSelection,
+  }) async {
     if (!pick) {
       try {
         final shown = await Desktop.channel.invokeMethod<bool>('palette', 0);
@@ -685,6 +683,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                       : tr('Не запущен', 'Not running', 'Не запущено')),
             prefs.launcherLayout.toJson(),
             pid,
+            voiceSelection,
           ]);
         if (shown == true) return;
       } on Exception {
@@ -1526,7 +1525,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       unawaited(telegram.start());
     unawaited(startReminders());
     unawaited(notionSync.start());
-    launcher.start(prefs, openLauncher);
+    launcher.start(
+      prefs,
+      openLauncher,
+      onVoiceAction: (selection) =>
+          openLauncher(attached: false, voiceSelection: selection),
+    );
     if (prefs.launcherReady) detached.keepReady(true);
 
     voice.onEscape = () {

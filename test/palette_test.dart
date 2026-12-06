@@ -36,6 +36,7 @@ class _Harness {
   final calls = <MethodCall>[];
   final copies = <String>[];
   final blocked = Completer<List<Object>>();
+  final transcript = Completer<String>();
   int closes = 0;
   List<String> callsFor(String name) => calls
       .where((call) => call.method == name)
@@ -48,6 +49,7 @@ class _Harness {
     double width = 680,
     List<String> favorites = const [],
     LauncherLayout layout = const LauncherLayout(),
+    String? voiceSelection,
   }) async {
     uiLanguage = language;
     final m = t.binding.defaultBinaryMessenger;
@@ -90,6 +92,13 @@ class _Harness {
           return [
             ['42/1', 'Example background app', Uint8List(0)],
           ];
+        case 'voiceQuery':
+          return transcript.future;
+        case 'stopQuery':
+          transcript.complete('uppercase');
+          return true;
+        case 'asideHistory':
+          return 'Example page · reference';
         case 'files':
           if (call.arguments == 'oldquery') return blocked.future;
           if (call.arguments == 'paper')
@@ -143,6 +152,7 @@ class _Harness {
           phoneCard: phoneCard,
           favorites: favorites,
           layout: layout,
+          voiceSelection: voiceSelection,
           phoneReader: () async => [
             (name: 'Test Android', seen: DateTime(2026, 12, 2, 0, 12)),
           ],
@@ -159,6 +169,7 @@ class _Harness {
       ),
     );
     await t.pumpAndSettle();
+    if (voiceSelection != null) return;
     expect(
       t.widget<TextField>(find.byType(TextField)).focusNode!.hasPrimaryFocus,
       isTrue,
@@ -262,6 +273,39 @@ void main() {
     await t.pumpAndSettle();
     expect(h.callsFor('launch'), ['tray']);
     expect(h.closes, 1);
+  });
+
+  testWidgets('Voice selection opens the mic and runs a local command', (
+    t,
+  ) async {
+    final h = _Harness(t);
+    await h.start(width: 816, voiceSelection: 'Example draft');
+    expect(h.callsFor('voiceQuery'), ['null']);
+    expect(h.copies, isEmpty);
+    await t.tap(find.text('Stop and run · ChatGPT if needed'));
+    await t.pumpAndSettle();
+    expect(find.text('EXAMPLE DRAFT'), findsOneWidget);
+    expect(find.text('Example draft'), findsOneWidget);
+    expect(h.copies, isEmpty);
+    await t.tap(find.text('Copy result'));
+    expect(h.copies, ['EXAMPLE DRAFT']);
+  });
+
+  testWidgets('Aside history receives the explicit query only', (t) async {
+    final h = _Harness(t);
+    await h.start(width: 816, voiceSelection: '');
+    expect(h.callsFor('voiceQuery'), isEmpty);
+    await t.enterText(find.byType(TextField).first, 'Private draft');
+    await t.tap(find.text('History · Aside'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'example reference');
+    await t.pump();
+    expect(h.callsFor('asideHistory'), isEmpty);
+    await t.tap(find.text('Search with Aside'));
+    await t.pumpAndSettle();
+    expect(h.callsFor('asideHistory'), ['example reference']);
+    expect(find.text('Example page · reference'), findsOneWidget);
+    expect(h.copies, isEmpty);
   });
   test('tray search works in English, Russian and Ukrainian', () {
     for (final q in [

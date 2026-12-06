@@ -3,6 +3,7 @@ import 'command_studio.dart';
 import 'ai_actions.dart';
 import 'telegram_panel.dart';
 import 'ai_panel.dart';
+import 'context_actions.dart';
 import 'google_search.dart';
 import 'google_api.dart';
 
@@ -105,6 +106,7 @@ class _HostState extends State<_Host> {
           focusDeadline: args.length > 10 ? args[8] as int? : null,
           focusStatus: args.length > 10 ? args[9] as String : '',
           layout: LauncherLayout.read(args.length > 11 ? args[10] : null),
+          voiceSelection: args.length > 13 ? args[12] as String? : null,
           hasTask: args[2],
           close: () => _window.invokeMethod<void>('hide'),
         ),
@@ -156,10 +158,12 @@ class PaletteScreen extends StatefulWidget {
     this.phoneReader = readLinkedPhones,
     this.focusDeadline,
     this.focusStatus = '',
+    this.voiceSelection,
     required this.colors,
     required this.close,
   });
   final bool attached;
+  final String? voiceSelection;
   final LauncherController controller;
   final LauncherCustom custom;
   final CalculatorService calculator;
@@ -427,6 +431,7 @@ class _PaletteState extends State<PaletteScreen> {
   GooglePart? google;
   bool preview = false;
   String? panel, source;
+  bool startContextMic = false;
   void openPanel(String kind, [String? value]) => setState(() {
     menu = false;
     panel = kind;
@@ -471,6 +476,11 @@ class _PaletteState extends State<PaletteScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.voiceSelection != null) {
+      panel = 'context';
+      source = widget.voiceSelection;
+      startContextMic = widget.voiceSelection!.trim().isNotEmpty;
+    }
     items = [];
     if (widget.focusDeadline != null) {
       focusTick = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -541,6 +551,17 @@ class _PaletteState extends State<PaletteScreen> {
                 Icons.auto_awesome_outlined,
                 CommandGroup.island,
                 'ai actions chatgpt gpt ии действия с текстом перевод спросить ші дії переклад',
+              ),
+              LauncherEntry(
+                'contextActions',
+                tr(
+                  'Команда над текстом',
+                  'Context action',
+                  'Команда над текстом',
+                ),
+                Icons.record_voice_over_outlined,
+                CommandGroup.island,
+                'voice selection aside history диктовка выделение голос виділення',
               ),
               ...recipes,
               LauncherEntry(
@@ -831,6 +852,10 @@ class _PaletteState extends State<PaletteScreen> {
         menu = false;
         tray = true;
       });
+      return;
+    }
+    if (mode == 'run' && e.id == 'contextActions') {
+      openPanel('context', '');
       return;
     }
     if (mode == 'run' && e.id == 'aiActions') {
@@ -1752,8 +1777,8 @@ class _PaletteState extends State<PaletteScreen> {
                   manage(true);
                 } else if (v == 'home') {
                   setState(() => homeEditor = true);
-                } else if (v == 'saved' || v == 'ai') {
-                  openPanel(v);
+                } else if (v == 'saved' || v == 'ai' || v == 'context') {
+                  openPanel(v, v == 'context' ? '' : null);
                 } else if (v == 'preview') {
                   setState(() => preview = !preview);
                   focus();
@@ -1774,6 +1799,11 @@ class _PaletteState extends State<PaletteScreen> {
                       '  Ctrl+D',
                   'preview': tr('Просмотр', 'Preview', 'Перегляд') + '  Ctrl+P',
                   'ai': 'AI Actions  Ctrl+J',
+                  'context': tr(
+                    'Команда над текстом',
+                    'Context action',
+                    'Команда над текстом',
+                  ),
                   'all': tr('Все', 'All', 'Усі'),
                   'app': tr('Приложения', 'Apps', 'Програми'),
                   'commands': tr('Команды', 'Commands', 'Команди'),
@@ -2341,6 +2371,31 @@ class _PaletteState extends State<PaletteScreen> {
           google = null;
           studio('', v);
         },
+      );
+    if (panel == 'context')
+      return ContextActions(
+        colors: c,
+        selection: source ?? '',
+        autoRecord: startContextMic,
+        close: () {
+          setState(() {
+            panel = null;
+            source = null;
+            startContextMic = false;
+          });
+          focus();
+        },
+        record: () => _api.invokeMethod<String>('voiceQuery'),
+        stop: () async {
+          await _api.invokeMethod<bool>('stopQuery');
+        },
+        cancel: () async {
+          await _api.invokeMethod<bool>('cancelQuery');
+        },
+        web: (value) async =>
+            await _api.invokeMethod<bool>('asideSearch', value) ?? false,
+        history: (value) async =>
+            await _api.invokeMethod<String>('asideHistory', value) ?? '',
       );
     if (panel == 'studio')
       return CommandStudio(

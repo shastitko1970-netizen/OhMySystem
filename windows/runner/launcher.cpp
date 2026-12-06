@@ -1,4 +1,5 @@
 #include "launcher.h"
+#include "codex_paste.h"
 #include "tray_popup.h"
 #include "launcher_keys.h"
 #include "launcher_shell.h"
@@ -33,12 +34,14 @@ using List = flutter::EncodableList;
 using Map = flutter::EncodableMap;
 using Reply = std::unique_ptr<flutter::MethodResult<Value>>;
 constexpr int kShortcut = 0x4c0;
+constexpr int kVoiceAction = 0x4c1;
 constexpr UINT kLoaded = WM_APP + 101;
 constexpr UINT kOpen = WM_APP + 102;
 constexpr UINT kCopilot = WM_APP + 103;
 constexpr UINT kIcon = WM_APP + 104;
 constexpr UINT kFiles = WM_APP + 105;
 constexpr UINT kTrayApps = WM_APP + 106;
+constexpr UINT kSelectionReady = WM_APP + 107;
 using Bytes = std::vector<uint8_t>;
 
 struct App {
@@ -130,7 +133,23 @@ struct Mailbox {
     Bytes icon;
   };
   std::vector<TrayEntry> tray;
+  bool selecting = false;
+  HWND selection_origin = nullptr;
+  std::string selection;
 };
+
+void ReadSelection(std::shared_ptr<Mailbox> box, HWND origin) {
+  std::string selection;
+  if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
+    selection = ReadSelectedText(origin);
+    CoUninitialize();
+  }
+  std::lock_guard lock(box->mutex);
+  if (!box->owner) return;
+  box->selection_origin = origin;
+  box->selection = std::move(selection);
+  if (!PostMessageW(box->owner, kSelectionReady, 0, 0)) box->selecting = false;
+}
 
 void ReadTray(std::shared_ptr<Mailbox> box) {
   std::vector<Mailbox::TrayEntry> rows;
@@ -359,7 +378,7 @@ struct Launcher::State {
   Reply file_reply;
   Reply tray_reply;
   std::map<std::string, launcher::tray::App> tray_apps;
-  bool scanning = false, shortcut = false, closing = false;
+  bool scanning = false, shortcut = false, voice_action = false, closing = false;
   ULONGLONG loaded = 0;
   bool use_win = false, copilot_ready = false;
   std::string copilot;
@@ -502,6 +521,9 @@ struct Launcher::State {
           shortcut = RegisterHotKey(owner, kShortcut, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
                                     'L') != FALSE;
         }
+        if (!voice_action)
+          voice_action = RegisterHotKey(owner, kVoiceAction,
+              MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, VK_SPACE) != FALSE;
         use_win = *win;
         copilot = *id;
         UpdateHook();
@@ -584,7 +606,8 @@ struct Launcher::State {
 
   Value Status() const {
     return Value(List{Value(shortcut), Value(!use_win || hook != nullptr),
-                      Value(copilot.empty() || (copilot_ready && hook))});
+                      Value(copilot.empty() || (copilot_ready && hook)),
+                      Value(voice_action)});
   }
 
   void FinishConfiguration() {
@@ -739,6 +762,7 @@ void Launcher::Shutdown() {
   s.closing = true;
   s.UpdateHook();
   if (s.shortcut) UnregisterHotKey(s.owner, kShortcut);
+  if (s.voice_action) UnregisterHotKey(s.owner, kVoiceAction);
   {
     std::lock_guard lock(s.mailbox->mutex);
     s.mailbox->owner = nullptr;
@@ -768,6 +792,28 @@ bool Launcher::HandleMessage(UINT message, WPARAM wparam) {
     s.DeliverFiles(wparam);
   } else if (message == kTrayApps) {
     s.DeliverTray();
+  } else if (message == WM_HOTKEY && wparam == kVoiceAction && s.voice_action) {
+    if (!s.prepare()) return true;
+    const HWND origin = GetForegroundWindow();
+    std::lock_guard lock(s.mailbox->mutex);
+    if (s.mailbox->selecting) return true;
+    try {
+      s.mailbox->selecting = true;
+      std::thread(ReadSelection, s.mailbox, origin).detach();
+    } catch (...) {
+      s.mailbox->selecting = false;
+    }
+  } else if (message == kSelectionReady) {
+    std::string selected;
+    HWND origin = nullptr;
+    {
+      std::lock_guard lock(s.mailbox->mutex);
+      s.mailbox->selecting = false;
+      origin = s.mailbox->selection_origin;
+      selected.swap(s.mailbox->selection);
+    }
+    if (origin && GetForegroundWindow() == origin && s.prepare())
+      s.channel.InvokeMethod("voiceAction", std::make_unique<Value>(selected));
   } else if ((message == WM_HOTKEY && wparam == kShortcut && s.shortcut) ||
              (message == kOpen && s.use_win)) {
     Open();

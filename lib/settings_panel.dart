@@ -1130,6 +1130,19 @@ class _SettingsState extends State<SettingsPanel> {
       caption(tr('Размер окна Launcher','Launcher size','Розмір вікна Launcher')),
       variants([0,1,2],prefs.launcherSize,(v)=>widget.change(prefs.copyWith(launcherSize:v)),(v)=>['696 × 456','816 × 540','960 × 640'][v]),
       toggle(tr('Телефон в Launcher','Phone in Launcher','Телефон у Launcher'),prefs.phoneCard,()=>widget.change(prefs.copyWith(phoneCard:!prefs.phoneCard)),icon:Icons.smartphone_rounded,sub:tr('Имя и последний контакт из локальных данных Phone Link. Bluetooth показывается отдельно.','Name and last contact from local Phone Link data. Bluetooth is separate.','Ім’я та останній контакт із локальних даних Phone Link. Bluetooth окремо.')),
+      caption(
+        launcher.voiceAction
+            ? tr(
+                'Команда над текстом · Ctrl+Alt+Shift+Space',
+                'Context action · Ctrl+Alt+Shift+Space',
+                'Команда над текстом · Ctrl+Alt+Shift+Space',
+              )
+            : tr(
+                'Сочетание для команды над текстом недоступно',
+                'Context action shortcut unavailable',
+                'Сполучення для команди над текстом недоступне',
+              ),
+      ),
     ];
   }
 

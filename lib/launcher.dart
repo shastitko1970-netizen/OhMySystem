@@ -624,6 +624,7 @@ class LauncherController extends ChangeNotifier {
   final recent = <String>[];
   final _icons = <String, Future<Uint8List?>>{};
   bool hotkey = false,
+      voiceAction = false,
       win = false,
       copilot = false,
       loading = false,
@@ -631,9 +632,16 @@ class LauncherController extends ChangeNotifier {
       _closed = false;
   int _revision = 0;
   DateTime? _loaded;
-  void start(IslandPreferences p, VoidCallback onOpen) {
+  void start(
+    IslandPreferences p,
+    VoidCallback onOpen, {
+    ValueChanged<String>? onVoiceAction,
+  }) {
     channel.setMethodCallHandler((call) async {
-      if (call.method == 'open' && !_closed) onOpen();
+      if (_closed) return;
+      if (call.method == 'open') onOpen();
+      if (call.method == 'voiceAction' && call.arguments is String)
+        onVoiceAction?.call(call.arguments as String);
     });
     unawaited(configure(p));
     if (p.copilotApp.isNotEmpty) unawaited(refresh());
@@ -654,6 +662,7 @@ class LauncherController extends ChangeNotifier {
     hotkey = result?.elementAtOrNull(0) ?? false;
     win = result?.elementAtOrNull(1) ?? false;
     copilot = result?.elementAtOrNull(2) ?? false;
+    voiceAction = result?.elementAtOrNull(3) ?? false;
     notifyListeners();
   }
 
