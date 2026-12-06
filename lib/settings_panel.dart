@@ -1,4 +1,5 @@
 import 'voice.dart';
+import 'oms_theme.dart';
 import 'google_panel.dart';
 import 'connections.dart';
 import 'codex_thread.dart' show openCodexWebLink;
@@ -121,24 +122,21 @@ class _SettingsState extends State<SettingsPanel> {
     padding: const EdgeInsets.symmetric(vertical: 7),
     child: txt(text, color: c.muted, size: 12, lines: 5),
   );
+  OmsTheme get ui => OmsTheme(c);
   Widget button(String label, VoidCallback? action, {bool selected = false}) =>
-      TextButton(
-        style: TextButton.styleFrom(
-          backgroundColor: selected ? c.accent.withValues(alpha: .16) : c.panel,
-          minimumSize: const Size(32, 32),
-          padding: const EdgeInsets.symmetric(horizontal: 11),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        onPressed: action,
-        child: txt(
-          label,
-          color: action == null
-              ? c.muted
-              : selected
-              ? c.accent
-              : c.text,
-          bold: true,
-          size: 12,
+      Semantics(
+        selected: selected,
+        child: TextButton(
+          style: ui.choice(selected).copyWith(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: action,
+          child: Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+          ),
         ),
       );
   Widget row(
@@ -151,17 +149,21 @@ class _SettingsState extends State<SettingsPanel> {
   }) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 2),
     child: Material(
-      color: c.panel.withValues(alpha: .72),
-      borderRadius: BorderRadius.circular(14),
+      color: ui.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: OmsTheme.cardRadius,
+        side: BorderSide(color: ui.line),
+      ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: OmsTheme.cardRadius,
+        overlayColor: ui.overlay(c.text),
         onTap: tap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 19, color: tint ?? c.accent),
+                Icon(icon, size: 19, color: tint ?? c.muted),
                 const SizedBox(width: 11),
               ],
               Expanded(
@@ -1331,12 +1333,11 @@ class _SettingsState extends State<SettingsPanel> {
                                 child: Tooltip(
                                   message: s.$1,
                                   child: Material(
-                                    color: i == page
-                                        ? c.accent.withValues(alpha: .15)
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(13),
+                                    color: i == page ? ui.selected : Colors.transparent,
+                                    borderRadius: OmsTheme.controlRadius,
                                     child: InkWell(
-                                      borderRadius: BorderRadius.circular(13),
+                                      borderRadius: OmsTheme.controlRadius,
+                                      overlayColor: ui.overlay(c.text),
                                       onTap: () => setState(() {
                                         page = i;
                                         choosingMic = false;

@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <functional>
 #include <string>
 
@@ -23,9 +24,15 @@ class VoiceKeys {
  private:
   void EndHold();
   static LRESULT CALLBACK Mouse(int code, WPARAM wp, LPARAM lp);
+  static DWORD WINAPI MouseLoop(void* context);
   bool UpdateMouse();
+  void StopMouse();
   static thread_local VoiceKeys* mouse_owner_;
-  HHOOK mouse_hook_ = nullptr;
+  HANDLE mouse_thread_ = nullptr;
+  HANDLE mouse_stop_ = nullptr;
+  HANDLE mouse_ready_ = nullptr;
+  std::atomic<UINT> mouse_buttons_ = 0;
+  std::atomic<bool> mouse_installed_ = false;
   UINT voice_button_ = 0;
   UINT repeat_button_ = 0;
   HWND owner_;

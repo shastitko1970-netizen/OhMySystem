@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ai_actions.dart';
 import 'l10n.dart';
+import 'oms_theme.dart';
 import 'preferences.dart';
 
 class ActionPanel extends StatefulWidget {
@@ -380,15 +381,15 @@ class _Actions extends State<ActionPanel> {
           hintText: hint,
           hintStyle: TextStyle(color: c.muted),
           filled: true,
-          fillColor: c.text.withValues(alpha: .045),
+          fillColor: OmsTheme(c).field,
           contentPadding: const EdgeInsets.all(14),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide.none,
+            borderRadius: OmsTheme.controlRadius,
+            borderSide: BorderSide(color: OmsTheme(c).line),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: c.accent.withValues(alpha: .45)),
+            borderRadius: OmsTheme.controlRadius,
+            borderSide: BorderSide(color: c.accent),
           ),
         ),
       );
@@ -433,7 +434,8 @@ class _Actions extends State<ActionPanel> {
   );
   Widget studio(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < 580;
-    final line = c.text.withValues(alpha: .11);
+    final ui = OmsTheme(c);
+    final line = ui.line;
     final send =
         ready &&
         connected == true &&
@@ -587,11 +589,12 @@ class _Actions extends State<ActionPanel> {
                                 message: labels[i],
                                 child: Material(
                                   color: task == i
-                                      ? c.accent.withValues(alpha: .13)
+                                      ? ui.selected
                                       : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(9),
+                                  borderRadius: OmsTheme.controlRadius,
                                   child: InkWell(
-                                    borderRadius: BorderRadius.circular(9),
+                                    borderRadius: OmsTheme.controlRadius,
+                                    overlayColor: ui.overlay(c.text),
                                     onTap: busy || !ready
                                         ? null
                                         : () => setState(() => select(i)),
@@ -956,7 +959,7 @@ class _Actions extends State<ActionPanel> {
                     FilledButton(
                       style: FilledButton.styleFrom(
                         backgroundColor: c.accent,
-                        foregroundColor: c.background,
+                        foregroundColor: ui.onAccent,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(9),
                         ),

@@ -20,6 +20,7 @@ import 'launcher_math.dart';
 import 'launcher_custom.dart';
 import 'codex_thread.dart';
 import 'preferences.dart';
+import 'oms_theme.dart';
 import 'l10n.dart';
 
 const _window = MethodChannel('oms/palette');
@@ -44,11 +45,9 @@ class _HostState extends State<_Host> {
   final custom = LauncherCustom();
   final calculator = CalculatorService();
   // Keep this object stable when the warm process hides or presents a window.
-  late final theme = ThemeData(
-    brightness: Brightness.dark,
-    fontFamily: 'Segoe UI',
-    colorSchemeSeed: const Color(0xffa7efcd),
-  );
+  late final theme = const OmsTheme(IslandColors()).build();
+  ThemeData? presentTheme;
+  Map<String, int>? previousColors;
   // Only replace the ephemeral search page. Keep the navigator, theme and
   // locale delegates intact, but discard the query on every dismissal.
   final page = ValueNotifier<Widget?>(null);
@@ -78,22 +77,15 @@ class _HostState extends State<_Host> {
       final colors =
           IslandColors.fromJson(Map<String, dynamic>.from(args[3] as Map)) ??
           const IslandColors();
+      final serialized = colors.toJson();
+      if (previousColors == null ||
+          serialized.entries.any((e) => previousColors![e.key] != e.value)) {
+        previousColors = serialized;
+        presentTheme = OmsTheme(colors).build();
+      }
       unawaited(custom.load());
       page.value = Theme(
-        data: theme.copyWith(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: colors.accent,
-            brightness: ThemeData.estimateBrightnessForColor(colors.background),
-            primary: colors.accent,
-            onPrimary: colors.background,
-            surface: colors.panel,
-            onSurface: colors.text,
-          ),
-          textSelectionTheme: TextSelectionThemeData(
-            cursorColor: colors.accent,
-            selectionColor: colors.accent.withValues(alpha: .3),
-          ),
-        ),
+        data: presentTheme ?? theme,
         child: PaletteScreen(
           key: ValueKey(token),
           attached: args.length > 8 && args[7] == true,
@@ -1198,7 +1190,8 @@ class _PaletteState extends State<PaletteScreen> {
         ? '$phone · $phoneDetail'
         : detail[e.id] ?? custom.target(e.id);
     final label = category(e);
-    final radius = BorderRadius.circular(9);
+    final ui = OmsTheme(c);
+    const radius = OmsTheme.controlRadius;
     return Semantics(
       selected: active,
       child: Padding(
@@ -1207,14 +1200,12 @@ class _PaletteState extends State<PaletteScreen> {
           animationDuration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
               : const Duration(milliseconds: 85),
-          color: active
-              ? Color.alphaBlend(c.text.withValues(alpha: .135), c.background)
-              : Colors.transparent,
+          color: active ? ui.selected : Colors.transparent,
           borderRadius: radius,
           child: InkWell(
             borderRadius: radius,
             onTap: () => execute(e),
-            hoverColor: c.text.withValues(alpha: .055),
+            overlayColor: ui.overlay(c.text),
             mouseCursor: SystemMouseCursors.click,
             onSecondaryTap: () => showActions(i),
             child: Row(
@@ -1431,12 +1422,6 @@ class _PaletteState extends State<PaletteScreen> {
         padding: const EdgeInsets.only(left: 21, right: 10),
         child: Row(
           children: [
-            Icon(
-              Icons.search_rounded,
-              color: c.text.withValues(alpha: .82),
-              size: 24,
-            ),
-            const SizedBox(width: 12),
             Expanded(
               child: Focus(
                 onKeyEvent: key,
@@ -1471,8 +1456,16 @@ class _PaletteState extends State<PaletteScreen> {
                             'Search apps, files and commands…',
                             'Програми, файли, команди…',
                           ),
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      color: c.muted,
+                      size: 21,
+                    ),
+                    prefixIconConstraints: const BoxConstraints(
+                      minWidth: 38,
+                      minHeight: 30,
+                    ),
                     hintStyle: TextStyle(color: c.muted, letterSpacing: -.2),
-                    border: InputBorder.none,
                   ),
                 ),
               ),
@@ -1668,7 +1661,10 @@ class _PaletteState extends State<PaletteScreen> {
                 TextButton(
                   style: TextButton.styleFrom(
                     foregroundColor: c.muted,
-                    textStyle: const TextStyle(fontSize: 12),
+                    textStyle: const TextStyle(
+                      fontFamily: 'Segoe UI',
+                      fontSize: 12,
+                    ),
                     minimumSize: const Size(40, 28),
                   ),
                   onPressed: () => setState(() => google = part),
@@ -1933,13 +1929,15 @@ class _PaletteState extends State<PaletteScreen> {
   }
 
   Widget desktopRail() {
+    final ui = OmsTheme(c);
     final index = {for (final item in builtins) item.id: item};
     return Container(
       width: 235,
       margin: const EdgeInsets.fromLTRB(0, 2, 12, 12),
       decoration: BoxDecoration(
-        color: c.text.withValues(alpha: .045),
-        borderRadius: BorderRadius.circular(14),
+        color: ui.card,
+        border: Border.all(color: ui.line),
+        borderRadius: OmsTheme.cardRadius,
       ),
       child: ListView(
         padding: const EdgeInsets.all(8),
@@ -2057,7 +2055,7 @@ class _PaletteState extends State<PaletteScreen> {
       });
     }
     final e = current;
-    final line = c.text.withValues(alpha: .105);
+    final line = OmsTheme(c).line;
     final manageTitle = tr(
       'Настроить поиск',
       'Customize Launcher',

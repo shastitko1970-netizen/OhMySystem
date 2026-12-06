@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'media_panel.dart';
 import 'preferences.dart';
+import 'oms_theme.dart';
 
 /// A shortcut to an activity left running on another tab.
 class ActivityChip extends StatelessWidget {
@@ -28,11 +29,12 @@ class ActivityChip extends StatelessWidget {
     excludeSemantics: true,
     onTap: onTap,
     child: Material(
-      color: colors.accent.withValues(alpha: .10),
-      borderRadius: BorderRadius.circular(18),
+      color: OmsTheme(colors).selected,
+      borderRadius: OmsTheme.controlRadius,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: OmsTheme.controlRadius,
+        overlayColor: OmsTheme(colors).overlay(colors.text),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Center(
@@ -119,8 +121,8 @@ class MiniPlayer extends StatelessWidget {
         ? (position / duration).clamp(0.0, 1.0)
         : null;
     return Material(
-      color: compact ? Colors.transparent : colors.panel,
-      borderRadius: BorderRadius.circular(18),
+      color: compact ? Colors.transparent : OmsTheme(colors).card,
+      borderRadius: OmsTheme.cardRadius,
       child: Row(
         children: [
           Expanded(

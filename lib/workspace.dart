@@ -13,6 +13,7 @@ import 'clipboard_history.dart';
 import 'clipboard_panel.dart';
 import 'pocket.dart';
 import 'preferences.dart';
+import 'oms_theme.dart';
 import 'session_board.dart';
 
 class WorkspacePanel extends StatefulWidget {
@@ -274,8 +275,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                     height: 36,
                     padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(
-                      color: c.panel,
-                      borderRadius: BorderRadius.circular(18),
+                      color: OmsTheme(c).card,
+                      borderRadius: OmsTheme.cardRadius,
                     ),
                     child: Stack(
                       fit: StackFit.expand,
@@ -292,8 +293,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                             heightFactor: 1,
                             child: DecoratedBox(
                               decoration: BoxDecoration(
-                                color: c.accent.withValues(alpha: .16),
-                                borderRadius: BorderRadius.circular(15),
+                                color: OmsTheme(c).selected,
+                                borderRadius: OmsTheme.controlRadius,
                               ),
                             ),
                           ),
@@ -311,7 +312,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                                     selected: index == i,
                                     button: true,
                                     child: InkWell(
-                                      borderRadius: BorderRadius.circular(16),
+                                      borderRadius: OmsTheme.controlRadius,
+                                      overlayColor: OmsTheme(c).overlay(c.text),
                                       onTap: () => widget.section.value = i,
                                       child: FittedBox(
                                         fit: BoxFit.scaleDown,

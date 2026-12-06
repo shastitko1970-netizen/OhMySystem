@@ -33,6 +33,11 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.7.0-alpha.2 · Preview**
+
+- A shared black theme brings consistent surfaces, fields, buttons and selection states to the island, Launcher, settings and workspaces.
+- The mouse side-button listener runs on a dedicated Windows message thread, so the UI thread is no longer responsible for handling system mouse events.
+
 **0.7.0-alpha.1 · Preview**
 
 - Esc and the trash button share a confirmation before discarding dictation. If delivery fails, open **Review last dictation** in Launcher to recover the original or processed text.

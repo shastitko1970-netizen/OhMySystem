@@ -41,6 +41,7 @@ import 'activity_card.dart';
 import 'island_tabs.dart';
 import 'appearance.dart';
 import 'preferences.dart';
+import 'oms_theme.dart';
 import 'codex_events.dart';
 import 'desktop.dart';
 import 'focus_timer.dart';
@@ -89,11 +90,7 @@ class IslandApp extends StatelessWidget {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     supportedLocales: const [Locale('en'), Locale('uk'), Locale('ru')],
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      fontFamily: 'Segoe UI',
-      colorSchemeSeed: preferences.colors.accent,
-    ),
+    theme: OmsTheme(preferences.colors).build(),
     home: Island(
       events: events,
       activity: activity,
@@ -384,6 +381,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   late IslandPreferences prefs = widget.preferences;
+  late ThemeData surfaceTheme = OmsTheme(prefs.colors).build();
+  OmsTheme get ui => OmsTheme(prefs.colors);
   Color get accent => prefs.colors.accent;
   Color get muted => prefs.colors.muted;
   Color get ink => prefs.colors.text;
@@ -1112,6 +1111,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   late final voice = VoiceController(clips);
 
   void configure(IslandPreferences value) {
+    if (value.accent != prefs.accent ||
+        value.customColors != prefs.customColors) {
+      surfaceTheme = OmsTheme(value.colors).build();
+    }
     final batteryChanged =
         value.dropBattery != prefs.dropBattery ||
         value.dropInfo != prefs.dropInfo;
@@ -1903,7 +1906,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     VoidCallback action,
     Widget child, {
     Color? color,
-    double radius = 18,
+    double radius = 9,
     bool edge = false,
   }) => Semantics(
     button: true,
@@ -1917,7 +1920,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         statesController: edge ? compactStates : null,
         overlayColor: edge
             ? const WidgetStatePropertyAll(Colors.transparent)
-            : null,
+            : ui.overlay(ink),
         splashFactory: edge ? NoSplash.splashFactory : null,
         hoverColor: edge ? Colors.transparent : ink.withValues(alpha: 0.1),
         child: child,
@@ -2109,11 +2112,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             fontWeight: FontWeight.w600,
           ),
         ),
-      if (timer.running)
-        Text('${timer.label}  ', style: TextStyle(color: ink, fontSize: 12)),
+      if (timer.running) Text('${timer.label}  ', style: ui.readout()),
       if (tgCount > 0) ...[
         Icon(Icons.send_rounded, size: 12, color: accent),
-        Text(' $tgCount  ', style: TextStyle(color: ink, fontSize: 11)),
+        Text(' $tgCount  ', style: ui.readout(size: 11)),
       ],
       if (playing) ...[
         if (video)
@@ -2138,24 +2140,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           semanticsLabel: limit == null
               ? text
               : tr('Осталось $text', 'Remaining $text', 'Залишилося $text'),
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            fontFeatures: const [FontFeature.tabularFigures()],
-            color: ink.withValues(alpha: .87),
-          ),
+          style: ui.readout(),
         ),
       if (prefs.dropClock && (limit != null || timer.running || busy))
         Padding(
           padding: EdgeInsets.only(left: text.isEmpty ? 0 : 8),
-          child: Text(
-            clock,
-            style: TextStyle(
-              color: ink,
-              fontSize: 12,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
+          child: Text(clock, style: ui.readout()),
         ),
       if (battery != null) ...[
         const SizedBox(width: 8),
@@ -2165,7 +2155,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           '${battery.level}%',
           semanticsLabel:
               '${SystemKind.battery.label(english)} ${battery.level}%',
-          style: TextStyle(color: ink, fontSize: 11),
+          style: ui.readout(size: 11),
         ),
       ],
     ];
@@ -3177,8 +3167,9 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           child: Container(
             width: double.infinity,
             decoration: BoxDecoration(
-              color: prefs.colors.panel,
-              borderRadius: BorderRadius.circular(17),
+              color: ui.card,
+              border: Border.all(color: ui.line),
+              borderRadius: OmsTheme.cardRadius,
             ),
             padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 11),
             child: ClipRect(
@@ -3234,7 +3225,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   );
 
   @override
-  Widget build(BuildContext context) => Localizations.override(
+  Widget build(BuildContext context) =>
+      Theme(data: surfaceTheme, child: islandSurface(context));
+
+  Widget islandSurface(BuildContext context) => Localizations.override(
     context: context,
     locale: Locale(uiLanguage),
     child: ColoredBox(

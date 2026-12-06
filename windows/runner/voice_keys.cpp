@@ -75,7 +75,7 @@ LRESULT CALLBACK VoiceKeys::Mouse(int code, WPARAM wp, LPARAM lp) {
   auto* self = mouse_owner_;
   if (code == HC_ACTION && self && (wp == WM_XBUTTONDOWN || wp == WM_XBUTTONUP)) {
     const auto button = HIWORD(reinterpret_cast<MSLLHOOKSTRUCT*>(lp)->mouseData);
-    if (button && (button == self->voice_button_ || button == self->repeat_button_)) {
+    if (button && (button & self->mouse_buttons_.load(std::memory_order_relaxed))) {
       if (PostMessageW(self->owner_, kSideButton,
                        MAKEWPARAM(button, wp == WM_XBUTTONDOWN), 0)) return 1;
     }
@@ -83,19 +83,59 @@ LRESULT CALLBACK VoiceKeys::Mouse(int code, WPARAM wp, LPARAM lp) {
   return CallNextHookEx(nullptr, code, wp, lp);
 }
 
+DWORD WINAPI VoiceKeys::MouseLoop(void* context) {
+  auto* self = static_cast<VoiceKeys*>(context);
+  mouse_owner_ = self;
+  MSG message{};
+  PeekMessageW(&message, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+  const HHOOK hook = SetWindowsHookExW(WH_MOUSE_LL, Mouse, GetModuleHandleW(nullptr), 0);
+  self->mouse_installed_ = hook != nullptr;
+  SetEvent(self->mouse_ready_);
+  if (hook) {
+    // The hook's message pump stays available while Flutter's UI thread is busy.
+    while (MsgWaitForMultipleObjectsEx(1, &self->mouse_stop_, INFINITE,
+                                        QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0 + 1) {
+      while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+      }
+    }
+    UnhookWindowsHookEx(hook);
+  }
+  mouse_owner_ = nullptr;
+  return 0;
+}
+
+void VoiceKeys::StopMouse() {
+  if (mouse_thread_) {
+    SetEvent(mouse_stop_);
+    WaitForSingleObject(mouse_thread_, INFINITE);
+    CloseHandle(mouse_thread_);
+    mouse_thread_ = nullptr;
+  }
+  if (mouse_stop_) CloseHandle(mouse_stop_);
+  if (mouse_ready_) CloseHandle(mouse_ready_);
+  mouse_stop_ = mouse_ready_ = nullptr;
+  mouse_installed_ = false;
+}
+
 bool VoiceKeys::UpdateMouse() {
-  if (!voice_button_ && !repeat_button_) {
-    if (mouse_hook_) UnhookWindowsHookEx(mouse_hook_);
-    mouse_hook_ = nullptr;
-    if (mouse_owner_ == this) mouse_owner_ = nullptr;
+  const auto buttons = voice_button_ | repeat_button_;
+  mouse_buttons_.store(buttons, std::memory_order_relaxed);
+  if (!buttons) {
+    StopMouse();
     return true;
   }
-  if (mouse_hook_) return true;
-  if (mouse_owner_) return false;
-  mouse_hook_ = SetWindowsHookExW(WH_MOUSE_LL, Mouse, GetModuleHandleW(nullptr), 0);
-  if (!mouse_hook_) return false;
-  mouse_owner_ = this;
-  return true;
+  if (mouse_thread_) return true;
+  mouse_stop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  mouse_ready_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  if (mouse_stop_ && mouse_ready_) {
+    mouse_thread_ = CreateThread(nullptr, 0, MouseLoop, this, 0, nullptr);
+  }
+  if (mouse_thread_ && WaitForSingleObject(mouse_ready_, INFINITE) == WAIT_OBJECT_0 &&
+      mouse_installed_) return true;
+  StopMouse();
+  return false;
 }
 
 VoiceKeys::VoiceKeys(HWND owner, std::function<void(std::string)> action)

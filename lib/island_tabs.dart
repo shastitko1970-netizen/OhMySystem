@@ -3,6 +3,7 @@ import 'l10n.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'preferences.dart';
+import 'oms_theme.dart';
 
 class IslandTabs extends StatelessWidget {
   const IslandTabs({
@@ -108,10 +109,9 @@ class IslandTabs extends StatelessWidget {
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: OmsTheme.controlRadius,
             onTap: select,
-            hoverColor: colors.text.withValues(alpha: 0.06),
-            splashColor: colors.accent.withValues(alpha: 0.13),
+            overlayColor: OmsTheme(colors).overlay(colors.text),
             child: Stack(
               alignment: Alignment.center,
               children: [
@@ -137,15 +137,13 @@ class IslandTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final target = _bounds[selected];
+    final ui = OmsTheme(colors);
     final pill = DecoratedBox(
       key: const ValueKey('island-tab-highlight'),
       decoration: BoxDecoration(
-        color: Color.alphaBlend(
-          colors.accent.withValues(alpha: 0.09),
-          colors.panel,
-        ),
-        borderRadius: BorderRadius.circular(17),
-        border: Border.all(color: colors.accent.withValues(alpha: 0.1)),
+        color: ui.selected,
+        borderRadius: OmsTheme.controlRadius,
+        border: Border.all(color: colors.accent.withValues(alpha: .35)),
       ),
     );
     return SizedBox(
