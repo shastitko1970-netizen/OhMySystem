@@ -33,6 +33,14 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.7.0-rc.1 · Preview**
+
+- **Settings → OMS Launcher** gives the top-edge and center layouts separate sizes. The larger top-edge layouts show the same Desktop rail as the center. Press **F6** to move the open Launcher and keep the query.
+- Hold **Ctrl** and tap **Win** to toggle Island. Launcher has an Island button, and Island opens the same OMS tray as Launcher. When dictation is active, attached Launcher sits below the recording strip.
+- **Settings → Island** offers light palettes. **Pill widgets** can be placed on either side or below and reordered from Settings.
+- **Open Spotify app** opens the desktop app, with Spotify Web Player as a fallback. The Spotify panel shows the active repeat mode. **Start new lists without repeat** resets repeat for new selections.
+- **Settings → Dictation** shows recent formatting attempts with outcomes and timing. The optional log uses the same history permission as dictation and stores metadata without audio or transcript text.
+
 **0.7.0-beta.1 · Preview**
 
 - **Projects** discovers recent projects from the local session journal. Search by name or folder, pin a project and open the latest session for each agent. Notes and local preview are under **Notes and preview**.

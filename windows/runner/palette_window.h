@@ -18,10 +18,15 @@ class PaletteWindow {
   DWORD parent_pid_ = 0;
   bool attached_ = false;
   int size_index_ = 1;
+  int edge_size_ = 0;
+  int voice_offset_ = 0;
   bool ready_ = false;
   bool shown_ = false;
   bool pending_ = false;
   static constexpr UINT kCheckFocus = WM_APP + 1;
+  static constexpr UINT_PTR kMove = 1;
+  ULONGLONG move_start_ = 0;
+  POINT move_from_{}, move_to_{};
   std::unique_ptr<flutter::FlutterViewController> view_;
   std::unique_ptr<Channel> bridge_;
   static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -29,6 +34,10 @@ class PaletteWindow {
       reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCT*>(l)->lpCreateParams));
     auto* self = reinterpret_cast<PaletteWindow*>(GetWindowLongPtr(h, GWLP_USERDATA));
     if (self) {
+      if (m == WM_TIMER && w == kMove) {
+        self->StepMove();
+        return 0;
+      }
       if (m == WM_CLOSE) {
         self->Hide(true);
         return 0;
@@ -61,32 +70,63 @@ class PaletteWindow {
     auto old = std::move(view_);
     old.reset();
   }
-  void Place() {
+  void StepMove() {
+    const double t = (std::min)(1.0, (GetTickCount64() - move_start_) / 180.0);
+    const double eased = 1 - (1 - t) * (1 - t) * (1 - t);
+    SetWindowPos(window_, nullptr,
+        move_from_.x + static_cast<int>((move_to_.x - move_from_.x) * eased),
+        move_from_.y + static_cast<int>((move_to_.y - move_from_.y) * eased),
+        0, 0, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
+    if (t >= 1) KillTimer(window_, kMove);
+  }
+  void Place(bool animate = false) {
+    KillTimer(window_, kMove);
     POINT p{};
     if (!attached_) GetCursorPos(&p);
     MONITORINFO mi{sizeof(MONITORINFO)};
     GetMonitorInfo(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi);
     auto r = mi.rcWork;
-    if (MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST) !=
-        MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST)) {
+    const bool new_monitor = MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST) !=
+        MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+    if (new_monitor) {
       SetWindowPos(window_,nullptr,r.left+8,r.top+8,0,0,SWP_NOACTIVATE|SWP_NOSIZE|SWP_NOZORDER);
     }
     int dpi = static_cast<int>(GetDpiForWindow(window_));
-    const int w = (std::min)(MulDiv(attached_ ? 514 : size_index_ == 0 ? 696 : size_index_ == 1 ? 816 : 960,dpi,96),static_cast<int>(r.right-r.left)-24);
-    const int h = (std::min)(MulDiv(attached_ ? 248 : size_index_ == 0 ? 456 : size_index_ == 1 ? 540 : 640,dpi,96),static_cast<int>(r.bottom-r.top)-24);
-    const int top=attached_ ? r.top : (r.top+r.bottom-h)/2;
+    constexpr int widths[] = {514, 696, 816, 960};
+    constexpr int heights[] = {248, 456, 540, 640};
+    const int size = attached_ ? edge_size_ : size_index_ + 1;
+    const int offset = attached_ ? MulDiv(voice_offset_, dpi, 96) : 0;
+    const int w = (std::min)(MulDiv(widths[size], dpi, 96),
+                             static_cast<int>(r.right-r.left)-24);
+    const int h = (std::min)(MulDiv(heights[size], dpi, 96),
+                             static_cast<int>(r.bottom-r.top)-24-offset);
+    const int top = attached_ ? r.top + offset : (r.top+r.bottom-h)/2;
+    const int left = (r.left+r.right-w)/2;
     RECT old{};
     GetWindowRect(window_, &old);
-    if (child_ && old.left == (r.left+r.right-w)/2 && old.top == top &&
+    if (child_ && old.left == left && old.top == top &&
         old.right-old.left == w && old.bottom-old.top == h) return;
-    SetWindowPos(window_,HWND_TOPMOST,(r.left+r.right-w)/2,top,
-                 w,h,SWP_NOACTIVATE);
+    BOOL motion = FALSE;
+    if (animate && !new_monitor && shown_)
+      SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &motion, 0);
+    const bool move = motion && (old.left != left || old.top != top);
+    SetWindowPos(window_,HWND_TOPMOST,move ? old.left : left,
+                 move ? old.top : top,w,h,SWP_NOACTIVATE);
     const int corner=MulDiv(36,dpi,96);
     const int lip=MulDiv(13,dpi,96);
-    auto region=attached_ ? OmsEdge(lip,w-2*lip,h,dpi/96.,lip) : CreateRoundRectRgn(0,0,w+1,h+1,corner,corner);
+    auto region=attached_ && !offset ? OmsEdge(lip,w-2*lip,h,dpi/96.,lip)
+                                    : CreateRoundRectRgn(0,0,w+1,h+1,corner,corner);
     if (!SetWindowRgn(window_,region,TRUE)) DeleteObject(region);
     if (child_) SetWindowPos(child_, nullptr, 0, 0, w, h,
                             SWP_NOACTIVATE | SWP_NOZORDER);
+    if (move) {
+      move_from_ = {old.left, old.top};
+      move_to_ = {left, top};
+      move_start_ = GetTickCount64();
+      if (!SetTimer(window_, kMove, 15, nullptr))
+        SetWindowPos(window_, nullptr, left, top, 0, 0,
+                     SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
+    }
   }
  public:
   ~PaletteWindow() {
@@ -99,6 +139,7 @@ class PaletteWindow {
   void Hide(bool restore) {
     if(!active()) return;
     shown_=pending_=false;
+    KillTimer(window_, kMove);
     bool ours = GetForegroundWindow()==window_;
     ShowWindow(window_,SW_HIDE);
     if (bridge_ && ready_) bridge_->InvokeMethod("dismiss",nullptr);
@@ -137,8 +178,14 @@ class PaletteWindow {
         else if(call.method_name()=="attach" && call.arguments()) {
           if (const auto mode=std::get_if<bool>(call.arguments())) {
             attached_=*mode;
-            Place();
+            Place(true);
             view_->ForceRedraw();
+          }
+        }
+        else if(call.method_name()=="voiceOffset" && call.arguments()) {
+          if (const auto offset=std::get_if<int>(call.arguments())) {
+            voice_offset_=std::clamp(*offset, 0, 54);
+            if (shown_ && attached_) Place(true);
           }
         }
         else if(call.method_name()=="toggle") {
@@ -149,7 +196,19 @@ class PaletteWindow {
           else {
             if (args && args->size() > 4) {
               attached_=args->size()>8 && std::get_if<bool>(&args->at(7)) && std::get<bool>(args->at(7));
-              if (const auto* preset = std::get_if<int>(&args->at(4))) size_index_ = *preset;
+              if (const auto* preset = std::get_if<int>(&args->at(4)))
+                size_index_ = std::clamp(*preset, 0, 2);
+              edge_size_ = voice_offset_ = 0;
+              if (args->size() > 14) {
+                if (const auto* options = std::get_if<flutter::EncodableMap>(&args->at(13))) {
+                  if (const auto it = options->find(Value("edgeSize")); it != options->end())
+                    if (const auto* size = std::get_if<int>(&it->second))
+                      edge_size_ = std::clamp(*size, 0, 3);
+                  if (const auto it = options->find(Value("voiceOffset")); it != options->end())
+                    if (const auto* offset = std::get_if<int>(&it->second))
+                      voice_offset_ = std::clamp(*offset, 0, 54);
+                }
+              }
               if (args->size() > 12) {
                 if (const auto* pid = std::get_if<int>(&args->at(11)); pid && *pid > 0)
                   parent_pid_ = static_cast<DWORD>(*pid);

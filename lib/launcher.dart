@@ -122,6 +122,14 @@ List<LauncherEntry> commands(String agent, bool hasTask) {
     'music музыка музика',
   );
   add(
+    'spotifyApp',
+    Icons.open_in_new_rounded,
+    'Open Spotify app',
+    'Открыть приложение Spotify',
+    'Відкрити застосунок Spotify',
+    'desktop открыть спотифай відкрити спотіфай',
+  );
+  add(
     'widgets',
     Icons.dashboard_outlined,
     'Widgets',
@@ -172,9 +180,9 @@ List<LauncherEntry> commands(String agent, bool hasTask) {
   add(
     'preferences',
     Icons.tune_rounded,
-    'OMS settings',
-    'Настройки OMS',
-    'Налаштування OMS',
+    'OMS Launcher settings',
+    'Настройки OMS Launcher',
+    'Налаштування OMS Launcher',
   );
   add(
     'shortcuts',
@@ -529,6 +537,19 @@ List<LauncherEntry> rankCommands(
   final weights = <String, int>{
     for (int i = recent.length - 1; i >= 0; i--) recent[i]: 20 - i,
   };
+  if (query.isEmpty && recent.length <= 20) {
+    final first = List<List<LauncherEntry>?>.filled(recent.length, null);
+    final rest = <LauncherEntry>[];
+    for (final entry in entries) {
+      final weight = weights[entry.id];
+      if (weight == null) {
+        rest.add(entry);
+      } else {
+        (first[20 - weight] ??= []).add(entry);
+      }
+    }
+    return [for (final bucket in first) ...?bucket, ...rest];
+  }
   return _rank(entries, query, weights, true);
 }
 
@@ -542,6 +563,24 @@ List<LauncherEntry> _rank(
 ) {
   final words = query.split(_wordBreak);
   final single = words.length == 1;
+  final settingsQuery = const {
+    'настройки',
+    'параметры',
+    'налаштування',
+    'параметри',
+    'settings',
+    'windows settings',
+    'настройки windows',
+  }.contains(query);
+  final shutdownQuery = const {
+    'shutdown',
+    'shut down',
+    'shutdawn',
+    'power off',
+    'выключить',
+    'вимкнути',
+    'выключить ноут',
+  }.contains(query);
 
   // Keep catalog order within each score. Sort only the distinct scores,
   // even when a single letter matches thousands of installed applications.
@@ -567,28 +606,8 @@ List<LauncherEntry> _rank(
         score = 45;
       }
     }
-    if (e.id == 'settings' &&
-        const {
-          'настройки',
-          'параметры',
-          'налаштування',
-          'параметри',
-          'settings',
-          'windows settings',
-          'настройки windows',
-        }.contains(query))
-      score = 170;
-    if (e.id == 'power:off' &&
-        const {
-          'shutdown',
-          'shut down',
-          'shutdawn',
-          'power off',
-          'выключить',
-          'вимкнути',
-          'выключить ноут',
-        }.contains(query))
-      score = 150;
+    if (settingsQuery && e.id == 'settings') score = 170;
+    if (shutdownQuery && e.id == 'power:off') score = 150;
     if (weights.isNotEmpty) score += weights[e.id] ?? 0;
     (matches[score] ??= []).add(e);
   }
@@ -636,10 +655,12 @@ class LauncherController extends ChangeNotifier {
     IslandPreferences p,
     VoidCallback onOpen, {
     ValueChanged<String>? onVoiceAction,
+    VoidCallback? onIsland,
   }) {
     channel.setMethodCallHandler((call) async {
       if (_closed) return;
       if (call.method == 'open') onOpen();
+      if (call.method == 'island') onIsland?.call();
       if (call.method == 'voiceAction' && call.arguments is String)
         onVoiceAction?.call(call.arguments as String);
     });
@@ -654,6 +675,7 @@ class LauncherController extends ChangeNotifier {
       result = await channel.invokeListMethod<bool>('configure', [
         p.launcherWin,
         p.copilotApp,
+        p.islandHotkey,
       ]);
     } on Exception {
       result = null;

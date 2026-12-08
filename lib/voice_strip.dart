@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'l10n.dart';
+import 'preferences.dart';
 import 'voice.dart';
 import 'voice_options.dart';
 
@@ -16,9 +17,11 @@ class VoiceStrip extends StatefulWidget {
     required this.onClose,
     this.onToggle,
     this.expanded = false,
+    this.colors = const IslandColors(),
   });
   final VoiceController voice;
   final bool review, expanded;
+  final IslandColors colors;
   final VoidCallback? onToggle;
   final VoidCallback onReview, onClose;
   @override
@@ -68,6 +71,7 @@ class _VoiceStripState extends State<VoiceStrip> {
   Widget build(BuildContext context) {
     final remaining = v.polishSecondsLeft;
     final sec = remaining ?? elapsed.elapsed.inSeconds;
+    final colors = widget.colors;
     final hasAlternate = v.original.isNotEmpty && v.original != v.last;
     final transcript = (original || v.last.isEmpty) && v.original.isNotEmpty
         ? v.original
@@ -117,15 +121,15 @@ class _VoiceStripState extends State<VoiceStrip> {
     };
     final close = IconButton(
       tooltip: tr('Закрыть', 'Close', 'Закрити'),
-      icon: const Icon(Icons.close, size: 17, color: Color(0xffbcbcc1)),
+      icon: Icon(Icons.close, size: 17, color: colors.muted),
       onPressed: widget.onClose,
     );
     final ok = {'done', 'pastedOnly', 'note', 'saved'}.contains(v.phase);
     return Material(
-      color: Colors.black,
-      textStyle: const TextStyle(
+      color: colors.background,
+      textStyle: TextStyle(
         fontFamily: 'Segoe UI',
-        color: Colors.white,
+        color: colors.text,
         fontSize: 13,
       ),
       child: SizedBox(
@@ -250,7 +254,7 @@ class _VoiceStripState extends State<VoiceStrip> {
                                       ? Icons.expand_less_rounded
                                       : Icons.expand_more_rounded,
                                   size: 17,
-                                  color: Colors.white70,
+                                  color: colors.muted,
                                 ),
                                 const SizedBox(width: 6),
                                 const Icon(Icons.circle, color: coral, size: 8),
@@ -308,10 +312,10 @@ class _VoiceStripState extends State<VoiceStrip> {
                                       fit: BoxFit.scaleDown,
                                       child: Text(
                                         '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 13,
-                                          color: Colors.white,
-                                          fontFeatures: [
+                                          color: colors.text,
+                                          fontFeatures: const [
                                             FontFeature.tabularFigures(),
                                           ],
                                         ),
@@ -339,10 +343,10 @@ class _VoiceStripState extends State<VoiceStrip> {
                           'Продовжити',
                         ),
                         onPressed: v.keepRecording,
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.undo_rounded,
                           size: 18,
-                          color: Colors.white,
+                          color: colors.text,
                         ),
                       ),
                     ] else ...[
@@ -403,7 +407,7 @@ class _VoiceStripState extends State<VoiceStrip> {
                               ? Icons.skip_next_rounded
                               : Icons.delete_outline_rounded,
                           size: 19,
-                          color: Colors.white70,
+                          color: colors.muted,
                         ),
                       ),
                     ],
@@ -413,7 +417,7 @@ class _VoiceStripState extends State<VoiceStrip> {
                   children: [
                     Icon(
                       ok ? Icons.check_rounded : Icons.info_outline,
-                      color: ok ? const Color(0xff97deb0) : coral,
+                      color: ok ? colors.accent : coral,
                       size: 18,
                     ),
                     const SizedBox(width: 10),

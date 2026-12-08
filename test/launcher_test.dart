@@ -226,6 +226,7 @@ void main() {
         expect(calls.lastWhere((c) => c.method == 'configure').arguments, [
           false,
           'app:1',
+          true,
         ]);
         expect(calls.where((c) => c.method == 'apps').length, 1);
         expect(t.takeException(), isNull);

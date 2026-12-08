@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'clipboard_history.dart';
 import 'ai_actions.dart';
+import 'history_store.dart';
 import 'notebook.dart';
 import 'voice_options.dart';
 
@@ -58,17 +59,38 @@ bool _preservesTranscript(String original, String formatted) {
   );
 }
 
+enum VoiceFormatResult {
+  formatted,
+  skipped,
+  timeout,
+  changed,
+  unavailable,
+  tooLong,
+}
+
+typedef VoiceFormatEntry = ({
+  DateTime at,
+  VoiceFormatResult result,
+  int characters,
+  int seconds,
+  int budget,
+});
+
 class VoiceController extends ChangeNotifier {
   VoiceController(
     this.clips, {
     this.notes = const NotebookStore(),
     this.createAi = _dictationAi,
+    this.formatStore,
   });
   static const channel = MethodChannel('island/voice');
   final ClipboardHistory clips;
   VoidCallback? onEscape;
   final NotebookStore notes;
   final OmsAi Function() createAi;
+  final HistoryStore? formatStore;
+  static const _logLimit = 12;
+  final formatLog = <VoiceFormatEntry>[];
   static const polishModel = 'gpt-6-luna';
   OmsAi? _polish;
   Completer<String?>? _skipPolish;
@@ -170,6 +192,77 @@ class VoiceController extends ChangeNotifier {
   Future<void>? _delivery;
   Future<void> flush() async {
     await _delivery;
+    await formatStore?.flush();
+  }
+
+  Future<void> _restoreFormatLog() async {
+    try {
+      if (await formatStore?.read() case final List rows
+          when !_disposed && options.history) {
+        for (final row in rows.take(_logLimit - formatLog.length)) {
+          if (row case [
+            int timestamp,
+            String status,
+            int chars,
+            int time,
+            int budget,
+          ]) {
+            final result = VoiceFormatResult.values
+                .where((e) => e.name == status)
+                .firstOrNull;
+            if (result != null && chars >= 0 && time >= 0 && budget >= 0) {
+              formatLog.add((
+                at: DateTime.fromMillisecondsSinceEpoch(timestamp),
+                result: result,
+                characters: chars,
+                seconds: time,
+                budget: budget,
+              ));
+            }
+          }
+        }
+        _notify();
+      }
+    } catch (_) {
+      // Formatting remains available if diagnostic history is unreadable.
+    }
+  }
+
+  Future<void> clearFormatLog() async {
+    formatLog.clear();
+    _notify();
+    try {
+      await formatStore?.clear();
+    } catch (_) {}
+  }
+
+  Future<void> _logFormat(
+    VoiceFormatResult result,
+    int characters,
+    int seconds,
+    int budget,
+  ) async {
+    if (_disposed || !options.history) return;
+    formatLog.insert(0, (
+      at: DateTime.now(),
+      result: result,
+      characters: characters,
+      seconds: seconds,
+      budget: budget,
+    ));
+    if (formatLog.length > _logLimit) formatLog.removeLast();
+    try {
+      await formatStore?.write([
+        for (final row in formatLog)
+          [
+            row.at.millisecondsSinceEpoch,
+            row.result.name,
+            row.characters,
+            row.seconds,
+            row.budget,
+          ],
+      ]);
+    } catch (_) {}
   }
 
   void _notify() {
@@ -224,10 +317,13 @@ class VoiceController extends ChangeNotifier {
       }
     });
     unawaited(configure(value, visible));
+    if (value.history) unawaited(_restoreFormatLog());
   }
 
   Future<void> configure(VoiceOptions value, bool visible) async {
+    final clearLog = options.history && !value.history;
     options = value;
+    if (clearLog) unawaited(clearFormatLog());
     final revision = ++_revision;
     try {
       final flags = await channel.invokeListMethod<bool>('configure', [
@@ -272,6 +368,7 @@ class VoiceController extends ChangeNotifier {
     final skip = _skipPolish = Completer<String?>();
     _polishBudget = budget;
     _polishClock = Stopwatch()..start();
+    var status = VoiceFormatResult.unavailable;
     phase = 'polishing';
     _notify();
     try {
@@ -280,13 +377,28 @@ class VoiceController extends ChangeNotifier {
         skip.future,
       ]).timeout(budget);
       final cleaned = result?.trim();
-      if (cleaned != null && _preservesTranscript(text, cleaned))
+      if (cleaned != null && _preservesTranscript(text, cleaned)) {
+        status = VoiceFormatResult.formatted;
         return cleaned;
+      }
+      status = result == null
+          ? VoiceFormatResult.skipped
+          : VoiceFormatResult.changed;
+    } on TimeoutException {
+      status = VoiceFormatResult.timeout;
     } on Exception {
       // The raw transcript is still available for immediate delivery.
     } on StateError {
       // The user may be signed out or have run out of plan usage.
     } finally {
+      unawaited(
+        _logFormat(
+          status,
+          text.length,
+          _polishClock?.elapsed.inSeconds ?? 0,
+          budget.inSeconds,
+        ),
+      );
       job.cancel();
       _polish = null;
       _skipPolish = null;
@@ -315,6 +427,9 @@ class VoiceController extends ChangeNotifier {
             result = await _polishText(result, config.polishTimeout(result));
           } else {
             polishFallback = true;
+            unawaited(
+              _logFormat(VoiceFormatResult.tooLong, result.length, 0, 0),
+            );
           }
         }
       }

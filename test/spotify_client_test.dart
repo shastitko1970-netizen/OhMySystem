@@ -68,6 +68,21 @@ void main() {
   });
   tearDown(() => profile.delete(recursive: true));
 
+  test(
+    'opening Spotify falls back to the web player without account access',
+    () async {
+      final fallback = SpotifyClient(
+        launcher: (uri) async {
+          launches.add(uri.toString());
+          if (uri.scheme == 'spotify')
+            throw const SpotifyException('Unavailable');
+        },
+      );
+      await fallback.openSpotify();
+      expect(launches, ['spotify:', 'https://open.spotify.com/']);
+    },
+  );
+
   test('PKCE and state use only a synthetic loopback callback', () async {
     storage.values.clear();
     String? challenge;

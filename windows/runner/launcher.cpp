@@ -37,6 +37,7 @@ constexpr int kShortcut = 0x4c0;
 constexpr int kVoiceAction = 0x4c1;
 constexpr UINT kLoaded = WM_APP + 101;
 constexpr UINT kOpen = WM_APP + 102;
+constexpr UINT kIsland = WM_APP + 113;
 constexpr UINT kCopilot = WM_APP + 103;
 constexpr UINT kIcon = WM_APP + 104;
 constexpr UINT kFiles = WM_APP + 105;
@@ -380,7 +381,7 @@ struct Launcher::State {
   std::map<std::string, launcher::tray::App> tray_apps;
   bool scanning = false, shortcut = false, voice_action = false, closing = false;
   ULONGLONG loaded = 0;
-  bool use_win = false, copilot_ready = false;
+  bool use_win = false, use_island = false, copilot_ready = false;
   std::string copilot;
   HHOOK hook = nullptr;
   launcher::Keys keys;
@@ -511,10 +512,11 @@ struct Launcher::State {
         }
       } else if (name == "configure") {
         const auto* options = arg ? std::get_if<List>(arg) : nullptr;
-        if (!options || options->size() != 2) return result->Error("options");
+        if (!options || options->size() != 3) return result->Error("options");
         const auto* win = std::get_if<bool>(&options->at(0));
         const auto* id = std::get_if<std::string>(&options->at(1));
-        if (!win || !id || (!id->empty() && !id->starts_with("app:"))) {
+        const auto* island = std::get_if<bool>(&options->at(2));
+        if (!win || !id || !island || (!id->empty() && !id->starts_with("app:"))) {
           return result->Error("options");
         }
         if (!shortcut) {
@@ -525,6 +527,7 @@ struct Launcher::State {
           voice_action = RegisterHotKey(owner, kVoiceAction,
               MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, VK_SPACE) != FALSE;
         use_win = *win;
+        use_island = *island;
         copilot = *id;
         UpdateHook();
         if (!copilot.empty() && !apps.contains(copilot) && !loaded) {
@@ -542,6 +545,17 @@ struct Launcher::State {
         if (auto file = files.find(*id); file != files.end())
           return result->Success(Value(launcher::shell::Open(owner, file->second, name == "reveal")));
         if (name == "reveal") return result->Success(Value(false));
+        if (*id == "spotifyDesktop") {
+          const auto open = [&](const wchar_t* uri) {
+            SHELLEXECUTEINFOW action{sizeof(action)};
+            action.fMask = SEE_MASK_FLAG_NO_UI;
+            action.hwnd = owner;
+            action.lpFile = uri;
+            action.nShow = SW_SHOWNORMAL;
+            return ShellExecuteExW(&action) != FALSE;
+          };
+          return result->Success(Value(open(L"spotify:") || open(L"https://open.spotify.com/")));
+        }
         if (*id == "tray") return result->Success(Value(oms_tray::Request()));
         if (id->starts_with("window")) return result->Success(Value(target.Apply(*id)));
         if (id->starts_with("desktop") || *id == "taskView")
@@ -699,7 +713,7 @@ struct Launcher::State {
 
   void UpdateHook() {
     copilot_ready = !closing && apps.contains(copilot);
-    if (!closing && (use_win || copilot_ready)) {
+    if (!closing && (use_win || use_island || copilot_ready)) {
       if (!hook && !active) {
         hook = SetWindowsHookExW(WH_KEYBOARD_LL, Keyboard, GetModuleHandleW(nullptr), 0);
         if (hook) active = this;
@@ -719,13 +733,17 @@ struct Launcher::State {
       if (!(event.flags & LLKHF_INJECTED)) {
         const bool down = (event.flags & LLKHF_UP) == 0;
         const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-        const bool ctrl_alt = ((GetAsyncKeyState(VK_CONTROL) |
-                                GetAsyncKeyState(VK_MENU)) & 0x8000) != 0;
-        const auto action = s.keys.Update(event.vkCode, down, shift, ctrl_alt,
-                                          s.use_win, s.copilot_ready);
+        const bool control = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+        const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+        const auto action = s.keys.Update(event.vkCode, down, shift, control || alt,
+            s.use_win, s.copilot_ready, s.use_island, control, alt);
         if (action == launcher::Action::consume) return 1;
         if (action == launcher::Action::open && MaskStart(event.vkCode)) {
           PostMessageW(s.owner, kOpen, 0, 0);
+          return 1;
+        }
+        if (action == launcher::Action::island && MaskStart(event.vkCode)) {
+          PostMessageW(s.owner, kIsland, 0, 0);
           return 1;
         }
         if (action == launcher::Action::copilot) {
@@ -817,6 +835,8 @@ bool Launcher::HandleMessage(UINT message, WPARAM wparam) {
   } else if ((message == WM_HOTKEY && wparam == kShortcut && s.shortcut) ||
              (message == kOpen && s.use_win)) {
     Open();
+  } else if (message == kIsland && s.use_island) {
+    if (s.prepare()) s.channel.InvokeMethod("island", nullptr);
   } else if (message == kCopilot && s.copilot_ready) {
     Launch(s.owner, s.apps, s.copilot);
   } else {

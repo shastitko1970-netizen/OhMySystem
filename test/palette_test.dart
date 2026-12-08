@@ -45,6 +45,7 @@ class _Harness {
   Future<void> start({
     String language = 'en',
     bool attached = false,
+    int edgeSize = 0,
     bool phoneCard = false,
     double width = 680,
     List<String> favorites = const [],
@@ -54,7 +55,10 @@ class _Harness {
     uiLanguage = language;
     final m = t.binding.defaultBinaryMessenger;
     t.view.devicePixelRatio = 1;
-    t.view.physicalSize = Size(width, attached ? 248 : 448);
+    t.view.physicalSize = Size(
+      width,
+      attached ? (edgeSize == 0 ? 248 : 540) : 448,
+    );
     addTearDown(() {
       t.view.resetDevicePixelRatio();
       t.view.resetPhysicalSize();
@@ -149,6 +153,7 @@ class _Harness {
       MaterialApp(
         home: PaletteScreen(
           attached: attached,
+          edgeSize: edgeSize,
           phoneCard: phoneCard,
           favorites: favorites,
           layout: layout,
@@ -192,6 +197,19 @@ class _Harness {
 }
 
 void main() {
+  testWidgets('wide edge Launcher exposes Desktop and can hand off to Island', (
+    t,
+  ) async {
+    final h = _Harness(t);
+    await h.start(attached: true, edgeSize: 2, width: 816);
+    expect(find.text('Desktop'), findsOneWidget);
+    expect(find.byTooltip('OMS Launcher settings'), findsOneWidget);
+    await t.tap(find.byTooltip('Open Island'));
+    await t.pumpAndSettle();
+    expect(h.closes, 1);
+    expect(h.callsFor('openIsland'), hasLength(1));
+  });
+
   for (final edge in [true, false]) {
     testWidgets('Phone Link last contact without Bluetooth, edge=$edge', (
       t,

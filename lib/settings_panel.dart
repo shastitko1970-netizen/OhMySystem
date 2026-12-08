@@ -344,10 +344,14 @@ class _SettingsState extends State<SettingsPanel> {
 
   List<Widget> pins() => [
     variants(
-      [true, false],
-      widget.prefs.horizontal,
-      (v) => widget.change(widget.prefs.copyWith(horizontal: v)),
-      (v) => v ? tr('Справа', 'On the right') : tr('Снизу', 'Below'),
+      [0, 1, 2],
+      !widget.prefs.horizontal ? 2 : widget.prefs.pinsOnLeft ? 1 : 0,
+      (v) => widget.change(widget.prefs.copyWith(horizontal: v != 2, pinsOnLeft: v == 1)),
+      (v) => [
+        tr('Справа', 'On the right', 'Праворуч'),
+        tr('Слева', 'On the left', 'Ліворуч'),
+        tr('Снизу', 'Below', 'Знизу'),
+      ][v],
     ),
     caption(
       tr(
@@ -359,7 +363,7 @@ class _SettingsState extends State<SettingsPanel> {
       Builder(
         builder: (_) {
           final index = widget.prefs.pins.indexOf(k);
-          return toggle(
+          final control = toggle(
             k == TileKind.codex ? widget.prefs.agent.label : tileLabels[k]!.$1,
             index >= 0,
             index < 0 && widget.prefs.pins.length >= 3
@@ -369,6 +373,23 @@ class _SettingsState extends State<SettingsPanel> {
             sub: index < 0
                 ? null
                 : tr('Позиция ', 'Position ') + (index + 1).toString(),
+          );
+          if (index < 0 || widget.prefs.pins.length < 2) return control;
+          return Row(
+            children: [
+              Expanded(child: control),
+              for (final (step, icon, label) in [
+                (-1, Icons.arrow_upward, tr('Выше', 'Move up', 'Вище')),
+                (1, Icons.arrow_downward, tr('Ниже', 'Move down', 'Нижче')),
+              ])
+                IconButton(
+                  tooltip: label,
+                  icon: Icon(icon, size: 17),
+                  onPressed: index + step < 0 || index + step >= widget.prefs.pins.length
+                      ? null
+                      : () => widget.change(widget.prefs.movePin(k, step)),
+                ),
+            ],
           );
         },
       ),
@@ -832,6 +853,22 @@ class _SettingsState extends State<SettingsPanel> {
           Icons.hub_outlined,
           () => setState(() => page = 9),
         ),
+        if (v.formatLog.isNotEmpty) ...[
+          caption(tr('Последние попытки оформления', 'Recent formatting attempts', 'Останні спроби оформлення')),
+          for (final entry in v.formatLog.take(5))
+            caption(
+              '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(entry.at))} · '
+              '${switch (entry.result) {
+                VoiceFormatResult.formatted => tr('Готово', 'Formatted', 'Готово'),
+                VoiceFormatResult.skipped => tr('Пропущено', 'Skipped', 'Пропущено'),
+                VoiceFormatResult.timeout => tr('Истекло время', 'Timed out', 'Час вичерпано'),
+                VoiceFormatResult.changed => tr('Модель изменила текст', 'Model changed the text', 'Модель змінила текст'),
+                VoiceFormatResult.unavailable => tr('Ошибка ChatGPT', 'ChatGPT error', 'Помилка ChatGPT'),
+                VoiceFormatResult.tooLong => tr('Текст слишком длинный', 'Transcript too long', 'Текст задовгий'),
+              }} · ${entry.seconds}/${entry.budget} ${tr('с', 's', 'с')}',
+            ),
+          button(tr('Очистить журнал оформления', 'Clear formatting log', 'Очистити журнал оформлення'), v.clearFormatLog),
+        ],
         caption(
           tr(
             'Запись · нажмите сочетание, чтобы изменить',
@@ -1178,6 +1215,25 @@ class _SettingsState extends State<SettingsPanel> {
       ],
       caption(tr('Размер окна Launcher','Launcher size','Розмір вікна Launcher')),
       variants([0,1,2],prefs.launcherSize,(v)=>widget.change(prefs.copyWith(launcherSize:v)),(v)=>['696 × 456','816 × 540','960 × 640'][v]),
+      caption(tr('Размер Launcher у верхнего края', 'Top-edge Launcher size', 'Розмір Launcher біля верхнього краю')),
+      variants(
+        [0, 1, 2, 3],
+        prefs.launcherEdgeSize,
+        (size) => widget.change(prefs.copyWith(launcherEdgeSize: size)),
+        (size) => [
+          tr('Компактный', 'Compact', 'Компактний'),
+          '696 × 456',
+          '816 × 540',
+          '960 × 640',
+        ][size],
+      ),
+      toggle(
+        tr('Островок по Ctrl+Win', 'Open Island with Ctrl+Win', 'Острівець за Ctrl+Win'),
+        prefs.islandHotkey,
+        () => widget.change(prefs.copyWith(islandHotkey: !prefs.islandHotkey)),
+        icon: Icons.vertical_align_top_rounded,
+        sub: tr('Удерживайте Ctrl и нажмите Win.', 'Hold Ctrl and tap Win.', 'Утримуйте Ctrl і натисніть Win.'),
+      ),
       toggle(tr('Телефон в Launcher','Phone in Launcher','Телефон у Launcher'),prefs.phoneCard,()=>widget.change(prefs.copyWith(phoneCard:!prefs.phoneCard)),icon:Icons.smartphone_rounded,sub:tr('Имя и последний контакт из локальных данных Phone Link. Bluetooth показывается отдельно.','Name and last contact from local Phone Link data. Bluetooth is separate.','Ім’я та останній контакт із локальних даних Phone Link. Bluetooth окремо.')),
       caption(
         launcher.voiceAction
@@ -1202,6 +1258,20 @@ class _SettingsState extends State<SettingsPanel> {
     on Exception{return null;}
   }
   List<Widget> general() => [
+    caption(tr('Тема OMS', 'OMS theme', 'Тема OMS')),
+    Wrap(
+      spacing: 5,
+      runSpacing: 5,
+      children: [
+        for (final (label, colors) in [
+          (tr('Чёрная', 'Black', 'Чорна'), const IslandColors()),
+          (tr('Бумага', 'Paper', 'Папір'), IslandColors.paper),
+          (tr('Дневная', 'Daylight', 'Денна'), IslandColors.daylight),
+        ])
+          button(label, () => widget.change(widget.prefs.copyWith(colors: colors))),
+        button(tr('Настроить цвета', 'Customize colors', 'Налаштувати кольори'), widget.look),
+      ],
+    ),
     caption(tr('Ctrl+1…6 · Сессии, файлы, заметки, буфер, виджеты, проекты','Ctrl+1…6 · Sessions, files, notes, clipboard, widgets, projects','Ctrl+1…6 · Сесії, файли, нотатки, буфер, віджети, проєкти')),
     FutureBuilder<bool?>(future:startup,builder:(_,state){
       final failed=state.connectionState==ConnectionState.done&&!state.hasData;

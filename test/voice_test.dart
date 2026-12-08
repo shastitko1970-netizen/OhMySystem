@@ -92,6 +92,8 @@ void main() {
     ai.answer.complete('Late answer');
     expect(voice.last, 'Итоги');
     expect(voice.polishFallback, true);
+    expect(voice.formatLog.single.result, VoiceFormatResult.skipped);
+    expect(voice.formatLog.single.characters, 5);
     expect(ai.stopped, true);
     expect(calls.where((c) => c.method == 'dictate'), hasLength(1));
   });

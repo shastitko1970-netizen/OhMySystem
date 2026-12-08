@@ -123,7 +123,14 @@ class SpotifyClient {
   }
 
   Future<void> openDashboard() => _launchUri(Uri.parse(dashboardUrl));
-  Future<void> openSpotify() => _launchUri(Uri.parse('spotify:'));
+  Future<void> openSpotify() async {
+    try {
+      await _launchUri(Uri.parse('spotify:'));
+    } on SpotifyException {
+      await _launchUri(Uri.https('open.spotify.com', '/'));
+    }
+  }
+
   Future<void> openItem(String uri) {
     _validateUri(uri);
     return _launchUri(Uri.parse(uri));

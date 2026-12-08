@@ -33,6 +33,7 @@ class PaletteProcess {
   final Future<dynamic> Function(MethodCall) handle;
   Process? _host;
   bool _closed = false;
+  bool get warm => _host != null && !_closed;
   Timer? _unload, _preload;
   bool _keepReady = false, _visible = false;
   void keepReady(bool enabled) {
@@ -69,9 +70,25 @@ class PaletteProcess {
 
   List<String> _recent = const [];
   Future<void> _queue = Future.value();
-  Future<void> toggle(List<Object?> context) {
-    _queue = _queue.catchError((Object _) {}).then((_) => _open(context));
+  Future<void> toggle(List<Object?> context, {bool rememberTarget = false}) {
+    _queue = _queue
+        .catchError((Object _) {})
+        .then((_) => _open(context, rememberTarget));
     return _queue;
+  }
+
+  void close() => _signal(-1, null);
+
+  void offsetForVoice(int height) => _signal(-2, height);
+
+  void _signal(int code, Object? value) {
+    final child = _host;
+    if (_closed || child == null || !_visible) return;
+    try {
+      child.stdin.writeln(encodePaletteFrame([code, value]));
+    } on StateError {
+      // The process may exit as the signal is sent.
+    }
   }
 
   Future<void> _start() async {
@@ -139,13 +156,17 @@ class PaletteProcess {
     }
   }
 
-  Future<void> _open(List<Object?> context) async {
+  Future<void> _open(List<Object?> context, bool rememberTarget) async {
     if (_closed) return;
     _unload?.cancel();
     if (_host == null) await _start();
     final child = _host;
     if (child == null || _closed) return;
-    await Desktop.channel.invokeMethod<bool>('palette', child.pid);
+    final allowed = await Desktop.channel.invokeMethod<bool>(
+      rememberTarget ? 'preparePalette' : 'palette',
+      child.pid,
+    );
+    if (allowed != true) throw PlatformException(code: 'launcher');
     if (_host == child && !_closed)
       child.stdin.writeln(
         encodePaletteFrame([
@@ -176,13 +197,15 @@ class _ParentChannel extends MethodChannel {
     try {
       stdout.writeln(encodePaletteFrame([id, method, arguments]));
       return await completer.future.timeout(
-        Duration(seconds: switch (method) {
-          'voiceQuery' => 600,
-          'aiLogin' => 225,
-          'aiRun' => 105,
-          'aiModels' => 45,
-          _ => 15,
-        }),
+        Duration(
+          seconds: switch (method) {
+            'voiceQuery' => 600,
+            'aiLogin' => 225,
+            'aiRun' => 105,
+            'aiModels' => 45,
+            _ => 15,
+          },
+        ),
       ) as T?;
     } finally {
       pending.remove(id);
@@ -199,6 +222,10 @@ void connectPalette(MethodChannel window) {
       if (msg.length != 2) return;
       if (msg[0] == 0) {
         unawaited(window.invokeMethod<void>('toggle', msg[1]));
+      } else if (msg[0] == -1) {
+        unawaited(window.invokeMethod<void>('hide'));
+      } else if (msg[0] == -2) {
+        unawaited(window.invokeMethod<void>('voiceOffset', msg[1]));
       } else {
         parent.pending.remove(msg[0])?.complete(msg[1]);
       }

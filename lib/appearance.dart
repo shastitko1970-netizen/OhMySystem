@@ -48,15 +48,10 @@ Map<String, ({String name, IslandColors colors})> get _themes => {
       muted: Color(0xffcfb7a8),
     ),
   ),
-  'paper': (
-    name: tr('Бумага', 'Paper'),
-    colors: IslandColors(
-      background: Color(0xfff7f5ef),
-      panel: Color(0xffe7e5df),
-      accent: Color(0xff00664e),
-      text: Color(0xff1c2521),
-      muted: Color(0xff505c57),
-    ),
+  'paper': (name: tr('Бумага', 'Paper'), colors: IslandColors.paper),
+  'daylight': (
+    name: tr('Дневная', 'Daylight', 'Денна'),
+    colors: IslandColors.daylight,
   ),
 };
 

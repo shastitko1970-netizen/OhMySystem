@@ -827,7 +827,8 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
     }
     _command(() async {
       // Connect can also be controlled by a phone or another desktop.
-      if (_stateRead == null ||
+      if (widget.startWithoutRepeat ||
+          _stateRead == null ||
           DateTime.now().difference(_stateRead!) > const Duration(seconds: 6)) {
         final state = await api.current();
         if (!mounted || !connected) return;
@@ -1544,6 +1545,15 @@ class _SpotifyPanelState extends State<SpotifyPanel> {
               transport: true,
               selected: repeat == 'track' || repeat == 'context',
             ),
+            if (repeat == 'track' || repeat == 'context')
+              Flexible(
+                child: Text(
+                  _modeLabel(repeat),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: _quiet, fontSize: 11),
+                ),
+              ),
             _button(
               Icons.expand_more_rounded,
               tr('Настроить повтор', 'Repeat settings', 'Налаштувати повтор'),

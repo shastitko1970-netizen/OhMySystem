@@ -15,6 +15,20 @@ int main() {
       return keys.Update(key, down, shift, ctrl, true, true);
     };
     assert(press(win, false) == Action::pass);
+    auto island = [&](DWORD key, bool down, bool ctrl = true) {
+      return keys.Update(key, down, false, ctrl, true, true, true, ctrl, false);
+    };
+    assert(island(win, true) == Action::pass);
+    assert(island(win, false) == Action::island);
+    assert(island(win, true) == Action::pass);
+    assert(island(VK_LCONTROL, false) == Action::pass);
+    assert(island(win, false, false) == Action::island);
+    for (const DWORD arrow : {VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN}) {
+      assert(island(win, true) == Action::pass);
+      assert(island(arrow, true) == Action::pass);
+      assert(island(arrow, false) == Action::pass);
+      assert(island(win, false) == Action::pass);
+    }
     assert(press(win, true) == Action::pass);
     assert(press(win, true) == Action::pass);
     assert(press(win, false) == Action::open);

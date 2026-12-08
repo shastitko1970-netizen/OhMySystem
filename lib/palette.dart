@@ -89,11 +89,16 @@ class _HostState extends State<_Host> {
         presentTheme = OmsTheme(colors).build();
       }
       unawaited(custom.load());
+      final options = args.length > 14 && args[13] is Map
+          ? args[13] as Map
+          : const {};
       page.value = Theme(
         data: presentTheme ?? theme,
         child: PaletteScreen(
           key: ValueKey(token),
           attached: args.length > 8 && args[7] == true,
+          edgeSize: options['edgeSize'] as int? ?? 0,
+          initialTray: options['tray'] == true,
           controller: controller,
           custom: custom,
           calculator: calculator,
@@ -148,6 +153,8 @@ class PaletteScreen extends StatefulWidget {
   const PaletteScreen({
     super.key,
     this.attached = false,
+    this.edgeSize = 0,
+    this.initialTray = false,
     required this.controller,
     required this.custom,
     required this.calculator,
@@ -164,6 +171,8 @@ class PaletteScreen extends StatefulWidget {
     required this.close,
   });
   final bool attached;
+  final int edgeSize;
+  final bool initialTray;
   final String? voiceSelection;
   final LauncherController controller;
   final LauncherCustom custom;
@@ -198,7 +207,8 @@ class _PaletteState extends State<PaletteScreen> {
   double rowExtent(int index) =>
       rowHeight + (homeHeadings.containsKey(index) ? headingHeight : 0);
   bool get home => q.isEmpty && !fileMode && filter == 'all';
-  bool homeEditor = false, tray = false, savingPins = false;
+  bool homeEditor = false, savingPins = false;
+  late bool tray = widget.initialTray;
   late final host = widget.controller;
   late final custom = widget.custom;
   late final math = widget.calculator;
@@ -206,7 +216,8 @@ class _PaletteState extends State<PaletteScreen> {
   Timer? delay, progressDelay;
   bool showProgress = false, filesOnly = false;
   late bool attached = widget.attached;
-  double get rowHeight => attached ? 37 : 44;
+  bool get compact => attached && widget.edgeSize == 0;
+  double get rowHeight => compact ? 37 : 44;
   final activeAction = GlobalKey();
   bool listening = false, returnToEdge = false;
   String get focusStatus {
@@ -224,7 +235,7 @@ class _PaletteState extends State<PaletteScreen> {
     if (!mounted || value == attached) return;
     setState(() {
       attached = value;
-      if (value) preview = false;
+      if (compact) preview = false;
     });
     unawaited(_window.invokeMethod<void>('attach', value));
     focus();
@@ -244,6 +255,11 @@ class _PaletteState extends State<PaletteScreen> {
             .clamp(0.0, scroll.position.maxScrollExtent),
       );
     });
+  }
+
+  Future<void> goToIsland() async {
+    await widget.close();
+    await _api.invokeMethod<bool>('openIsland');
   }
 
   Future<void> dictate() async {
@@ -942,6 +958,12 @@ class _PaletteState extends State<PaletteScreen> {
         ok = await _api.invokeMethod<bool>('reveal', id) ?? false;
       } else {
         ok = await host.launch(target);
+        if (!ok &&
+            mode == 'run' &&
+            e.group == CommandGroup.app &&
+            e.name == 'spotify') {
+          ok = await _api.invokeMethod<bool>('command', 'spotifyApp') ?? false;
+        }
       }
       if (ok) {
         if (!file(e) && !copyable(e)) host.remember(id);
@@ -1364,7 +1386,7 @@ class _PaletteState extends State<PaletteScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       resultTitle(e),
-                      if (meta != null && !attached)
+                      if (meta != null && !compact)
                         Text(
                           meta,
                           maxLines: 1,
@@ -1380,7 +1402,7 @@ class _PaletteState extends State<PaletteScreen> {
                 ),
                 if (canPin(e) &&
                     active &&
-                    !attached &&
+                    !compact &&
                     MediaQuery.sizeOf(context).width >= 650)
                   TextButton.icon(
                     style: TextButton.styleFrom(
@@ -1644,7 +1666,7 @@ class _PaletteState extends State<PaletteScreen> {
 
   Widget header(bool narrow, String manageTitle) {
     return SizedBox(
-      height: attached ? 51 : 64,
+      height: compact ? 51 : 64,
       child: Padding(
         padding: const EdgeInsets.only(left: 21, right: 10),
         child: Row(
@@ -1662,7 +1684,7 @@ class _PaletteState extends State<PaletteScreen> {
                   onSubmitted: (_) => submit(),
                   onEditingComplete: () {},
                   style: TextStyle(
-                    fontSize: attached ? 16 : 18.5,
+                    fontSize: compact ? 16 : 18.5,
                     letterSpacing: -.2,
                     color: c.text,
                   ),
@@ -1676,7 +1698,7 @@ class _PaletteState extends State<PaletteScreen> {
                             'File or folder name…',
                             'Назва файлу або папки…',
                           )
-                        : attached
+                        : compact
                         ? tr('Поиск…', 'Search…', 'Пошук…')
                         : tr(
                             'Приложения, файлы, команды…',
@@ -1720,7 +1742,7 @@ class _PaletteState extends State<PaletteScreen> {
                   ),
                   icon: const Icon(Icons.auto_awesome_outlined, size: 16),
                   label: Text(
-                    attached || MediaQuery.sizeOf(context).width < 760
+                    compact || MediaQuery.sizeOf(context).width < 760
                         ? 'AI'
                         : 'AI Actions',
                     style: const TextStyle(
@@ -1751,14 +1773,31 @@ class _PaletteState extends State<PaletteScreen> {
               ),
             ),
             IconButton(
+              tooltip: tr(
+                'Открыть островок',
+                'Open Island',
+                'Відкрити острівець',
+              ),
+              onPressed: goToIsland,
+              icon: Icon(
+                Icons.vertical_align_top_rounded,
+                size: 18,
+                color: c.muted,
+              ),
+            ),
+            IconButton(
               tooltip: attached
                   ? tr('В отдельное окно', 'Open in window', 'В окреме вікно')
-                  : tr('В остров', 'Attach to island', 'В острівець'),
+                  : tr(
+                      'К верхнему краю',
+                      'Move to top edge',
+                      'До верхнього краю',
+                    ),
               onPressed: () => changeMode(!attached),
               icon: Icon(
                 attached
                     ? Icons.open_in_full_rounded
-                    : Icons.vertical_align_top_rounded,
+                    : Icons.align_vertical_top_rounded,
                 size: 18,
                 color: c.muted,
               ),
@@ -1816,7 +1855,7 @@ class _PaletteState extends State<PaletteScreen> {
                   PopupMenuItem(value: r.key, child: Text(r.value)),
               ],
             ),
-            if (!attached && !narrow) scopeSwitch(narrow),
+            if (!compact && !narrow) scopeSwitch(narrow),
           ],
         ),
       ),
@@ -1946,27 +1985,28 @@ class _PaletteState extends State<PaletteScreen> {
         ? tr('Закрыть', 'Close', 'Закрити')
         : tr('Действия', 'Actions', 'Дії');
     return Container(
-      height: attached ? 37 : 45,
+      height: compact ? 37 : 45,
       color: c.background,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Row(
         children: [
-          if ((attached || !layout.desktop) && home && !menu) ...[
-            for (final id in ['tray', 'preferences'])
+          if (home && !menu) ...[
+            for (final id in [
+              if (compact || !layout.desktop) 'tray',
+              'preferences',
+            ])
               IconButton(
                 tooltip: builtins.firstWhere((e) => e.id == id).title,
                 onPressed: () =>
                     execute(builtins.firstWhere((e) => e.id == id)),
                 icon: Icon(
-                  id == 'tray'
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.settings_outlined,
+                  id == 'tray' ? Icons.dns_outlined : Icons.settings_outlined,
                   color: c.muted,
                   size: 18,
                 ),
               ),
           ],
-          if (attached &&
+          if (compact &&
               widget.phoneCard &&
               q.isEmpty &&
               !fileMode &&
@@ -2015,7 +2055,7 @@ class _PaletteState extends State<PaletteScreen> {
                 ),
               ),
             )
-          else if (attached)
+          else if (compact)
             Expanded(
               child: Text(
                 failed
@@ -2257,7 +2297,7 @@ class _PaletteState extends State<PaletteScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (attached &&
+    if (compact &&
         (switcher ||
             tray ||
             homeEditor ||
@@ -2267,7 +2307,7 @@ class _PaletteState extends State<PaletteScreen> {
             managing ||
             preview)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && attached) {
+        if (mounted && compact) {
           returnToEdge = true;
           changeMode(false);
         }
@@ -2462,7 +2502,7 @@ class _PaletteState extends State<PaletteScreen> {
               children: [
                 header(tiny, manageTitle),
                 Divider(height: 1, color: line),
-                if (!attached && (!home || layout.services))
+                if (!compact && (!home || layout.services))
                   sectionLabel(tiny, singleCalculation),
                 Expanded(
                   child: Row(
@@ -2557,7 +2597,7 @@ class _PaletteState extends State<PaletteScreen> {
               ),
               Positioned(
                 right: 12,
-                bottom: attached ? 39 : 49,
+                bottom: compact ? 39 : 49,
                 width: 284,
                 child: TweenAnimationBuilder<double>(
                   duration: MediaQuery.disableAnimationsOf(context)
@@ -2573,7 +2613,7 @@ class _PaletteState extends State<PaletteScreen> {
                     constraints: BoxConstraints(
                       maxHeight:
                           MediaQuery.sizeOf(context).height -
-                          (attached ? 47 : 56),
+                          (compact ? 47 : 56),
                     ),
                     child: Material(
                       elevation: 9,

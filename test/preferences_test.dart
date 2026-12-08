@@ -3,6 +3,7 @@ import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:island_bot/preferences.dart';
+import 'package:island_bot/widget_layout.dart';
 
 void main() {
   late Directory root;
@@ -17,11 +18,31 @@ void main() {
 
   tearDown(() => root.delete(recursive: true));
 
+  test(
+    'edge size, island shortcut and reordered left pins round trip',
+    () async {
+      final prefs = const IslandPreferences(
+        launcherSize: 0,
+        launcherEdgeSize: 3,
+        islandHotkey: false,
+        pinsOnLeft: true,
+        pins: [TileKind.codex, TileKind.dictation],
+      ).movePin(TileKind.dictation, -1);
+      await prefs.save(directory: directory);
+      final saved = await IslandPreferences.load(directory: directory);
+      expect(saved.launcherSize, 0);
+      expect(saved.launcherEdgeSize, 3);
+      expect(saved.islandHotkey, false);
+      expect(saved.pinsOnLeft, true);
+      expect(saved.pins, [TileKind.dictation, TileKind.codex]);
+    },
+  );
+
   Future<void> expectDefaults() async {
     final prefs = await IslandPreferences.load(directory: directory);
     expect(prefs.accent, 'mint');
     expect(prefs.idleSeconds, 60);
-    expect(prefs.startWithoutRepeat, isFalse);
+    expect(prefs.startWithoutRepeat, isTrue);
   }
 
   test('a missing profile uses defaults without creating files', () async {
@@ -81,18 +102,18 @@ void main() {
     expect(prefs.colors.panel, const Color(0xff202126));
     expect(prefs.idleSeconds, 180);
     expect(prefs.desktopStatus, isFalse);
-    expect(prefs.startWithoutRepeat, isFalse);
+    expect(prefs.startWithoutRepeat, isTrue);
   });
 
   test(
-    'starting Spotify lists without repeat is opt-in and persists',
+    'new Spotify lists default to no repeat and preserve an explicit override',
     () async {
       await directory.create();
       await file.writeAsString(
         '{"accent":"rose","idleSeconds":15,"startWithoutRepeat":"true"}',
       );
       final prefs = await IslandPreferences.load(directory: directory);
-      expect(prefs.startWithoutRepeat, isFalse);
+      expect(prefs.startWithoutRepeat, isTrue);
       await prefs
           .copyWith(startWithoutRepeat: true)
           .copyWith(language: 'uk')

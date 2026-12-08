@@ -451,14 +451,17 @@ bool FlutterWindow::OnCreate() {
       result->Success(flutter::EncodableValue(ok));
       return;
     }
-    if (call.method_name() == "palette" && call.arguments() && !closing_) {
-      if(auto pid=std::get_if<int32_t>(call.arguments()); pid && *pid>0) {
-        AllowSetForegroundWindow(static_cast<DWORD>(*pid));
-      } else {
+    if ((call.method_name() == "palette" || call.method_name() == "preparePalette") &&
+        call.arguments() && !closing_) {
+      const auto* pid = std::get_if<int32_t>(call.arguments());
+      if (call.method_name() == "preparePalette" || !pid || *pid <= 0) {
         HWND previous = GetForegroundWindow();
         palette_origin_ = previous;
         launcher_->RememberTarget(previous);
         if (clipboard_ && previous != GetHandle()) clipboard_->RememberTarget(previous);
+      }
+      if (pid && *pid > 0) {
+        AllowSetForegroundWindow(static_cast<DWORD>(*pid));
       }
       result->Success(flutter::EncodableValue(true));
       return;

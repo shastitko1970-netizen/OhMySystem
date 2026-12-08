@@ -202,7 +202,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       40 +
       idleInset * .30 * (1 - progress.value) -
       extraWidth / 2 +
-      (40 - expandedWidth / 2 + (portraitWidth + 8) / 2) * progress.value;
+      (40 - expandedWidth / 2 + (portraitWidth + 8) / 2 +
+          (prefs.pinsOnLeft ? sideWidth : 0)) * progress.value;
   double get faceY => 20 + 80 * progress.value;
   double get pinnedHeight => prefs.pins.isEmpty || sideWidth > 0
       ? 0
@@ -517,6 +518,15 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   final launcher = LauncherController();
 
   bool paletteShown = false, voiceNavigation = false;
+  void openIsland({bool toggleIfOpen = false}) {
+    final wasInLauncher = paletteShown;
+    detached.close();
+    if (editor) {
+      unawaited(showSheet(false));
+    } else if (!expanded || toggleIfOpen && !wasInLauncher) {
+      toggle();
+    }
+  }
   void updateVoiceNavigation() {
     final navigating = voice.active && (paletteShown || editor);
     if (navigating == voiceNavigation) return;
@@ -591,6 +601,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       }
     }
     if (call.method == 'voiceQuery') return voice.search();
+    if (call.method == 'openIsland') {
+      openIsland();
+      return true;
+    }
     if (call.method == 'stopQuery' && voice.searching) {
       await voice.action('stop');
       return true;
@@ -702,6 +716,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     if (call.method == 'command') {
       final id = call.arguments as String;
       if (id.startsWith('power:')) return powerCommand(id);
+      if (id == 'spotifyApp') return launcher.launch('spotifyDesktop');
       final e = commands(
         agentName,
         journal.latestFor(prefs.agent) != null,
@@ -724,16 +739,18 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     bool pick = false,
     bool? attached,
     String? voiceSelection,
+    bool tray = false,
   }) async {
     if (!pick) {
       try {
-        final shown = await Desktop.channel.invokeMethod<bool>('palette', 0);
-        if (shown == true &&
+        final warm = detached.warm;
+        final shown = warm || await Desktop.channel.invokeMethod<bool>('palette', 0) == true;
+        if (shown &&
             expanded &&
             !editor &&
             (attached ?? prefs.launcherAttached))
           toggle(automatic: true);
-        if (shown == true)
+        if (shown)
           await detached.toggle([
             uiLanguage,
             agentName,
@@ -752,8 +769,15 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             prefs.launcherLayout.toJson(),
             pid,
             voiceSelection,
-          ]);
-        if (shown == true) return;
+            {
+              'edgeSize': tray && prefs.launcherEdgeSize == 0
+                  ? 2
+                  : prefs.launcherEdgeSize,
+              'voiceOffset': voice.active && !voice.searching ? 54 : 0,
+              'tray': tray,
+            },
+          ], rememberTarget: warm);
+        if (shown) return;
       } on Exception {
         // Keep the embedded launcher available if the detached host cannot start.
       }
@@ -838,6 +862,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       openSettings(11);
     } else if (e.id == 'spotify') {
       showSheet(true);
+    } else if (e.id == 'spotifyApp') {
+      return launcher.launch('spotifyDesktop');
     } else if (e.id == 'appearance') {
       showSheet(true, appearance: true);
     } else if (e.id == 'latest') {
@@ -856,7 +882,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         'voice' => 6,
         'shortcuts' => 8,
         'updates' => 7,
-        _ => 0,
+        _ => 8,
       });
     } else {
       await showSheet(false);
@@ -1189,7 +1215,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   double get drop => Curves.easeInOutCubic.transform(sleep.value);
 
   AgentQuota? quota;
-  late final voice = VoiceController(clips);
+  late final voice = VoiceController(
+    clips,
+    formatStore: HistoryStore('voice-format', maxBytes: 32 * 1024),
+  );
 
   void configure(IslandPreferences value) {
     if (value.accent != prefs.accent ||
@@ -1205,6 +1234,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       detached.keepReady(value.launcherReady);
     }
     if (value.launcherWin != prefs.launcherWin ||
+        value.islandHotkey != prefs.islandHotkey ||
         value.copilotApp != prefs.copilotApp)
       unawaited(launcher.configure(value));
     if (value.voiceBar != prefs.voiceBar || value.voice != prefs.voice)
@@ -1603,6 +1633,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     launcher.start(
       prefs,
       openLauncher,
+      onIsland: () => openIsland(toggleIfOpen: true),
       onVoiceAction: (selection) =>
           openLauncher(attached: false, voiceSelection: selection),
     );
@@ -1793,6 +1824,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void voiceChanged() {
     if (!mounted || voicePhase == voice.phase) return;
     voicePhase = voice.phase;
+    detached.offsetForVoice(voice.active && !voice.searching ? 54 : 0);
     updateVoiceNavigation();
     voiceTimeout?.cancel();
     setState(() {
@@ -3197,6 +3229,19 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       ),
     ),
   );
+
+  Widget sidePins() => Expanded(
+    child: ListenableBuilder(
+      listenable: Listenable.merge([journal, pocket, clips]),
+      builder: (_, _) => SidePins(
+        pins: prefs.pins,
+        tiles: prefs.tiles,
+        data: tileData(),
+        note: pinnedNote,
+        open: openPin,
+      ),
+    ),
+  );
   Widget details() => Padding(
     padding: const EdgeInsets.fromLTRB(12, 7, 12, 12),
     child: Column(
@@ -3236,10 +3281,13 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             ),
             touch(
               tr('Системный трей', 'System tray', 'Системний трей'),
-              () => launcher.launch('tray'),
+              () => openLauncher(
+                attached: true,
+                tray: true,
+              ),
               SizedBox.square(
                 dimension: 25,
-                child: Icon(Icons.apps_rounded, color: accent, size: 18),
+                child: Icon(Icons.dns_outlined, color: accent, size: 18),
               ),
             ),
             touch(
@@ -3572,7 +3620,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     right: 0,
                     height: voiceHeight,
                     child: ColoredBox(
-                      color: Colors.black,
+                      color: prefs.colors.background,
                       child: Align(
                         alignment: Alignment.topCenter,
                         child: VoiceStrip(
@@ -3583,6 +3631,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                           onToggle: toggleUnderVoice,
                           onReview: showVoiceReview,
                           onClose: hideVoice,
+                          colors: prefs.colors,
                         ),
                       ),
                     ),
@@ -3691,6 +3740,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                               child: RepaintBoundary(
                                 child: Row(
                                   children: [
+                                    if (sideWidth > 0 && prefs.pinsOnLeft) sidePins(),
                                     SizedBox(
                                       width: portraitWidth,
                                       child: Align(
@@ -3770,23 +3820,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                                         ),
                                       ),
                                     ),
-                                    if (sideWidth > 0)
-                                      Expanded(
-                                        child: ListenableBuilder(
-                                          listenable: Listenable.merge([
-                                            journal,
-                                            pocket,
-                                            clips,
-                                          ]),
-                                          builder: (_, _) => SidePins(
-                                            pins: prefs.pins,
-                                            tiles: prefs.tiles,
-                                            data: tileData(),
-                                            note: pinnedNote,
-                                            open: openPin,
-                                          ),
-                                        ),
-                                      ),
+                                    if (sideWidth > 0 && !prefs.pinsOnLeft) sidePins(),
                                   ],
                                 ),
                               ),
