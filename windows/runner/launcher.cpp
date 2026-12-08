@@ -260,19 +260,42 @@ void Scan(std::shared_ptr<Mailbox> mailbox) {
 }
 
 // Only normal, visible top-level windows, including minimized windows.
-bool WindowEntry(HWND w, Map* entry) {
-  DWORD pid = 0, cloaked = 0;
+bool NormalWindow(HWND w, DWORD& pid) {
+  DWORD cloaked = 0;
   GetWindowThreadProcessId(w, &pid);
   if (!pid || pid == GetCurrentProcessId() || !IsWindowVisible(w) || w == GetShellWindow()) return false;
   const auto style = GetWindowLongPtrW(w, GWL_EXSTYLE);
   if ((style & WS_EX_TOOLWINDOW) || (GetWindow(w, GW_OWNER) && !(style & WS_EX_APPWINDOW))) return false;
   if (SUCCEEDED(DwmGetWindowAttribute(w, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
+  return true;
+}
+
+bool WindowEntry(HWND w, Map* entry) {
+  DWORD pid = 0;
+  if (!NormalWindow(w, pid)) return false;
   wchar_t title[512]{};
   if (!GetWindowTextW(w,title,512)) return false;
   const auto key = std::to_string(reinterpret_cast<uintptr_t>(w)) + "/" + std::to_string(pid);
   *entry = Map{{Value("key"),Value(key)}, {Value("title"),Value(winrt::to_string(title))},
                {Value("minimized"),Value(IsIconic(w)!=FALSE)}};
   return true;
+}
+
+HWND SpotifyWindow() {
+  HWND found = nullptr;
+  EnumWindows([](HWND window, LPARAM data) -> BOOL {
+    DWORD pid = 0;
+    if (!NormalWindow(window, pid)) return TRUE;
+    const auto process = launcher::tray::Process(pid);
+    if (!process) return TRUE;
+    const auto name = process->path.find_last_of(L"\\/");
+    if (name == std::wstring::npos ||
+        _wcsicmp(process->path.c_str() + name + 1, L"Spotify.exe") != 0)
+      return TRUE;
+    *reinterpret_cast<HWND*>(data) = window;
+    return FALSE;
+  }, reinterpret_cast<LPARAM>(&found));
+  return found;
 }
 
 HWND TrayAppWindow(DWORD pid) {
@@ -546,6 +569,11 @@ struct Launcher::State {
           return result->Success(Value(launcher::shell::Open(owner, file->second, name == "reveal")));
         if (name == "reveal") return result->Success(Value(false));
         if (*id == "spotifyDesktop") {
+          if (const auto window = SpotifyWindow()) {
+            if (IsIconic(window)) ShowWindowAsync(window, SW_RESTORE);
+            if (GetForegroundWindow() == window || SetForegroundWindow(window))
+              return result->Success(Value(true));
+          }
           const auto open = [&](const wchar_t* uri) {
             SHELLEXECUTEINFOW action{sizeof(action)};
             action.fMask = SEE_MASK_FLAG_NO_UI;

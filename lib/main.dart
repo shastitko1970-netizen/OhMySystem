@@ -3287,7 +3287,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
               ),
               SizedBox.square(
                 dimension: 25,
-                child: Icon(Icons.dns_outlined, color: accent, size: 18),
+                child: Icon(launcherTrayIcon, color: accent, size: 18),
               ),
             ),
             touch(

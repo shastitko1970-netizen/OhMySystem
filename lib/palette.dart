@@ -925,7 +925,16 @@ class _PaletteState extends State<PaletteScreen> {
         });
         return;
       }
-      if (id == 'asideSearch' && mode == 'run') {
+      if (mode == 'run' &&
+          (target == 'spotifyApp' ||
+              e.group == CommandGroup.app && e.name == 'spotify')) {
+        try {
+          await _window.invokeMethod<void>('allowParentForeground');
+        } on MissingPluginException {
+          // Embedded Launcher already shares the process doing the handoff.
+        }
+        ok = await host.launch('spotifyDesktop');
+      } else if (id == 'asideSearch' && mode == 'run') {
         ok = await _api.invokeMethod<bool>('asideSearch', q) ?? false;
       } else if (mode == 'copy' || id == 'calc') {
         await Clipboard.setData(
@@ -958,12 +967,6 @@ class _PaletteState extends State<PaletteScreen> {
         ok = await _api.invokeMethod<bool>('reveal', id) ?? false;
       } else {
         ok = await host.launch(target);
-        if (!ok &&
-            mode == 'run' &&
-            e.group == CommandGroup.app &&
-            e.name == 'spotify') {
-          ok = await _api.invokeMethod<bool>('command', 'spotifyApp') ?? false;
-        }
       }
       if (ok) {
         if (!file(e) && !copyable(e)) host.remember(id);
@@ -1913,9 +1916,7 @@ class _PaletteState extends State<PaletteScreen> {
                       ? tr('Системный трей', 'System tray', 'Системний трей')
                       : phoneHint,
                   icon: Icon(
-                    id == 'tray'
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.smartphone_rounded,
+                    id == 'tray' ? launcherTrayIcon : Icons.smartphone_rounded,
                     size: 16,
                     color: c.accent,
                   ),
@@ -2000,7 +2001,7 @@ class _PaletteState extends State<PaletteScreen> {
                 onPressed: () =>
                     execute(builtins.firstWhere((e) => e.id == id)),
                 icon: Icon(
-                  id == 'tray' ? Icons.dns_outlined : Icons.settings_outlined,
+                  id == 'tray' ? launcherTrayIcon : Icons.settings_outlined,
                   color: c.muted,
                   size: 18,
                 ),

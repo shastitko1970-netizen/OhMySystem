@@ -9,6 +9,8 @@ import 'preferences.dart';
 
 enum CommandGroup { island, windows, app }
 
+const launcherTrayIcon = Icons.keyboard_arrow_up_rounded;
+
 class LauncherEntry {
   LauncherEntry(this.id, this.title, this.icon, this.group, [String alias = ''])
     : _terms = alias.isEmpty ? null : '$title $alias'.toLowerCase(),
@@ -211,7 +213,7 @@ List<LauncherEntry> commands(String agent, bool hasTask) {
   }
   win(
     'tray',
-    Icons.keyboard_arrow_up_rounded,
+    launcherTrayIcon,
     'System tray',
     'Системный трей',
     'Системний трей',
