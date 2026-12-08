@@ -229,6 +229,24 @@ _Pose _pose(_Beat beat, double t, double side, Offset pull, double hand) {
       wide = p;
       move(side, side * 2.4 * p, -13 * p);
       move(-side, 2 * side * p, -1.35 * p);
+    case _Beat.voiceListening:
+      angle = -.19 * p;
+      wide = .52 * p;
+      gx = .8 * p;
+      move(1, 1.6 * p, -(10 + 1.5 * sin(a * 2)) * p);
+      smile = .33 * p;
+    case _Beat.voiceDone:
+      final nod = sin(a * 1.5).abs() * p;
+      y = -2.4 * nod;
+      squish = .10 * nod;
+      joy = .65 * p;
+      smile = p;
+      both(1.6 * p, 6.6 * p);
+    case _Beat.voiceReview:
+      gy = .65 * p;
+      angle = .12 * p;
+      wide = .64 * p;
+      move(1, -3.2 * p, -(2 + 3.2 * sin(a).abs()) * p);
     case _Beat.dance:
       final sway = sin(2 * a) * p;
       x = sway * 3.6;

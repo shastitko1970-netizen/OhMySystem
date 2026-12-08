@@ -12,6 +12,7 @@ import 'package:island_bot/mascot.dart';
 import 'package:island_bot/pocket.dart';
 import 'package:island_bot/preferences.dart';
 import 'package:island_bot/system_events.dart';
+import 'package:island_bot/voice.dart';
 
 void main() {
   setUp(() {
@@ -30,6 +31,7 @@ void main() {
     int seconds = 15,
     bool quiet = true,
     IslandPreferences? preferences,
+    bool Function()? gameCheck,
   }) async {
     tester.view.physicalSize = const Size(380, 210);
     tester.view.devicePixelRatio = 1;
@@ -46,6 +48,7 @@ void main() {
     await tester.pumpWidget(
       IslandApp(
         events: events.stream,
+        gameCheck: gameCheck ?? () => false,
         preferences:
             preferences ??
             IslandPreferences(
@@ -139,6 +142,33 @@ void main() {
     await animate(tester);
     expect(shapes.last, hasLength(2));
     expect(shapes.last[1], greaterThan(100));
+    await finish(tester);
+  });
+
+  testWidgets('fullscreen mode enters and exits without waking the drop', (
+    tester,
+  ) async {
+    var fullscreen = false;
+    await launch(
+      tester,
+      preferences: const IslandPreferences(
+        idleSeconds: 15,
+        dropMinWidth: 240,
+        autoGameDrop: true,
+      ),
+      gameCheck: () => fullscreen,
+    );
+    await tester.pump(const Duration(seconds: 16));
+    await animate(tester);
+    expect(shapes.last, [240.0, 25.0, 1.0]);
+    fullscreen = true;
+    await tester.pump(const Duration(seconds: 2));
+    await animate(tester);
+    expect(shapes.last, [46.0, 14.0, 1.0]);
+    fullscreen = false;
+    await tester.pump(const Duration(seconds: 2));
+    await animate(tester);
+    expect(shapes.last, [240.0, 25.0, 1.0]);
     await finish(tester);
   });
 
@@ -246,6 +276,33 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('Little One reacts to voice recording and transcript recovery', (
+    tester,
+  ) async {
+    await launch(tester);
+    Future<void> phase(String value) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        VoiceController.channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall('event', [value, '']),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    await phase('recording');
+    expect(mascot(tester).signal?.event, MascotEvent.voiceListening);
+    final listening = mascot(tester).signal;
+    await phase('recording');
+    expect(mascot(tester).signal, same(listening));
+    await phase('retry');
+    expect(mascot(tester).signal?.event, MascotEvent.voiceReview);
+    await phase('saved');
+    expect(mascot(tester).signal?.event, MascotEvent.voiceDone);
+    await finish(tester);
+  });
+
   testWidgets('quiet work stays in the drop until a fresh comment arrives', (
     tester,
   ) async {
@@ -271,6 +328,41 @@ void main() {
     await animate(tester);
     await animate(tester);
     expect(shapes.last[1], 40.0);
+    await finish(tester);
+  });
+
+  testWidgets('agent pop-ups can be muted while the drop keeps activity', (
+    tester,
+  ) async {
+    await launch(
+      tester,
+      preferences: const IslandPreferences(idleSeconds: 15, agentPeek: false),
+    );
+    await tester.pump(const Duration(seconds: 16));
+    await animate(tester);
+    events.add(const CodexEvent('quiet', CodexPhase.started));
+    events.add(
+      CodexEvent(
+        'quiet',
+        CodexPhase.progress,
+        '',
+        DateTime.now(),
+        true,
+        null,
+        'Agent progress',
+        null,
+        true,
+      ),
+    );
+    await animate(tester);
+    await animate(tester);
+    expect(shapes.last[2], 1.0);
+    expect(find.text('Codex  '), findsOneWidget);
+    expect(find.text('Agent progress'), findsNothing);
+    events.add(const CodexEvent('quiet', CodexPhase.completed, 'Agent done'));
+    await animate(tester);
+    expect(shapes.last[2], 1.0);
+    expect(find.text('Agent done'), findsNothing);
     await finish(tester);
   });
 

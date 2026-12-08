@@ -1187,6 +1187,18 @@ class _SettingsState extends State<SettingsPanel> {
       ),
     ],
     toggle(
+      tr('Медиа в капле', 'Media in the drop', 'Медіа у краплі'),
+      widget.prefs.dropMedia,
+      () => widget.change(widget.prefs.copyWith(dropMedia: !widget.prefs.dropMedia)),
+      icon: Icons.graphic_eq_rounded,
+    ),
+    toggle(
+      tr('Telegram в капле', 'Telegram in the drop', 'Telegram у краплі'),
+      widget.prefs.dropTelegram,
+      () => widget.change(widget.prefs.copyWith(dropTelegram: !widget.prefs.dropTelegram)),
+      icon: Icons.send_rounded,
+    ),
+    toggle(
       tr('Раскрывать при наведении', 'Expand on hover', 'Розгортати при наведенні'),
       widget.prefs.dropHover,
       () => widget.change(widget.prefs.copyWith(dropHover: !widget.prefs.dropHover)),
@@ -1195,17 +1207,41 @@ class _SettingsState extends State<SettingsPanel> {
           'When off, click the drop to expand it.',
           'Якщо вимкнено, натисніть краплю, щоб розгорнути її.'),
     ),
-    toggle(
-      tr('Игровой режим', 'Game mode', 'Ігровий режим'),
-      widget.prefs.gameDrop,
-      () => widget.change(widget.prefs.copyWith(gameDrop: !widget.prefs.gameDrop)),
-      icon: Icons.sports_esports_outlined,
-      sub: tr('Узкая капля без раскрытия при наведении и всплывающих событий.',
-          'A smaller drop with hover and automatic pop-ups suppressed.',
-          'Вузька крапля без розгортання при наведенні та спливних подій.'),
+    caption(tr('Игровой режим', 'Game mode', 'Ігровий режим')),
+    variants(
+      [0, 1, 2],
+      widget.prefs.gameDrop ? 2 : widget.prefs.autoGameDrop ? 1 : 0,
+      (mode) => widget.change(
+        widget.prefs.copyWith(gameDrop: mode == 2, autoGameDrop: mode == 1),
+      ),
+      (mode) => switch (mode) {
+        0 => tr('Выкл.', 'Off', 'Вимк.'),
+        1 => tr('Полноэкранный', 'Full screen', 'Повноекранний'),
+        _ => tr('Всегда', 'Always', 'Завжди'),
+      },
+    ),
+    caption(
+      tr(
+        'В игровом режиме узкая капля открывается нажатием.',
+        'In game mode, click the small drop to expand it.',
+        'В ігровому режимі натисніть вузьку краплю, щоб розгорнути її.',
+      ),
     ),
     toggle(
       tr('Сворачивать при работе агента','Collapse while agents work','Згортати під час роботи агента'),widget.prefs.quietAgent,()=>widget.change(widget.prefs.copyWith(quietAgent:!widget.prefs.quietAgent)),icon:Icons.bubble_chart_outlined,
+    ),
+    caption(tr('Всплытия острова', 'Island pop-ups', 'Спливні сповіщення острівця')),
+    toggle(
+      tr('Обновления агента', 'Agent updates', 'Оновлення агента'),
+      widget.prefs.agentPeek,
+      () => widget.change(widget.prefs.copyWith(agentPeek: !widget.prefs.agentPeek)),
+      icon: Icons.terminal_rounded,
+    ),
+    toggle(
+      tr('Сообщения Telegram', 'Telegram messages', 'Повідомлення Telegram'),
+      widget.prefs.telegramPeek,
+      () => widget.change(widget.prefs.copyWith(telegramPeek: !widget.prefs.telegramPeek)),
+      icon: Icons.send_rounded,
     ),
     toggle(tr('Показывать смену трека','Show track changes','Показувати зміну треку'),widget.prefs.trackPeek,()=>widget.change(widget.prefs.copyWith(trackPeek:!widget.prefs.trackPeek)),icon:Icons.music_note_rounded),
     toggle(

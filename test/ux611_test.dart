@@ -29,8 +29,13 @@ void main() {
           dropMinWidth: 240,
           dropClock: true,
           dropBattery: true,
+          dropMedia: false,
+          dropTelegram: false,
+          agentPeek: false,
+          telegramPeek: false,
           dropHover: false,
           gameDrop: true,
+          autoGameDrop: true,
           launcherLayout: const LauncherLayout(
             order: [
               LauncherSection.apps,
@@ -55,6 +60,13 @@ void main() {
       [p.dropClock, p.dropBattery, p.dropHover, p.gameDrop],
       [true, true, false, true],
     );
+    expect([
+      p.dropMedia,
+      p.dropTelegram,
+      p.agentPeek,
+      p.telegramPeek,
+    ], everyElement(isFalse));
+    expect(p.autoGameDrop, isTrue);
     expect(
       [p.dropStyle, p.launcherSize, p.phoneCard, ...p.favorites],
       [2, 0, true, 'taskManager', 'settings'],

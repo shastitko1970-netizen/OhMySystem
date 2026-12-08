@@ -17,6 +17,8 @@ enum TileKind {
   gmail,
   drive,
   agenda,
+  dictation,
+  projects,
 }
 
 enum TileSize { small, wide, large, tall }
@@ -138,6 +140,16 @@ final tileDefaults = {
   TileKind.gmail: TileSpec(TileKind.gmail, base: 0x301e26, accent: 0xffa49d),
   TileKind.drive: TileSpec(TileKind.drive, base: 0x132b27, accent: 0x93e7c1),
   TileKind.agenda: TileSpec(TileKind.agenda, base: 0x22243a, accent: 0xbabaff),
+  TileKind.dictation: TileSpec(
+    TileKind.dictation,
+    base: 0x321f26,
+    accent: 0xffaaad,
+  ),
+  TileKind.projects: TileSpec(
+    TileKind.projects,
+    base: 0x172b27,
+    accent: 0xa2e9ce,
+  ),
   TileKind.system: TileSpec(TileKind.system, base: 0x19283c, accent: 0x83d6ff),
   TileKind.volume: TileSpec(TileKind.volume, base: 0x24233c, accent: 0xb9b4ff),
   TileKind.battery: TileSpec(

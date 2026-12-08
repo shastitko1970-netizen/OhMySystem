@@ -33,6 +33,12 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.7.0-alpha.5 · Preview**
+
+- **Game mode** offers Off, Full screen and Always in Settings. The small drop opens on click while game mode is active. The automatic setting follows Windows full-screen apps. Regular maximized windows keep the normal drop.
+- **Island pop-ups** let you choose agent updates, Telegram messages and track changes separately. Media and the Telegram count have independent drop controls.
+- **Little One** listens during dictation, celebrates a saved result and points out a transcript that needs review. Add **Dictation** or **Projects** from the widget picker and pin either to the island.
+
 **0.7.0-alpha.4 · Preview**
 
 - Select text and press **Ctrl+Alt+Shift+Space** to dictate a context action. Use **Stop and run** to see the result in Launcher, or stop and edit the recognized command first. Choose **Copy result** when you want to use it elsewhere.

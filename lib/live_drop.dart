@@ -7,18 +7,89 @@ import 'package:material_ui/material_ui.dart';
 
 import 'mascot.dart';
 
+final _notificationState = Platform.isWindows
+    ? DynamicLibrary.open('shell32.dll').lookupFunction<
+        Int32 Function(Pointer<Int32>),
+        int Function(Pointer<Int32>)
+      >('SHQueryUserNotificationState')
+    : null;
+
+final _user32 = Platform.isWindows ? DynamicLibrary.open('user32.dll') : null;
+final _foreground = _user32?.lookupFunction<IntPtr Function(), int Function()>(
+  'GetForegroundWindow',
+);
+final _zoomed = _user32
+    ?.lookupFunction<Int32 Function(IntPtr), int Function(int)>('IsZoomed');
+final _shell = _user32?.lookupFunction<IntPtr Function(), int Function()>(
+  'GetShellWindow',
+);
+final _windowBounds = _user32
+    ?.lookupFunction<
+      Int32 Function(IntPtr, Pointer<_WinRect>),
+      int Function(int, Pointer<_WinRect>)
+    >('GetWindowRect');
+final _windowMonitor = _user32
+    ?.lookupFunction<IntPtr Function(IntPtr, Uint32), int Function(int, int)>(
+      'MonitorFromWindow',
+    );
+final _monitorInfo = _user32
+    ?.lookupFunction<
+      Int32 Function(IntPtr, Pointer<_MonitorInfo>),
+      int Function(int, Pointer<_MonitorInfo>)
+    >('GetMonitorInfoW');
+
+final class _WinRect extends Struct {
+  @Int32()
+  external int left;
+  @Int32()
+  external int top;
+  @Int32()
+  external int right;
+  @Int32()
+  external int bottom;
+}
+
+final class _MonitorInfo extends Struct {
+  @Uint32()
+  external int size;
+  external _WinRect monitor;
+  external _WinRect work;
+  @Uint32()
+  external int flags;
+}
+
 bool gameInForeground() {
-  if (!Platform.isWindows) return false;
+  final query = _notificationState;
+  if (query == null) return false;
   final state = calloc<Int32>();
   try {
-    final query = DynamicLibrary.open('shell32.dll')
-        .lookupFunction<
-          Int32 Function(Pointer<Int32>),
-          int Function(Pointer<Int32>)
-        >('SHQueryUserNotificationState');
-    return query(state) == 0 && state.value == 3;
-  } catch (_) {
-    return false;
+    if (query(state) != 0) return false;
+    if (state.value == 3) return true; // Exclusive Direct3D.
+    if (state.value != 2) return false;
+    // With an auto-hidden taskbar, the shell also reports BUSY for some
+    // maximized desktop windows that fill the display's work area.
+    final window = _foreground!();
+    if (window == 0 || window == _shell!() || _zoomed!(window) != 0)
+      return false;
+    final monitor = _windowMonitor!(window, 0);
+    if (monitor == 0) return false;
+    final bounds = calloc<_WinRect>();
+    final info = calloc<_MonitorInfo>()..ref.size = sizeOf<_MonitorInfo>();
+    try {
+      if (_windowBounds!(window, bounds) == 0 ||
+          _monitorInfo!(monitor, info) == 0)
+        return false;
+      final area = bounds.ref;
+      final screen = info.ref.monitor;
+      const tolerance = 2;
+      return (area.left - screen.left).abs() <= tolerance &&
+          (area.top - screen.top).abs() <= tolerance &&
+          (area.right - screen.right).abs() <= tolerance &&
+          (area.bottom - screen.bottom).abs() <= tolerance;
+    } finally {
+      calloc.free(bounds);
+      calloc.free(info);
+    }
   } finally {
     calloc.free(state);
   }
@@ -30,7 +101,8 @@ class DropRhythm extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final motion =
-        !MediaQuery.disableAnimationsOf(context) && TickerMode.valuesOf(context).enabled;
+        !MediaQuery.disableAnimationsOf(context) &&
+        TickerMode.valuesOf(context).enabled;
     return RepaintBoundary(
       child: CustomPaint(
         size: const Size(21, 13),

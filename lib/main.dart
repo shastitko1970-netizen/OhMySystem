@@ -80,12 +80,14 @@ class IslandApp extends StatelessWidget {
     this.preferences = const IslandPreferences(),
     this.activity,
     this.launchThread = openCodexThread,
+    this.gameCheck = gameInForeground,
     this.save,
   });
   final IslandPreferences preferences;
   final Future<void> Function(IslandPreferences)? save;
   final Stream<CodexEvent> events;
   final Future<void> Function(Uri) launchThread;
+  final bool Function() gameCheck;
   final Stream<CodexEvent> Function()? activity;
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -97,6 +99,7 @@ class IslandApp extends StatelessWidget {
       events: events,
       activity: activity,
       launchThread: launchThread,
+      gameCheck: gameCheck,
       preferences: preferences,
       save: save,
     ),
@@ -110,12 +113,14 @@ class Island extends StatefulWidget {
     required this.preferences,
     this.activity,
     this.launchThread = openCodexThread,
+    this.gameCheck = gameInForeground,
     required this.save,
   });
   final IslandPreferences preferences;
   final Future<void> Function(IslandPreferences)? save;
   final Stream<CodexEvent> events;
   final Future<void> Function(Uri) launchThread;
+  final bool Function() gameCheck;
   final Stream<CodexEvent> Function()? activity;
   @override
   State<Island> createState() => _IslandState();
@@ -209,7 +214,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   double get idleInset =>
       !busy &&
           !unread &&
-          !tgAlert &&
+          !telegramPeekVisible &&
           !timer.running &&
           !timer.done &&
           powerDue == null &&
@@ -220,7 +225,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           pinWidth == 0
       ? 20
       : 0;
-  double get extraWidth => tgAlert
+  double get extraWidth => telegramPeekVisible
       ? (islandWidth - 156).clamp(0.0, 202.0) * (1 - progress.value)
       : (musicWidth + focusWidth + pinWidth) * (1 - progress.value) +
             messageWidth * banner;
@@ -262,10 +267,12 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   (Object?, Object?, Object?)? lastTrack;
   (Object?, Object?, Object?, Object?, Object?, bool)? _mediaSnapshot;
   bool game = false;
+  bool get gameDrop => prefs.gameDrop || prefs.autoGameDrop && game;
   bool get video => playback.track?['video'] == true;
   int tgSerial = 0, tgCount = 0, tgStart = 0;
   int? tgMessage;
   bool tgAlert = false;
+  bool get telegramPeekVisible => tgAlert && prefs.telegramPeek && !gameDrop;
   String tgPreview = '';
   void openTelegram([int id = 0, int? message]) {
     tgStart = id;
@@ -292,7 +299,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       tgPreview = preview;
       if (fresh) {
         react(MascotEvent.telegram);
-        if (!editor && !expanded) peek();
+        if (telegramPeekVisible && !editor && !expanded) peek();
       }
     });
     resize();
@@ -348,6 +355,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   String? snippetId;
   bool doneNotice = false;
   void showComment(String message, String id, {bool done = false}) {
+    if (!prefs.agentPeek || gameDrop) return;
     if (!done && doneNotice && !notice.isDismissed) return;
     if (!expanded && !editor) {
       peek();
@@ -430,6 +438,23 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   void openTile(TileKind kind) {
+    if (kind == TileKind.dictation) {
+      if (voice.active || voice.last.isEmpty) {
+        openSettings(6);
+      } else {
+        unawaited(
+          showSheet(false).then((_) {
+            if (mounted && !voice.active) showVoiceReview();
+          }),
+        );
+      }
+      return;
+    }
+    if (kind == TileKind.projects) {
+      section.value = 5;
+      openWorkspace();
+      return;
+    }
     if (kind == TileKind.telegram) {
       openTelegram();
       return;
@@ -936,6 +961,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   bool autoCollapsed = false, media = false, spotify = false;
   MascotSignal? mascotSignal;
   MascotEvent? deferredReaction;
+  Timer? deferredReactionExpiry;
   int pocketCount = 0;
 
   // Transient sheets hide the face. Keep one salient reaction for the return
@@ -945,17 +971,13 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       mascotSignal = MascotSignal(event);
       return;
     }
-    int priority(MascotEvent e) => switch (e) {
-      MascotEvent.attention ||
-      MascotEvent.completed ||
-      MascotEvent.interrupted ||
-      MascotEvent.focusDone => 3,
-      MascotEvent.file => 2,
-      _ => 1,
-    };
-    if (deferredReaction == null ||
-        priority(event) >= priority(deferredReaction!)) {
+    if (event.priority >= (deferredReaction?.priority ?? 0)) {
       deferredReaction = event;
+      deferredReactionExpiry?.cancel();
+      deferredReactionExpiry = Timer(const Duration(seconds: 8), () {
+        if (deferredReaction != MascotEvent.started || !busy)
+          deferredReaction = null;
+      });
     }
   }
 
@@ -966,7 +988,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   void wakeFromPointer() {
-    if (drop > 0 && (!prefs.dropHover || prefs.gameDrop)) return;
+    if (drop > 0 && (!prefs.dropHover || gameDrop)) return;
     if (sleep.value > 0 && sleep.status != AnimationStatus.reverse) {
       setState(() => react(MascotEvent.wake));
     }
@@ -1104,6 +1126,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       if (deferredReaction case final event?) {
         react(event);
         deferredReaction = null;
+        deferredReactionExpiry?.cancel();
       }
     });
     watchOutside();
@@ -1133,7 +1156,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     final batteryChanged =
         value.dropBattery != prefs.dropBattery ||
         value.dropInfo != prefs.dropInfo;
-    final gameChanged = value.gameDrop != prefs.gameDrop;
+    final oldGameDrop = gameDrop;
+    final clearAgentPeek = prefs.agentPeek && !value.agentPeek;
     if (value.launcherReady != prefs.launcherReady) {
       detached.keepReady(value.launcherReady);
     }
@@ -1153,14 +1177,10 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     final pinChange = prefs.pins != value.pins;
     final previous = prefs.agent;
     setState(() => prefs = value);
-    if (batteryChanged) watchDropBattery();
-    if (gameChanged) {
-      if (prefs.gameDrop) {
-        hideHud();
-      } else if (!editor) {
-        wake();
-      }
-    }
+    final gameChanged = oldGameDrop != gameDrop;
+    if (batteryChanged || gameChanged) watchDropBattery();
+    if (clearAgentPeek) clearNotice();
+    if (gameChanged) updateGameDrop();
     syncBackground();
     if (switched) {
       journal.detachAgent(previous);
@@ -1204,7 +1224,19 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   bool peeking = false;
+  void updateGameDrop() {
+    if (gameDrop) {
+      hideHud();
+      clearNotice();
+      if (!editor && !expanded && !voice.active && powerDue == null)
+        unawaited(settle());
+    }
+    arm();
+    resize();
+  }
+
   void peek() {
+    if (gameDrop && !expanded && !editor && powerDue == null) return;
     peeking = true;
     wake();
   }
@@ -1213,7 +1245,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     idle?.cancel();
     if (editor) return;
     if (expanded) return;
-    if (prefs.gameDrop && powerDue == null) {
+    if (gameDrop && powerDue == null) {
       if (!sleep.isForwardOrCompleted) {
         idle = Timer(const Duration(seconds: 6), settle);
       }
@@ -1262,7 +1294,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   }
 
   void wake() {
-    if (prefs.gameDrop && !expanded && !editor && powerDue == null) {
+    if (gameDrop && !expanded && !editor && powerDue == null) {
       arm();
       return;
     }
@@ -1658,12 +1690,22 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
         if (mounted) setState(() => readerOffline = true);
       },
     );
-    tick = Timer.periodic(const Duration(seconds: 1), (_) {
+    tick = Timer.periodic(const Duration(seconds: 1), (poll) {
       final next = DateTime.now();
-      if (!reduced && next.second.isEven) {
-        final playingGame = gameInForeground();
-        if (playingGame && !game) setState(() => react(MascotEvent.game));
-        game = playingGame;
+      if ((!reduced || prefs.autoGameDrop) && poll.tick.isEven) {
+        final playingGame = widget.gameCheck();
+        if (playingGame != game) {
+          final wasQuiet = gameDrop;
+          setState(() {
+            game = playingGame;
+            if (game && !reduced && (!gameDrop || expanded))
+              react(MascotEvent.game);
+          });
+          if (wasQuiet != gameDrop) {
+            watchDropBattery();
+            updateGameDrop();
+          }
+        }
       }
       if (!busy &&
           !timer.running &&
@@ -1711,6 +1753,15 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     updateVoiceNavigation();
     voiceTimeout?.cancel();
     setState(() {
+      if (!voice.searching) {
+        final reaction = switch (voice.phase) {
+          'recording' => MascotEvent.voiceListening,
+          'done' || 'saved' || 'pastedOnly' || 'note' => MascotEvent.voiceDone,
+          'retry' => MascotEvent.voiceReview,
+          _ => null,
+        };
+        if (reaction != null) react(reaction);
+      }
       showOriginal = false;
       voiceVisible =
           !voice.searching &&
@@ -1791,22 +1842,22 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     }
     final t = editor ? sheetT : 0.0;
     final d = drop;
-    final infoDrop = prefs.dropInfo && !prefs.gameDrop;
-    final dropWidth = prefs.gameDrop
+    final infoDrop = prefs.dropInfo && !gameDrop;
+    final dropWidth = gameDrop
         ? 46.0
         : infoDrop
         ? (dropContentWidth + (prefs.dropStyle == 1 ? 66 : 28)).clamp(
             prefs.dropMinWidth.toDouble(),
             450.0,
           )
-        : playing || tgCount > 0
+        : dropMediaVisible || dropTelegramVisible
         ? 76.0
         : 46.0;
-    final dropHeight = prefs.gameDrop
+    final dropHeight = gameDrop
         ? 14.0
         : infoDrop
         ? 25.0
-        : playing || tgCount > 0
+        : dropMediaVisible || dropTelegramVisible
         ? 22.0
         : 14.0;
     // Draw in the sides first, then let the bead settle against the edge.
@@ -1869,6 +1920,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    deferredReactionExpiry?.cancel();
     powerTick?.cancel();
     idle?.cancel();
     watchOutside(stop: true);
@@ -2065,13 +2117,13 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   SystemSignal? dropBatteryReading;
   void watchDropBattery() {
     dropBatteryPoll?.cancel();
-    if (!prefs.dropBattery || !prefs.dropInfo) {
+    if (!prefs.dropBattery || !prefs.dropInfo || gameDrop) {
       dropBatteryReading = null;
       return;
     }
     Future<void> refresh() async {
       final reading = await SystemMonitor.batteryReading();
-      if (!mounted || !prefs.dropBattery || !prefs.dropInfo) return;
+      if (!mounted || !prefs.dropBattery || !prefs.dropInfo || gameDrop) return;
       if (reading?.level == dropBatteryReading?.level &&
           reading?.charging == dropBatteryReading?.charging &&
           reading?.ac == dropBatteryReading?.ac)
@@ -2087,14 +2139,17 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     );
   }
 
+  bool get dropMediaVisible => prefs.dropMedia && playing;
+  bool get dropTelegramVisible => prefs.dropTelegram && tgCount > 0;
+
   double get dropContentWidth {
     if (prefs.dropStyle == 2) return 336;
     final limit = quota?.label(now, english: english);
     return (13.0 +
             (busy ? agentName.length * 8 + (active.length > 1 ? 34 : 8) : 0) +
             (timer.running ? 54 : 0) +
-            (tgCount > 0 ? 48 : 0) +
-            (playing ? 26 : 0) +
+            (dropTelegramVisible ? 48 : 0) +
+            (dropMediaVisible ? 26 : 0) +
             (prefs.dropClock && (timer.running || busy || limit != null)
                 ? 44
                 : 0) +
@@ -2133,11 +2188,11 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
           ),
         ),
       if (timer.running) Text('${timer.label}  ', style: ui.readout()),
-      if (tgCount > 0) ...[
+      if (dropTelegramVisible) ...[
         Icon(Icons.send_rounded, size: 12, color: accent),
         Text(' $tgCount  ', style: ui.readout(size: 11)),
       ],
-      if (playing) ...[
+      if (dropMediaVisible) ...[
         if (video)
           Icon(Icons.smart_display_rounded, color: accent, size: 16)
         else
@@ -2296,7 +2351,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     if (googleReminder.value.isNotEmpty) wake();
   }
 
-  Widget compact() => tgAlert && powerDue == null
+  Widget compact() => telegramPeekVisible && powerDue == null
       ? Padding(
           padding: const EdgeInsets.only(left: 50, right: 10),
           child: Row(
@@ -2889,7 +2944,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
   void showSignal(SystemSignal event) {
     if (!mounted ||
         editor ||
-        (prefs.gameDrop && !expanded) ||
+        (gameDrop && !expanded) ||
         (!prefs.events.wake && sleep.value > 0) ||
         (doneNotice && banner > 0))
       return;
@@ -2980,6 +3035,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
       TileKind.drive,
       TileKind.agenda,
       TileKind.telegram,
+      TileKind.dictation,
+      TileKind.projects,
     }.contains(k)) {
       openTile(k);
       return;
@@ -3030,6 +3087,13 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     telegramReady: telegram.ready,
     reminder: googleReminder.value,
     recording: clips.enabled,
+    voicePhase: voice.searching ? 'idle' : voice.phase,
+    voiceRecent: voice.last.isNotEmpty,
+    projectsCount:
+        prefs.pins.contains(TileKind.projects) ||
+            prefs.tiles.any((tile) => tile.kind == TileKind.projects)
+        ? journal.projectCount
+        : 0,
   );
   String pinnedNote = '';
   int noteRequest = 0;
@@ -3552,7 +3616,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                     if (small > 0)
                       Positioned(
                         top: y - 4,
-                        width: tgAlert
+                        width: telegramPeekVisible
                             ? 156 + extraWidth
                             : 156 -
                                   idleInset +
@@ -3733,21 +3797,22 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                         top: y,
                         child: Opacity(
                           opacity: ((d - 0.35) / 0.65).clamp(0.0, 1.0),
-                          child: prefs.dropInfo && !prefs.gameDrop
+                          child: prefs.dropInfo && !gameDrop
                               ? dropStatus()
-                              : !prefs.gameDrop && (playing || tgCount > 0)
+                              : !gameDrop &&
+                                    (dropMediaVisible || dropTelegramVisible)
                               ? SizedBox(
                                   height: 20,
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      if (tgCount > 0)
+                                      if (dropTelegramVisible)
                                         Icon(
                                           Icons.send_rounded,
                                           size: 13,
                                           color: accent,
                                         ),
-                                      if (playing) ...[
+                                      if (dropMediaVisible) ...[
                                         const SizedBox(width: 4),
                                         if (video)
                                           Icon(
@@ -3791,7 +3856,7 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
                                 ),
                         ),
                       ),
-                    if (d > .35 && (prefs.gameDrop || !prefs.dropHover))
+                    if (d > .35 && (gameDrop || !prefs.dropHover))
                       Positioned(
                         top: 0,
                         left: 0,

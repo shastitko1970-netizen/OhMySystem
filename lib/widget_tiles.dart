@@ -30,6 +30,8 @@ Map<TileKind, (String, IconData)> get tileLabels => ukrainian
         TileKind.drive: ('Google Drive', Icons.cloud_outlined),
         TileKind.agenda: ('Google Calendar', Icons.event_outlined),
         TileKind.calculator: ('Windows', Icons.apps_rounded),
+        TileKind.dictation: ('Диктування', Icons.mic_none_rounded),
+        TileKind.projects: ('Проєкти', Icons.workspaces_outline),
       }
     : english
     ? const {
@@ -49,6 +51,8 @@ Map<TileKind, (String, IconData)> get tileLabels => ukrainian
         TileKind.drive: ('Google Drive', Icons.cloud_outlined),
         TileKind.agenda: ('Google Calendar', Icons.event_outlined),
         TileKind.calculator: ('Windows', Icons.apps_rounded),
+        TileKind.dictation: ('Dictation', Icons.mic_none_rounded),
+        TileKind.projects: ('Projects', Icons.workspaces_outline),
       }
     : const {
         TileKind.music: ('Музыка', Icons.graphic_eq_rounded),
@@ -67,6 +71,8 @@ Map<TileKind, (String, IconData)> get tileLabels => ukrainian
         TileKind.drive: ('Google Drive', Icons.cloud_outlined),
         TileKind.agenda: ('Google Calendar', Icons.event_outlined),
         TileKind.calculator: ('Windows', Icons.apps_rounded),
+        TileKind.dictation: ('Диктовка', Icons.mic_none_rounded),
+        TileKind.projects: ('Проекты', Icons.workspaces_outline),
       };
 List<String> get months => ukrainian
     ? const [
@@ -159,6 +165,9 @@ class TileData {
     this.telegramReady = false,
     this.reminder = '',
     this.agentName = 'Codex',
+    this.voicePhase = 'idle',
+    this.voiceRecent = false,
+    this.projectsCount = 0,
     required this.recording,
   });
   final DateTime now;
@@ -170,6 +179,9 @@ class TileData {
   final int tasks, pocket, copies, telegramCount;
   final bool telegramReady;
   final String reminder;
+  final String voicePhase;
+  final bool voiceRecent;
+  final int projectsCount;
   final bool recording;
 }
 
@@ -576,6 +588,43 @@ class LiveTile extends StatelessWidget {
       TileKind.notes => (
         note.isEmpty ? tr('Новая заметка', 'New note') : note,
         tr('Открыть заметки', 'Open notes'),
+      ),
+      TileKind.dictation => (
+        switch (data.voicePhase) {
+          'recording' => tr('Идёт запись', 'Listening', 'Триває запис'),
+          'processing' => tr(
+            'Распознавание…',
+            'Transcribing…',
+            'Розпізнавання…',
+          ),
+          'retry' => tr('Забрать текст', 'Recover text', 'Забрати текст'),
+          _ =>
+            data.voiceRecent
+                ? tr(
+                    'Последний результат',
+                    'Latest result',
+                    'Останній результат',
+                  )
+                : tr('Локально', 'Local', 'Локально'),
+        },
+        data.voiceRecent &&
+                !{'recording', 'processing'}.contains(data.voicePhase)
+            ? tr(
+                'Открыть расшифровку',
+                'Review transcript',
+                'Відкрити розшифрування',
+              )
+            : tr(
+                'Настройки диктовки',
+                'Dictation settings',
+                'Налаштування диктування',
+              ),
+      ),
+      TileKind.projects => (
+        data.projectsCount > 0
+            ? data.projectsCount.toString()
+            : tr('Рабочее пространство', 'Workspace', 'Робочий простір'),
+        tr('Открыть проекты', 'Open projects', 'Відкрити проєкти'),
       ),
       _ => (
         data.recording

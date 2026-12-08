@@ -85,6 +85,20 @@ enum MascotEvent {
   track,
   pause,
   file,
+  voiceListening,
+  voiceDone,
+  voiceReview;
+
+  int get priority => switch (this) {
+    attention ||
+    completed ||
+    interrupted ||
+    focusDone ||
+    telegram ||
+    voiceReview => 3,
+    file || voiceDone => 2,
+    _ => 1,
+  };
 }
 
 /// A new identity denotes a new event, even for consecutive identical events.
@@ -136,6 +150,9 @@ enum _Beat {
   game(2180),
   cinema(2460),
   delivery(1750),
+  voiceListening(1350),
+  voiceDone(1450),
+  voiceReview(1720),
   dance(2250),
   sigh(1710),
   focus(1720),
@@ -369,13 +386,9 @@ class _IslandMascotState extends State<IslandMascot>
 
   void _react(MascotEvent event) {
     if (!_enabled) return;
-    final important =
-        event == MascotEvent.completed ||
-        event == MascotEvent.interrupted ||
-        event == MascotEvent.attention ||
-        event == MascotEvent.focusDone;
     if (_pointer != null || _personal) {
-      if (important) _pending = event;
+      if (event.priority > 1 && event.priority >= (_pending?.priority ?? 0))
+        _pending = event;
       return;
     }
     if (event == MascotEvent.progress) {
@@ -402,6 +415,9 @@ class _IslandMascotState extends State<IslandMascot>
       MascotEvent.track => _Beat.dance,
       MascotEvent.pause => _Beat.listen,
       MascotEvent.file => _Beat.file,
+      MascotEvent.voiceListening => _Beat.voiceListening,
+      MascotEvent.voiceDone => _Beat.voiceDone,
+      MascotEvent.voiceReview => _Beat.voiceReview,
     }, side: event == MascotEvent.progress ? 1 : null);
   }
 

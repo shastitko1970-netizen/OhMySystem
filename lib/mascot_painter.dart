@@ -221,6 +221,38 @@ class _Face extends CustomPainter {
             _stroke(ink, 1.1),
           );
           c.restore();
+        case _Beat.voiceListening:
+        case _Beat.voiceDone:
+        case _Beat.voiceReview:
+          c.save();
+          c.translate(39, 8 - 1.5 * float);
+          c.scale(effect);
+          if (beat == _Beat.voiceListening) {
+            for (var i = 0; i < 3; i++) {
+              final x = (i - 1) * 2.5;
+              final height = 1.1 + (i == 1 ? 2 : 1) * (.6 + .4 * float);
+              c.drawLine(Offset(x, -height), Offset(x, height), pen);
+            }
+          } else if (beat == _Beat.voiceDone) {
+            c.drawPath(
+              Path()
+                ..moveTo(-3, 0)
+                ..lineTo(-.8, 2.1)
+                ..lineTo(3.2, -2.2),
+              pen,
+            );
+          } else {
+            c.drawRRect(
+              RRect.fromRectAndRadius(
+                const Rect.fromLTWH(-4, -3.5, 8, 7),
+                const Radius.circular(1.5),
+              ),
+              pen,
+            );
+            c.drawLine(const Offset(-2, -.8), const Offset(2, -.8), pen);
+            c.drawLine(const Offset(-2, 1.3), const Offset(.7, 1.3), pen);
+          }
+          c.restore();
         case _Beat.pet:
         case _Beat.cuddle:
           c.save();

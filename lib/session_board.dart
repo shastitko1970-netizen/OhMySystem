@@ -188,6 +188,10 @@ class SessionJournal extends ChangeNotifier {
   int _number = 0;
   int get activeCount => _tasks.values.where((t) => t.active).length;
   int get length => _tasks.length;
+  int get projectCount => {
+    for (final session in _tasks.values)
+      if (session.project case final project? when project.isNotEmpty) project,
+  }.length;
   String? requested;
   bool requestFiles = false;
   int fileCount(String? id) => _tasks[id]?.files.length ?? 0;

@@ -38,6 +38,9 @@ void main() {
       lastFile: '',
       copies: 0,
       recording: false,
+      voicePhase: 'retry',
+      voiceRecent: true,
+      projectsCount: 2,
     );
   });
   tearDown(() {
@@ -99,6 +102,19 @@ void main() {
       expect(pinnedSideWidth(2, 500), 120);
     },
   );
+  testWidgets('dictation and projects tiles can be pinned and opened', (
+    t,
+  ) async {
+    for (final kind in [TileKind.dictation, TileKind.projects]) {
+      expect(TileSpec.parse(tileDefaults[kind]!.toJson())?.kind, kind);
+    }
+    await row(t, 816, [TileKind.dictation, TileKind.projects]);
+    expect(find.text('Recover text'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    await t.tap(find.text('Recover text'));
+    await t.tap(find.text('Open projects'));
+    expect(opened, [TileKind.dictation, TileKind.projects]);
+  });
   testWidgets(
     'english side pins stay horizontal and preserve the selected agent and metadata',
     (t) async {
