@@ -13,10 +13,21 @@ class VoiceOptions {
     this.dictionary = '',
     this.history = true,
     this.aiPolish = false,
+    this.aiPolishSeconds = 0,
   });
   final String key, repeat, language, dictionary, microphone;
   final bool hold, history, copy, productNames, aiPolish;
   final VoiceTarget target;
+  final int aiPolishSeconds;
+  static const polishTimeouts = [0, 30, 60, 90, 120];
+  static const maxPolishSeconds = 120;
+
+  Duration polishTimeout(String transcript) {
+    final seconds = aiPolishSeconds == 0
+        ? 20 + 2 * (transcript.length / 80).ceil()
+        : aiPolishSeconds;
+    return Duration(seconds: seconds.clamp(20, maxPolishSeconds));
+  }
 
   VoiceOptions copyWith({
     String? key,
@@ -30,6 +41,7 @@ class VoiceOptions {
     String? dictionary,
     bool? history,
     bool? aiPolish,
+    int? aiPolishSeconds,
   }) => VoiceOptions(
     key: key ?? this.key,
     repeat: repeat ?? this.repeat,
@@ -42,6 +54,7 @@ class VoiceOptions {
     dictionary: dictionary ?? this.dictionary,
     history: history ?? this.history,
     aiPolish: aiPolish ?? this.aiPolish,
+    aiPolishSeconds: aiPolishSeconds ?? this.aiPolishSeconds,
   );
   Map<String, Object> toJson() => {
     'key': key,
@@ -55,6 +68,7 @@ class VoiceOptions {
     'dictionary': dictionary,
     'history': history,
     'aiPolish': aiPolish,
+    'aiPolishSeconds': aiPolishSeconds,
   };
   static VoiceOptions read(Object? raw) {
     const defaults = VoiceOptions();
@@ -71,6 +85,10 @@ class VoiceOptions {
       hold: raw['hold'] == true,
       history: raw['history'] != false,
       aiPolish: raw['aiPolish'] == true,
+      aiPolishSeconds: switch (raw['aiPolishSeconds']) {
+        final int seconds when polishTimeouts.contains(seconds) => seconds,
+        _ => defaults.aiPolishSeconds,
+      },
       copy: raw['copy'] != false,
       productNames: raw['productNames'] != false,
       microphone: mic is String && mic.length <= 2048 ? mic : '',

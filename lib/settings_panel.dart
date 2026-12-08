@@ -795,11 +795,38 @@ class _SettingsState extends State<SettingsPanel> {
           () => save(o.copyWith(aiPolish: !o.aiPolish)),
           icon: Icons.auto_fix_high_outlined,
           sub: tr(
-            'GPT-6 Luna · Low. Отправляется только расшифровка. При задержке вставляется локальный текст.',
-            'GPT-6 Luna · Low. Sends the transcript. Falls back to local text if the request is slow.',
-            'GPT-6 Luna · Low. Надсилається розшифрування. За затримки вставляється локальний текст.',
+            'GPT-6 Luna · Low. Добавляет абзацы, списки и пунктуацию. Отправляется только текст.',
+            'GPT-6 Luna · Low. Adds paragraphs, lists and punctuation. Sends only the transcript.',
+            'GPT-6 Luna · Low. Додає абзаци, списки й пунктуацію. Надсилається лише текст.',
           ),
         ),
+        if (o.aiPolish) ...[
+          caption(
+            tr(
+              'Время на оформление',
+              'Formatting time limit',
+              'Час на оформлення',
+            ),
+          ),
+          variants(
+            VoiceOptions.polishTimeouts,
+            o.aiPolishSeconds,
+            (seconds) => save(o.copyWith(aiPolishSeconds: seconds)),
+            (seconds) => switch (seconds) {
+              0 => tr('Авто', 'Auto', 'Авто'),
+              60 => tr('1 мин', '1 min', '1 хв'),
+              120 => tr('2 мин', '2 min', '2 хв'),
+              _ => tr('$seconds с', '$seconds s', '$seconds с'),
+            },
+          ),
+          caption(
+            tr(
+              'Авто даёт коротким фразам около 20 секунд, длинным — до двух минут. Оформление можно пропустить и вставить локальный текст.',
+              'Auto gives short phrases about 20 seconds and long transcripts up to two minutes. Skip formatting to insert the local text.',
+              'Авто дає коротким фразам близько 20 секунд, довгим — до двох хвилин. Оформлення можна пропустити й вставити локальний текст.',
+            ),
+          ),
+        ],
         link(
           tr('Подключение ChatGPT', 'ChatGPT connection', 'Підключення ChatGPT'),
           Icons.hub_outlined,

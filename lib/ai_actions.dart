@@ -16,12 +16,15 @@ abstract interface class AiProvider {
     http.Client client,
     String prompt,
     String model,
-    String effort,
-  );
+    String effort, {
+    String instructions = '',
+  });
 }
 
 class ChatGptProvider implements AiProvider {
-  final _session = ChatGptAccount();
+  ChatGptProvider({ChatGptAccount? session})
+    : _session = session ?? ChatGptAccount();
+  final ChatGptAccount _session;
   @override
   Future<String?> account() => _session.account();
   @override
@@ -33,6 +36,7 @@ class ChatGptProvider implements AiProvider {
     http.Client client,
     String path, {
     Object? body,
+    Duration? headerTimeout,
   }) async {
     final token = await _session.token();
     final request =
@@ -46,9 +50,10 @@ class ChatGptProvider implements AiProvider {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
     }
-    final response = await client
-        .send(request)
-        .timeout(const Duration(seconds: 15));
+    final pending = client.send(request);
+    final response = await (headerTimeout == null
+        ? pending
+        : pending.timeout(headerTimeout));
     if (response.statusCode != 200) {
       if (response.statusCode == 401) await _session.expire(token);
       throw StateError('ChatGPT request failed (${response.statusCode})');
@@ -60,7 +65,11 @@ class ChatGptProvider implements AiProvider {
   Future<Map<String, List<String>>> models() async {
     final client = http.Client();
     try {
-      final result = await _send(client, 'models');
+      final result = await _send(
+        client,
+        'models',
+        headerTimeout: const Duration(seconds: 15),
+      );
       return OmsAi.decodeModels(
         await utf8.decoder
             .bind(result.stream)
@@ -77,14 +86,17 @@ class ChatGptProvider implements AiProvider {
     http.Client client,
     String prompt,
     String model,
-    String effort,
-  ) async {
+    String effort, {
+    String instructions = '',
+  }) async {
     final result = await _send(
       client,
       'responses',
       body: {
         'model': model.isEmpty ? 'gpt-6-luna' : model,
         'input': [
+          if (instructions.isNotEmpty)
+            {'role': 'developer', 'content': instructions},
           {'role': 'user', 'content': prompt},
         ],
         if (OmsAi.efforts.contains(effort)) 'reasoning': {'effort': effort},
@@ -124,11 +136,18 @@ class ChatGptProvider implements AiProvider {
 }
 
 class OmsAi {
-  OmsAi({AiProvider? provider}) : _provider = provider ?? _default;
+  OmsAi({
+    AiProvider? provider,
+    this.timeout = const Duration(seconds: 95),
+    this.instructions = '',
+  }) : _provider = provider ?? _default;
   static final _default = ChatGptProvider();
   static MethodChannel? remote;
   static int _nextJob = 0;
   final AiProvider _provider;
+  final Duration timeout;
+  final String instructions;
+  static const maxInputLength = 60000;
   http.Client? _client;
   int? _remoteJob;
   bool stopped = false;
@@ -212,7 +231,7 @@ class OmsAi {
         !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$').hasMatch(model)) {
       throw const FormatException('Invalid model');
     }
-    if (stopped || prompt.length > 60000)
+    if (stopped || prompt.length > maxInputLength)
       throw StateError('Cannot run AI action');
     if (remote case final MethodChannel channel) {
       final id = _remoteJob = ++_nextJob;
@@ -222,6 +241,7 @@ class OmsAi {
           prompt,
           model,
           effort,
+          instructions,
         ]);
         if (answer == null || stopped) throw StateError('AI request ended');
         return answer;
@@ -232,8 +252,8 @@ class OmsAi {
     final client = _client = http.Client();
     try {
       return await _provider
-          .run(client, prompt, model, effort)
-          .timeout(const Duration(seconds: 95));
+          .run(client, prompt, model, effort, instructions: instructions)
+          .timeout(timeout);
     } finally {
       client.close();
       _client = null;

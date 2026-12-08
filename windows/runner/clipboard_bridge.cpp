@@ -696,6 +696,10 @@ struct ClipboardBridge::State {
     // Opting out of backup must leave arbitrary clipboard formats untouched.
     // A concurrent clipboard operation must not prevent direct insertion either.
     if (!destination.window) return Finish("failed");
+    // VK_PACKET cannot reliably insert line breaks into arbitrary apps.
+    // Keep multiline dictation in Review when clipboard paste is unavailable.
+    if (voice_text.find_first_of(L"\r\n") != std::wstring::npos)
+      return Finish("failed");
     auto keys = VoiceInput(voice_text);
     const auto count = static_cast<UINT>(keys.size());
     const bool sent = destination.Focused() && !ModifiersHeld() &&

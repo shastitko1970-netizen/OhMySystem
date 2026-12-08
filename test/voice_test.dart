@@ -68,7 +68,7 @@ void main() {
     voice.start(const VoiceOptions(aiPolish: true), true);
     final done = voice.deliver('смотри github');
     expect(voice.phase, 'polishing');
-    expect(ai.request?.$1, contains('смотри github'));
+    expect(ai.request?.$1, 'смотри github');
     expect(ai.request?.$2, 'gpt-6-luna');
     expect(ai.request?.$3, 'low');
     ai.answer.complete('Смотри GitHub.');
@@ -95,6 +95,88 @@ void main() {
     expect(ai.stopped, true);
     expect(calls.where((c) => c.method == 'dictate'), hasLength(1));
   });
+
+  test('formatting limits migrate to auto and retain a manual selection', () {
+    final old = VoiceOptions.read({'aiPolish': true});
+    expect(old.aiPolish, true);
+    expect(old.aiPolishSeconds, 0);
+    expect(old.polishTimeout('Привет').inSeconds, 22);
+    expect(old.polishTimeout('а' * 3200).inSeconds, 100);
+    expect(old.polishTimeout('а' * 8500).inSeconds, 120);
+    final manual = old.copyWith(aiPolishSeconds: 90);
+    expect(VoiceOptions.read(manual.toJson()).aiPolishSeconds, 90);
+    expect(manual.polishTimeout('Привет').inSeconds, 90);
+    expect(VoiceOptions.read({'aiPolishSeconds': 999}).aiPolishSeconds, 0);
+  });
+
+  testWidgets('a long dictation can finish after the old transport limit', (
+    t,
+  ) async {
+    final ai = Proofreader();
+    voice.dispose();
+    voice = VoiceController(clips, notes: store, createAi: () => ai);
+    voice.start(const VoiceOptions(aiPolish: true, aiPolishSeconds: 120), true);
+    final input =
+        'Сохрани 12.5% по проекту и список задач эм проверить код собрать отчёт';
+    final output =
+        'Сохрани 12.5% по проекту и список задач:\n\n• Проверить код.\n• Собрать отчёт.';
+    final done = voice.deliver(input);
+    expect(voice.polishSecondsLeft, 120);
+    await t.pump(const Duration(seconds: 105));
+    expect(voice.phase, 'polishing');
+    expect(calls.where((c) => c.method == 'dictate'), isEmpty);
+    ai.answer.complete(output);
+    await t.pump();
+    await done;
+    expect(voice.original, input);
+    expect(voice.last, output);
+    expect(voice.polishSecondsLeft, isNull);
+    expect(
+      calls.singleWhere((c) => c.method == 'dictate').arguments['text'],
+      output,
+    );
+  });
+
+  testWidgets('at the manual deadline insert the local transcript once', (
+    t,
+  ) async {
+    final ai = Proofreader();
+    voice.dispose();
+    voice = VoiceController(clips, notes: store, createAi: () => ai);
+    voice.start(const VoiceOptions(aiPolish: true, aiPolishSeconds: 30), true);
+    final done = voice.deliver('Проверь отчёт');
+    await t.pump(const Duration(seconds: 29));
+    expect(voice.phase, 'polishing');
+    await t.pump(const Duration(seconds: 1));
+    await done;
+    ai.answer.complete('Проверь отчёт.');
+    await t.pump();
+    expect(voice.last, 'Проверь отчёт');
+    expect(ai.stopped, true);
+    expect(calls.where((c) => c.method == 'dictate'), hasLength(1));
+  });
+
+  test(
+    'rejects formatted output that drops words or changes quantities',
+    () async {
+      const text = 'Проверь 12.5% за май и 3 пункта за июнь';
+      for (final output in [
+        'Проверь 12.5% за май.',
+        'Проверь 125% за май и 3 пункта за июнь.',
+        'Проверь 12.5% за май и 8 пунктов за июнь.',
+      ]) {
+        final ai = Proofreader();
+        voice.dispose();
+        voice = VoiceController(clips, notes: store, createAi: () => ai);
+        voice.start(const VoiceOptions(aiPolish: true), true);
+        final done = voice.deliver(text);
+        ai.answer.complete(output);
+        await done;
+        expect(voice.last, text);
+        expect(voice.polishFallback, true);
+      }
+    },
+  );
   test(
     'search recognition never delivers to the cursor or clipboard',
     () async {
@@ -168,7 +250,12 @@ void main() {
       voice.level = .85;
       await t.pump();
       expect(t.takeException(), isNull);
-      if (review) expect(find.text('original'), findsOneWidget);
+      if (review) {
+        expect(find.text('test'), findsOneWidget);
+        await t.tap(find.text('Оригинал'));
+        await t.pump();
+        expect(find.text('original'), findsOneWidget);
+      }
     }
     await t.pumpWidget(const SizedBox());
   });

@@ -37,7 +37,7 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 - **Projects** discovers recent projects from the local session journal. Search by name or folder, pin a project and open the latest session for each agent. Notes and local preview are under **Notes and preview**.
 - **Settings → Services → ChatGPT** connects an eligible ChatGPT plan directly to OMS. AI Actions, context commands and the command builder share that connection. Connecting to OMS requires its own consent.
-- Optional **Settings → Dictation → Proofread with ChatGPT** uses GPT‑6 Luna at low reasoning after TinyASR recognizes speech locally. OMS sends the transcript for correction. Skip proofreading anytime. If it times out after eight seconds, OMS delivers the local transcript. The review panel keeps the original available.
+- Optional **Settings → Dictation → Proofread with ChatGPT** uses GPT‑6 Luna at low reasoning after TinyASR recognizes speech locally. Build 48 adds formatting time limits of Auto, 30, 60, 90 or 120 seconds. Auto scales with transcript length. Luna adds paragraphs, lists and punctuation. You can skip formatting to insert the local transcript. Multiline text uses clipboard paste and stays in Review when clipboard paste is unavailable.
 
 **0.7.0-alpha.5 · Preview**
 

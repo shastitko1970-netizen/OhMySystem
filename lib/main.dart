@@ -569,9 +569,14 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
             _paletteAiJobs.remove(call.arguments)?.cancel();
             return true;
           case 'aiRun':
-            if (call.arguments case
-                [int id, String prompt, String model, String effort]) {
-              final job = OmsAi();
+            if (call.arguments case [
+              int id,
+              String prompt,
+              String model,
+              String effort,
+              String instructions,
+            ]) {
+              final job = OmsAi(instructions: instructions);
               _paletteAiJobs[id] = job;
               try {
                 return await job.run(prompt, model: model, effort: effort);

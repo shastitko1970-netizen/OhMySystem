@@ -31,7 +31,7 @@ class _VoiceStripState extends State<VoiceStrip> {
   Timer? timer;
   final trace = VoiceTrace();
   Timer? meterClock;
-  bool copied = false, original = true, copyFailed = false;
+  bool copied = false, original = false, copyFailed = false;
 
   void refresh() => setState(() {});
 
@@ -66,9 +66,12 @@ class _VoiceStripState extends State<VoiceStrip> {
 
   @override
   Widget build(BuildContext context) {
-    final sec = elapsed.elapsed.inSeconds;
+    final remaining = v.polishSecondsLeft;
+    final sec = remaining ?? elapsed.elapsed.inSeconds;
     final hasAlternate = v.original.isNotEmpty && v.original != v.last;
-    final transcript = original && v.original.isNotEmpty ? v.original : v.last;
+    final transcript = (original || v.last.isEmpty) && v.original.isNotEmpty
+        ? v.original
+        : v.last;
     final dest = switch (v.options.target) {
       VoiceTarget.cursor =>
         v.destination.isEmpty
@@ -145,11 +148,17 @@ class _VoiceStripState extends State<VoiceStrip> {
                       children: [
                         Expanded(
                           child: Text(
-                            tr(
-                              'Оригинал диктовки',
-                              'Original transcript',
-                              'Оригінал диктування',
-                            ),
+                            original || !hasAlternate
+                                ? tr(
+                                    'Оригинал диктовки',
+                                    'Original transcript',
+                                    'Оригінал диктування',
+                                  )
+                                : tr(
+                                    'Готовый текст',
+                                    'Processed text',
+                                    'Готовий текст',
+                                  ),
                           ),
                         ),
                         close,
@@ -283,16 +292,29 @@ class _VoiceStripState extends State<VoiceStrip> {
                                 const SizedBox(width: 9),
                                 SizedBox(
                                   width: 42,
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}',
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        color: Colors.white,
-                                        fontFeatures: [
-                                          FontFeature.tabularFigures(),
-                                        ],
+                                  child: Tooltip(
+                                    message: remaining == null
+                                        ? tr(
+                                            'Время записи',
+                                            'Recording time',
+                                            'Час запису',
+                                          )
+                                        : tr(
+                                            'До вставки локального текста',
+                                            'Time left for formatting',
+                                            'Час до вставлення локального тексту',
+                                          ),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}',
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          color: Colors.white,
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
