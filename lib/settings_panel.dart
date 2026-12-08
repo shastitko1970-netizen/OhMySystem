@@ -1,4 +1,5 @@
 import 'voice.dart';
+import 'ai_actions.dart';
 import 'oms_theme.dart';
 import 'google_panel.dart';
 import 'connections.dart';
@@ -739,6 +740,7 @@ class _SettingsState extends State<SettingsPanel> {
     final status = switch (v.phase) {
       'recording' => tr('Слушаю…', 'Listening…'),
       'processing' => tr('Распознаю…', 'Transcribing…'),
+      'polishing' => tr('ChatGPT правит текст…', 'ChatGPT is proofreading…', 'ChatGPT редагує текст…'),
       'done' => tr('Вставка отправлена', 'Paste sent'),
       'pastedOnly' => tr('Вставлено без копии', 'Pasted without backup'),
       'retry' => tr(
@@ -780,10 +782,29 @@ class _SettingsState extends State<SettingsPanel> {
           children: [
             if (v.phase == 'recording')
               button(tr('Завершить', 'Finish'), () => v.action('stop')),
-            button(tr('Отменить', 'Cancel'), () => v.action('cancel')),
+            if (v.phase == 'polishing')
+              button(tr('Вставить без правки', 'Use local transcript', 'Вставити без правок'), v.skipPolish)
+            else
+              button(tr('Отменить', 'Cancel'), () => v.action('cancel')),
           ],
         ),
       ] else ...[
+        toggle(
+          tr('Править текст через ChatGPT', 'Proofread with ChatGPT', 'Редагувати текст через ChatGPT'),
+          o.aiPolish,
+          () => save(o.copyWith(aiPolish: !o.aiPolish)),
+          icon: Icons.auto_fix_high_outlined,
+          sub: tr(
+            'GPT-6 Luna · Low. Отправляется только расшифровка. При задержке вставляется локальный текст.',
+            'GPT-6 Luna · Low. Sends the transcript. Falls back to local text if the request is slow.',
+            'GPT-6 Luna · Low. Надсилається розшифрування. За затримки вставляється локальний текст.',
+          ),
+        ),
+        link(
+          tr('Подключение ChatGPT', 'ChatGPT connection', 'Підключення ChatGPT'),
+          Icons.hub_outlined,
+          () => setState(() => page = 9),
+        ),
         caption(
           tr(
             'Запись · нажмите сочетание, чтобы изменить',
@@ -1020,6 +1041,7 @@ class _SettingsState extends State<SettingsPanel> {
   }
 
   List<Widget> services() => [
+    AiConnectionCard(colors: c),
     if(widget.openTelegram!=null)link('Telegram',Icons.send_rounded,widget.openTelegram!,sub:tr('Чаты, ответы и уведомления','Chats, replies and notifications','Чати, відповіді та сповіщення')),
     GooglePanel(c,key:ValueKey(selectedGoogle)),
     caption(tr('Открыть в браузере','Open in browser','Відкрити у браузері')),
@@ -1489,4 +1511,112 @@ class _SettingsState extends State<SettingsPanel> {
       ),
     ),
   );
+}
+
+class AiConnectionCard extends StatefulWidget {
+  const AiConnectionCard({super.key, required this.colors});
+  final IslandColors colors;
+
+  @override
+  State<AiConnectionCard> createState() => _AiConnectionCardState();
+}
+
+class _AiConnectionCardState extends State<AiConnectionCard> {
+  final ai = OmsAi();
+  String? account;
+  bool busy = true;
+  String error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final result = await ai.account();
+      if (mounted) setState(() => account = result);
+    } catch (_) {
+      if (mounted) setState(() => error = tr(
+        'Хранилище аккаунта недоступно',
+        'Account storage is unavailable',
+        'Сховище облікового запису недоступне',
+      ));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> change(bool connect) async {
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      final done = await (connect ? ai.login() : ai.logout());
+      if (mounted && !done) setState(() => error = connect
+        ? tr('Вход или доступ к подписке не подтверждён', 'Sign-in or plan access was not approved', 'Вхід або доступ до підписки не підтверджено')
+        : tr('Локальный вход отключён. Проверьте подключения в ChatGPT.', 'Signed out locally. Review connected apps in ChatGPT.', 'Локальний вхід вимкнено. Перевірте підключення в ChatGPT.'));
+    } catch (_) {
+      if (mounted) setState(() => error = tr(
+        'Не удалось изменить подключение. Попробуйте ещё раз.',
+        'Could not change the connection. Try again.',
+        'Не вдалося змінити підключення. Спробуйте ще раз.',
+      ));
+    } finally {
+      await load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.colors;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: c.panel, borderRadius: BorderRadius.circular(14)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Icon(Icons.auto_awesome_outlined, size: 20, color: c.accent),
+            const SizedBox(width: 8),
+            Expanded(child: Text('ChatGPT', style: TextStyle(color: c.text, fontWeight: FontWeight.w600))),
+            if (busy) const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+          ]),
+          const SizedBox(height: 8),
+          Text(account ?? tr(
+            'Подключите подписку для диктовки и AI Actions.',
+            'Connect your ChatGPT plan for Dictation and AI Actions.',
+            'Підключіть підписку для диктування та AI Actions.',
+          ), style: TextStyle(color: c.muted)),
+          if (error.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(error, style: TextStyle(color: c.text)),
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8, runSpacing: 6,
+            children: [
+              if (account == null)
+                FilledButton(onPressed: busy ? null : () => change(true), child: const Text('Continue with ChatGPT'))
+              else ...[
+                OutlinedButton(onPressed: busy ? null : () => change(false), child: Text(tr('Отключить', 'Disconnect', 'Відключити'))),
+                TextButton(
+                  onPressed: () async {
+                    try {
+                      await openCodexWebLink(Uri.https('chatgpt.com', '/settings/usage'));
+                    } catch (_) {
+                      if (mounted) setState(() => error = tr('Не удалось открыть браузер', 'Could not open the browser', 'Не вдалося відкрити браузер'));
+                    }
+                  },
+                  child: Text(tr('Лимиты подписки', 'Manage usage', 'Ліміти підписки')),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -1,5 +1,6 @@
 import 'package:island_bot/l10n.dart' show uiLanguage;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -12,6 +13,17 @@ import 'package:island_bot/voice.dart';
 import 'package:island_bot/voice_editor.dart';
 import 'package:island_bot/voice_strip.dart';
 import 'package:island_bot/voice_options.dart';
+import 'package:island_bot/ai_actions.dart';
+
+class Proofreader extends OmsAi {
+  final answer = Completer<String>();
+  (String, String, String)? request;
+  @override
+  Future<String> run(String prompt, {String model = '', String effort = ''}) {
+    request = (prompt, model, effort);
+    return answer.future;
+  }
+}
 
 void main() {
   setUp(() => uiLanguage = 'ru');
@@ -47,6 +59,41 @@ void main() {
     messenger.setMockMethodCallHandler(clipboardChannel, null);
     messenger.setMockMethodCallHandler(VoiceController.channel, null);
     await dir.delete(recursive: true);
+  });
+
+  test('proofreading sends only transcript and retains the original', () async {
+    final ai = Proofreader();
+    voice.dispose();
+    voice = VoiceController(clips, notes: store, createAi: () => ai);
+    voice.start(const VoiceOptions(aiPolish: true), true);
+    final done = voice.deliver('смотри github');
+    expect(voice.phase, 'polishing');
+    expect(ai.request?.$1, contains('смотри github'));
+    expect(ai.request?.$2, 'gpt-6-luna');
+    expect(ai.request?.$3, 'low');
+    ai.answer.complete('Смотри GitHub.');
+    await done;
+    expect(voice.original, 'смотри github');
+    expect(voice.last, 'Смотри GitHub.');
+    expect(
+      calls.singleWhere((c) => c.method == 'dictate').arguments['text'],
+      'Смотри GitHub.',
+    );
+  });
+
+  test('skipping the cloud request delivers local text once', () async {
+    final ai = Proofreader();
+    voice.dispose();
+    voice = VoiceController(clips, notes: store, createAi: () => ai);
+    voice.start(const VoiceOptions(aiPolish: true), true);
+    final done = voice.deliver('Итоги');
+    voice.skipPolish();
+    await done;
+    ai.answer.complete('Late answer');
+    expect(voice.last, 'Итоги');
+    expect(voice.polishFallback, true);
+    expect(ai.stopped, true);
+    expect(calls.where((c) => c.method == 'dictate'), hasLength(1));
   });
   test(
     'search recognition never delivers to the cursor or clipboard',

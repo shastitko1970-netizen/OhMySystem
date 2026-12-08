@@ -195,6 +195,32 @@ class IslandStorage extends ChangeNotifier {
       });
   Future<void> saveProjects(List<Map<String, String>> rows) =>
       run((root) => _writeJson(_file(root, 'projects.json'), rows));
+
+  Future<void> updateProject(String path, Map<String, String>? changes) => run((
+    root,
+  ) async {
+    if (!_local(path)) throw const FormatException('Invalid project path');
+    final file = _file(root, 'projects.json');
+    final rows = await file.exists()
+        ? (jsonDecode(await file.readAsString()) as List)
+              .map((row) => Map<String, String>.from(row as Map))
+              .toList()
+        : <Map<String, String>>[];
+    String key(String value) => value
+        .replaceAll('\\', '/')
+        .replaceFirst(RegExp(r'/+$'), '')
+        .toLowerCase();
+    final index = rows.indexWhere((r) => key(r['path']!) == key(path));
+    if (changes == null) {
+      if (index < 0) return;
+      rows.removeAt(index);
+    } else if (index < 0) {
+      rows.add({...changes, 'path': path});
+    } else {
+      rows[index] = {...rows[index], ...changes, 'path': rows[index]['path']!};
+    }
+    await _writeJson(file, rows);
+  });
   Future<void> flush() => _tail;
   void notesChanged() => notifyListeners();
 

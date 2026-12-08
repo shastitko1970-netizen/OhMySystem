@@ -3,6 +3,7 @@ import 'telegram.dart';
 import 'telegram_panel.dart';
 import 'live_drop.dart';
 import 'voice.dart';
+import 'ai_actions.dart';
 import 'voice_strip.dart';
 import 'launcher.dart';
 import 'connections.dart';
@@ -523,6 +524,8 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     unawaited(voice.action(navigating ? 'navigate' : 'resumeKeys'));
   }
 
+  final _paletteAiJobs = <int, OmsAi>{};
+
   Future<dynamic> handlePalette(MethodCall call) async {
     if (!mounted) return null;
     if (const {
@@ -544,8 +547,43 @@ class _IslandState extends State<Island> with TickerProviderStateMixin {
     }
     if (call.method == 'presented' || call.method == 'dismissed') {
       paletteShown = call.method == 'presented';
+      if (!paletteShown) {
+        for (final job in _paletteAiJobs.values) {
+          job.cancel();
+        }
+        _paletteAiJobs.clear();
+      }
       updateVoiceNavigation();
       return true;
+    }
+    if (call.method.startsWith('ai')) {
+      try {
+        switch (call.method) {
+          case 'aiAccount':
+            return await OmsAi().account();
+          case 'aiLogin':
+            return await OmsAi().login();
+          case 'aiModels':
+            return await OmsAi().models();
+          case 'aiCancel':
+            _paletteAiJobs.remove(call.arguments)?.cancel();
+            return true;
+          case 'aiRun':
+            if (call.arguments case
+                [int id, String prompt, String model, String effort]) {
+              final job = OmsAi();
+              _paletteAiJobs[id] = job;
+              try {
+                return await job.run(prompt, model: model, effort: effort);
+              } finally {
+                if (_paletteAiJobs[id] == job) _paletteAiJobs.remove(id);
+              }
+            }
+            return null;
+        }
+      } catch (_) {
+        return null;
+      }
     }
     if (call.method == 'voiceQuery') return voice.search();
     if (call.method == 'stopQuery' && voice.searching) {

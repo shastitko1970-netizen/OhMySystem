@@ -349,6 +349,8 @@ class ActivityScanner {
                   local && type == 'FileChange'
                       ? _changes(line, _trusted)
                       : const [],
+                  null,
+                  directory,
                 ),
               );
               continue;
@@ -389,6 +391,9 @@ class ActivityScanner {
                   null,
                   false,
                   session,
+                  const [],
+                  null,
+                  directory,
                 );
                 turn = marker[3]!;
                 continue;
@@ -409,6 +414,9 @@ class ActivityScanner {
                   null,
                   false,
                   old.threadId,
+                  const [],
+                  null,
+                  old.directory,
                 ),
               );
             }
@@ -423,6 +431,9 @@ class ActivityScanner {
               null,
               false,
               session,
+              const [],
+              null,
+              directory,
             );
             if (old?.id != id) {
               _live[path] = event;
@@ -462,6 +473,9 @@ class ActivityScanner {
                 null,
                 false,
                 session,
+                const [],
+                null,
+                directory,
               ),
             );
           }

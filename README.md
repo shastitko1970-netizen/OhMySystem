@@ -33,6 +33,12 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 
 ## OMS Launcher
 
+**0.7.0-beta.1 · Preview**
+
+- **Projects** discovers recent projects from the local session journal. Search by name or folder, pin a project and open the latest session for each agent. Notes and local preview are under **Notes and preview**.
+- **Settings → Services → ChatGPT** connects an eligible ChatGPT plan directly to OMS. AI Actions, context commands and the command builder share that connection. Connecting to OMS requires its own consent.
+- Optional **Settings → Dictation → Proofread with ChatGPT** uses GPT‑6 Luna at low reasoning after TinyASR recognizes speech locally. OMS sends the transcript for correction. Skip proofreading anytime. If it times out after eight seconds, OMS delivers the local transcript. The review panel keeps the original available.
+
 **0.7.0-alpha.5 · Preview**
 
 - **Game mode** offers Off, Full screen and Always in Settings. The small drop opens on click while game mode is active. The automatic setting follows Windows full-screen apps. Regular maximized windows keep the normal drop.
@@ -42,7 +48,7 @@ English &nbsp;·&nbsp; [Українська](docs/guide.uk.md) &nbsp;·&nbsp; [
 **0.7.0-alpha.4 · Preview**
 
 - Select text and press **Ctrl+Alt+Shift+Space** to dictate a context action. Use **Stop and run** to see the result in Launcher, or stop and edit the recognized command first. Choose **Copy result** when you want to use it elsewhere.
-- Use local commands such as **uppercase**, **lowercase** and **make a list**, or send a text task through the ChatGPT account connected to Codex. If an app does not expose a selection, paste the source into **Context action**.
+- Use local commands such as **uppercase**, **lowercase** and **make a list**, or send a text task through the ChatGPT account connected to OMS. If an app does not expose a selection, paste the source into **Context action**.
 - Choose **Web · Aside** or **History · Aside** to search through the installed CLI. These modes use the query field. They require a working Aside connection and history search uses its configured history access.
 
 **0.7.0-alpha.3 · Preview**
@@ -100,7 +106,7 @@ The island stays flush with the top edge. Track and agent alerts briefly expand 
 **0.6.10 Experimental · Command builder and live drop** — [Download the preview](https://github.com/shastitko1970-netizen/OhMySystem/releases/tag/v0.6.10)
 
 - Press **Ctrl+B** inside Launcher, name your command and choose its input and destination. For example, choose Launcher text → Create note and enter “Extract decisions and tasks with owners”. Save, search by name, review the exact request and send it. Only **Create note** saves the returned draft. **Ctrl+Enter** saves the editor or opens review. **Esc** goes back.
-- **Ctrl+K → My commands** uses a selected search result. The sparkle button in a Google preview passes the visible excerpt or loaded message. Clipboard and dictation are imported only on click. Command names, instructions, preferences and the last handoff ID are stored locally in search-actions.json. Keep secrets out of templates. Text sent through Codex CLI uses your ChatGPT plan.
+- **Ctrl+K → My commands** uses a selected search result. The sparkle button in a Google preview passes the visible excerpt or loaded message. Clipboard and dictation are imported only on click. Command names, instructions, preferences and the last handoff ID are stored locally in search-actions.json. Keep secrets out of templates. Text submitted to ChatGPT uses your plan.
 - Choose **ChatGPT Dots** or an agent as a manual destination. Review, copy, paste and send yourself. Dots opens its website. Codex can open the latest linked thread. Other agents use a clipboard handoff. To bring a reply back, copy it including its initial OMS ID, reopen the command and import it. Only the last ID per command matches. The ID correlates replies and does not verify their author. OMS has no access to your Dot inbox or task status.
 - **Settings → AI agent** adds optional background feeds to Sessions and Projects. Each project shows the latest session per agent. **Settings → Island** controls quiet work and optional track announcements. The live drop shows task count, focus, audio, watched Telegram counts and rounded time until quota reset. Add Gmail, Calendar, Drive or Telegram in the widget editor.
 
@@ -130,9 +136,9 @@ To start OMS at sign-in, open Settings → Island. The Windows installer also of
 
 - Filter results using the sliders beside the search field. Press **Ctrl+D** to save a named query with its scope. Type a saved name prefix and press Enter to recall the first match. Queries and action settings are stored locally as plain text in `%LOCALAPPDATA%/IslandBot/search-actions.json`. Avoid saving secrets.
 - **Ctrl+P** shows the selected path, calculation details or up to 1,200 characters of a permitted note or clipboard match. Esc returns to results. File contents are never read by this preview.
-- **Ctrl+J** starts with your query. **Ctrl+K → AI Actions** starts with the selected preview. Review the input, open the sliders to pick a model from the Codex catalog, set reasoning effort and edit the instruction, then allow plan usage and click Send. Leaving the panel cancels local processing. A submitted request can still count against your plan.
+- **Ctrl+J** starts with your query. **Ctrl+K → AI Actions** starts with the selected preview. Review the input, open the sliders to pick a model from your ChatGPT catalog, set reasoning effort and edit the instruction, then allow plan usage and click Send. Leaving the panel cancels local processing. A submitted request can still count against your plan.
 - In the voice dictionary, add `@report = Summary\nPlans` and dictate “report” by itself. In AI Actions, the mic button imports your last raw dictation for review. If you select text in the OMS editor first, a last dictation of “uppercase”, “lowercase” or “make a list” previews a local edit. Copy the result or return to the original. No global selection capture. The last raw transcript stays in memory until forgotten or exit.
-- Requires Codex CLI signed in with ChatGPT (`codex login`). No API key is needed. Only the instruction and editable input are supplied by OMS. AI search suggests a phrase for you to run locally. Results are never automatically sent or executed. Copy the answer to use it.
+- Connect ChatGPT under **Settings → Services**. Windows DPAPI encrypts the OMS connection for the current Windows user. AI Actions sends the instruction and editable input with response storage disabled. AI search suggests a phrase for you to run locally. Copy the answer to use it.
 
 **0.6.3 Experimental** reduced duplicate ranking work and limited decoded image caches.
 

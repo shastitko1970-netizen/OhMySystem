@@ -12,9 +12,10 @@ class VoiceOptions {
     this.target = VoiceTarget.cursor,
     this.dictionary = '',
     this.history = true,
+    this.aiPolish = false,
   });
   final String key, repeat, language, dictionary, microphone;
-  final bool hold, history, copy, productNames;
+  final bool hold, history, copy, productNames, aiPolish;
   final VoiceTarget target;
 
   VoiceOptions copyWith({
@@ -28,6 +29,7 @@ class VoiceOptions {
     VoiceTarget? target,
     String? dictionary,
     bool? history,
+    bool? aiPolish,
   }) => VoiceOptions(
     key: key ?? this.key,
     repeat: repeat ?? this.repeat,
@@ -39,6 +41,7 @@ class VoiceOptions {
     target: target ?? this.target,
     dictionary: dictionary ?? this.dictionary,
     history: history ?? this.history,
+    aiPolish: aiPolish ?? this.aiPolish,
   );
   Map<String, Object> toJson() => {
     'key': key,
@@ -51,6 +54,7 @@ class VoiceOptions {
     'target': target.name,
     'dictionary': dictionary,
     'history': history,
+    'aiPolish': aiPolish,
   };
   static VoiceOptions read(Object? raw) {
     const defaults = VoiceOptions();
@@ -66,6 +70,7 @@ class VoiceOptions {
       repeat: shortcut(raw['repeat'], defaults.repeat),
       hold: raw['hold'] == true,
       history: raw['history'] != false,
+      aiPolish: raw['aiPolish'] == true,
       copy: raw['copy'] != false,
       productNames: raw['productNames'] != false,
       microphone: mic is String && mic.length <= 2048 ? mic : '',
@@ -84,8 +89,7 @@ class VoiceOptions {
     );
   }
 
-  // Literal, whole-word replacements in one pass, with longer phrases first.
-  String apply(String text) {
+  String? templateFor(String text) {
     final trigger = text
         .trim()
         .replaceFirst(RegExp(r'[.!?]+$'), '')
@@ -103,6 +107,13 @@ class VoiceOptions {
       if (phrase.isNotEmpty && phrase == trigger && body.isNotEmpty)
         return body.replaceAll(r'\n', '\n');
     }
+    return null;
+  }
+
+  // Literal, whole-word replacements in one pass, with longer phrases first.
+  String apply(String text) => templateFor(text) ?? normalize(text);
+
+  String normalize(String text) {
     final entries = <String, String>{
       if (productNames && language == 'uk-en') ...{
         'гітхаб': 'GitHub',

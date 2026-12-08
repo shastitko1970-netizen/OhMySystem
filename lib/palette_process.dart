@@ -176,7 +176,13 @@ class _ParentChannel extends MethodChannel {
     try {
       stdout.writeln(encodePaletteFrame([id, method, arguments]));
       return await completer.future.timeout(
-        Duration(seconds: method == 'voiceQuery' ? 600 : 15),
+        Duration(seconds: switch (method) {
+          'voiceQuery' => 600,
+          'aiLogin' => 225,
+          'aiRun' => 105,
+          'aiModels' => 45,
+          _ => 15,
+        }),
       ) as T?;
     } finally {
       pending.remove(id);

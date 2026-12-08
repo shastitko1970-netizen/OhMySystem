@@ -2,18 +2,147 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:async';
 
-class OmsAi {
-  Process? _child;
-  bool stopped = false;
-  void cancel() {
-    stopped = true;
-    _child?.kill();
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+
+import 'chatgpt_account.dart';
+
+abstract interface class AiProvider {
+  Future<String?> account();
+  Future<bool> signIn();
+  Future<bool> signOut();
+  Future<Map<String, List<String>>> models();
+  Future<String> run(
+    http.Client client,
+    String prompt,
+    String model,
+    String effort,
+  );
+}
+
+class ChatGptProvider implements AiProvider {
+  final _session = ChatGptAccount();
+  @override
+  Future<String?> account() => _session.account();
+  @override
+  Future<bool> signIn() => _session.signIn();
+  @override
+  Future<bool> signOut() => _session.signOut();
+
+  Future<http.StreamedResponse> _send(
+    http.Client client,
+    String path, {
+    Object? body,
+  }) async {
+    final token = await _session.token();
+    final request =
+        http.Request(
+            body == null ? 'GET' : 'POST',
+            Uri.https('api.openai.com', '/v1/$path'),
+          )
+          ..followRedirects = false
+          ..headers['Authorization'] = 'Bearer $token';
+    if (body != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
+    final response = await client
+        .send(request)
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      if (response.statusCode == 401) await _session.expire(token);
+      throw StateError('ChatGPT request failed (${response.statusCode})');
+    }
+    return response;
   }
 
-  String get exe {
-    final path = r'\Programs\OpenAI\Codex\bin\codex.exe';
-    final f = File('${Platform.environment["LOCALAPPDATA"]}$path');
-    return f.existsSync() ? f.path : 'codex.exe';
+  @override
+  Future<Map<String, List<String>>> models() async {
+    final client = http.Client();
+    try {
+      final result = await _send(client, 'models');
+      return OmsAi.decodeModels(
+        await utf8.decoder
+            .bind(result.stream)
+            .join()
+            .timeout(const Duration(seconds: 12)),
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  @override
+  Future<String> run(
+    http.Client client,
+    String prompt,
+    String model,
+    String effort,
+  ) async {
+    final result = await _send(
+      client,
+      'responses',
+      body: {
+        'model': model.isEmpty ? 'gpt-6-luna' : model,
+        'input': [
+          {'role': 'user', 'content': prompt},
+        ],
+        if (OmsAi.efforts.contains(effort)) 'reasoning': {'effort': effort},
+        'store': false,
+        'stream': true,
+      },
+    );
+    return decodeAnswer(result.stream);
+  }
+
+  static Future<String> decodeAnswer(Stream<List<int>> body) async {
+    final answer = StringBuffer();
+    var complete = false;
+    await for (final line
+        in body.transform(utf8.decoder).transform(const LineSplitter())) {
+      if (!line.startsWith('data:')) continue;
+      final data = line.substring(5).trimLeft();
+      if (data == '[DONE]') break;
+      final event = jsonDecode(data) as Map;
+      switch (event['type']) {
+        case 'response.output_text.delta':
+          final delta = event['delta'];
+          if (delta is String) answer.write(delta);
+          if (answer.length > 200000)
+            throw const FormatException('AI response too long');
+        case 'response.completed':
+          complete = true;
+        case 'error' || 'response.failed' || 'response.incomplete':
+          throw StateError('ChatGPT could not complete the request');
+      }
+      if (complete) break;
+    }
+    if (!complete || answer.isEmpty)
+      throw StateError('Incomplete ChatGPT response');
+    return answer.toString().trim();
+  }
+}
+
+class OmsAi {
+  OmsAi({AiProvider? provider}) : _provider = provider ?? _default;
+  static final _default = ChatGptProvider();
+  static MethodChannel? remote;
+  static int _nextJob = 0;
+  final AiProvider _provider;
+  http.Client? _client;
+  int? _remoteJob;
+  bool stopped = false;
+
+  void cancel() {
+    stopped = true;
+    _client?.close();
+    if (_remoteJob case final int id) unawaited(_cancel(id));
+  }
+
+  Future<void> _cancel(int id) async {
+    try {
+      await remote?.invokeMethod<bool>('aiCancel', id);
+    } catch (_) {}
   }
 
   static const efforts = [
@@ -25,6 +154,7 @@ class OmsAi {
     'max',
     'ultra',
   ];
+
   static Map<String, List<String>> decodeModels(String json) {
     final data = jsonDecode(json);
     return {
@@ -38,42 +168,36 @@ class OmsAi {
   }
 
   Future<Map<String, List<String>>> models() async {
-    final p = await Process.start(exe, ['debug', 'models']);
-    unawaited(p.stderr.drain<void>());
-    final timer = Timer(const Duration(seconds: 15), () => p.kill());
-    try {
-      final raw = await utf8.decoder.bind(p.stdout).join();
-      if (await p.exitCode != 0) return {};
-      return decodeModels(raw);
-    } finally {
-      timer.cancel();
+    if (remote case final MethodChannel channel) {
+      final result = await channel.invokeMethod<Map>('aiModels');
+      return {
+        for (final entry in (result ?? const {}).entries)
+          entry.key as String: (entry.value as List).cast<String>(),
+      };
     }
+    if (!await connected()) return {};
+    return _provider.models();
+  }
+
+  Future<String?> account() async {
+    if (remote case final MethodChannel channel) {
+      return channel.invokeMethod<String>('aiAccount');
+    }
+    return _provider.account();
   }
 
   Future<bool> login() async {
-    final p = await Process.start(exe, ['login']);
-    unawaited(p.stderr.drain<void>());
-    unawaited(p.stdout.drain<void>());
-    return await p.exitCode.timeout(
-          const Duration(minutes: 3),
-          onTimeout: () {
-            p.kill();
-            return -1;
-          },
-        ) ==
-        0;
+    if (remote case final MethodChannel channel) {
+      return await channel.invokeMethod<bool>('aiLogin') ?? false;
+    }
+    return _provider.signIn();
   }
+
+  Future<bool> logout() => _provider.signOut();
 
   Future<bool> connected() async {
     try {
-      final r = await Process.run(exe, [
-        'login',
-        'status',
-      ]).timeout(const Duration(seconds: 8));
-      return r.exitCode == 0 &&
-          '${r.stdout} ${r.stderr}'.toLowerCase().contains(
-            'logged in using chatgpt',
-          );
+      return await account() != null;
     } catch (_) {
       return false;
     }
@@ -85,70 +209,34 @@ class OmsAi {
     String effort = '',
   }) async {
     if (model.isNotEmpty &&
-        !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$').hasMatch(model))
-      throw const FormatException();
-    if (!await connected() || stopped) throw StateError('login');
-    final dir = await Directory.systemTemp.createTemp('oms_action_');
-    final out = File('${dir.path}/answer.txt');
-    try {
-      final p = _child = await Process.start(
-        exe,
-        [
-          'exec',
-          '--ignore-user-config',
-          '--ephemeral',
-          '--skip-git-repo-check',
-          '--sandbox',
-          'read-only',
-          for (final flag in ['apps', 'plugins', 'shell_tool']) ...[
-            '--disable',
-            flag,
-          ],
-          '-c',
-          'web_search="disabled"',
-          if (model.isNotEmpty) ...['-m', model],
-          if (efforts.contains(effort)) ...[
-            '-c',
-            'model_reasoning_effort="$effort"',
-          ],
-          '-o',
-          out.path,
-          '-',
-        ],
-        workingDirectory: dir.path,
-        environment: {
-          for (final e in Platform.environment.entries)
-            if (![
-              'OPENAI_API_KEY',
-              'CODEX_API_KEY',
-            ].contains(e.key.toUpperCase()))
-              e.key: e.value,
-        },
-        includeParentEnvironment: false,
-      );
-      unawaited(p.stdout.drain<void>());
-      unawaited(p.stderr.drain<void>());
-      if (stopped) {
-        p.kill();
-        throw StateError('cancel');
-      }
-      p.stdin.add(utf8.encode(prompt));
-      await p.stdin.close();
-      final code = await p.exitCode.timeout(
-        const Duration(seconds: 100),
-        onTimeout: () {
-          p.kill();
-          return -1;
-        },
-      );
-      if (code != 0 || stopped) throw StateError('request $code');
-      return (await out.readAsString()).trim();
-    } finally {
-      _child = null;
+        !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$').hasMatch(model)) {
+      throw const FormatException('Invalid model');
+    }
+    if (stopped || prompt.length > 60000)
+      throw StateError('Cannot run AI action');
+    if (remote case final MethodChannel channel) {
+      final id = _remoteJob = ++_nextJob;
       try {
-        if (await out.exists()) await out.delete();
-        await dir.delete();
-      } on FileSystemException catch (_) {}
+        final answer = await channel.invokeMethod<String>('aiRun', [
+          id,
+          prompt,
+          model,
+          effort,
+        ]);
+        if (answer == null || stopped) throw StateError('AI request ended');
+        return answer;
+      } finally {
+        _remoteJob = null;
+      }
+    }
+    final client = _client = http.Client();
+    try {
+      return await _provider
+          .run(client, prompt, model, effort)
+          .timeout(const Duration(seconds: 95));
+    } finally {
+      client.close();
+      _client = null;
     }
   }
 }

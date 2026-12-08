@@ -116,6 +116,7 @@ class _HostState extends State<_Host> {
       });
     });
     connectPalette(_window);
+    OmsAi.remote = LauncherController.channel;
     // Populate the catalogue while the optional warm host is still hidden.
     unawaited(controller.refresh());
   }

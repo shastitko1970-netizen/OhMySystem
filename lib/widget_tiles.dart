@@ -597,6 +597,11 @@ class LiveTile extends StatelessWidget {
             'Transcribing…',
             'Розпізнавання…',
           ),
+          'polishing' => tr(
+            'Правка текста…',
+            'Proofreading…',
+            'Редагування тексту…',
+          ),
           'retry' => tr('Забрать текст', 'Recover text', 'Забрати текст'),
           _ =>
             data.voiceRecent
@@ -608,7 +613,11 @@ class LiveTile extends StatelessWidget {
                 : tr('Локально', 'Local', 'Локально'),
         },
         data.voiceRecent &&
-                !{'recording', 'processing'}.contains(data.voicePhase)
+                !{
+                  'recording',
+                  'processing',
+                  'polishing',
+                }.contains(data.voicePhase)
             ? tr(
                 'Открыть расшифровку',
                 'Review transcript',

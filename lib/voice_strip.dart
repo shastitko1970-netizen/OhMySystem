@@ -79,7 +79,14 @@ class _VoiceStripState extends State<VoiceStrip> {
       VoiceTarget.clipboard => tr('Буфер', 'Clipboard', 'Буфер'),
     };
     final status = switch (v.phase) {
-      'done' || 'pastedOnly' => tr('Вставлено', 'Inserted', 'Вставлено'),
+      'done' || 'pastedOnly' =>
+        v.polishFallback
+            ? tr(
+                'Вставлен локальный текст',
+                'Local text inserted',
+                'Вставлено локальний текст',
+              )
+            : tr('Вставлено', 'Inserted', 'Вставлено'),
       'saved' => tr('Текст в буфере', 'In clipboard', 'Текст у буфері'),
       'retry' => tr(
         'Не удалось вставить',
@@ -248,7 +255,16 @@ class _VoiceStripState extends State<VoiceStrip> {
                                   ),
                                 ),
                                 Expanded(
-                                  child: v.phase == 'processing'
+                                  child: v.phase == 'polishing'
+                                      ? Text(
+                                          tr(
+                                            'Правлю текст…',
+                                            'Proofreading…',
+                                            'Редагую текст…',
+                                          ),
+                                          textAlign: TextAlign.center,
+                                        )
+                                      : v.phase == 'processing'
                                       ? Text(
                                           tr(
                                             'Распознаю…',
@@ -342,11 +358,17 @@ class _VoiceStripState extends State<VoiceStrip> {
                         ),
                       const SizedBox(width: 8),
                       IconButton(
-                        tooltip: tr(
-                          'Отменить без вставки',
-                          'Discard without inserting',
-                          'Скасувати без вставлення',
-                        ),
+                        tooltip: v.phase == 'polishing'
+                            ? tr(
+                                'Вставить без правки',
+                                'Use local transcript',
+                                'Вставити без правок',
+                              )
+                            : tr(
+                                'Отменить без вставки',
+                                'Discard without inserting',
+                                'Скасувати без вставлення',
+                              ),
                         onPressed: v.requestDiscard,
                         style: IconButton.styleFrom(
                           fixedSize: const Size.square(36),
@@ -354,8 +376,10 @@ class _VoiceStripState extends State<VoiceStrip> {
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           padding: EdgeInsets.zero,
                         ),
-                        icon: const Icon(
-                          Icons.delete_outline_rounded,
+                        icon: Icon(
+                          v.phase == 'polishing'
+                              ? Icons.skip_next_rounded
+                              : Icons.delete_outline_rounded,
                           size: 19,
                           color: Colors.white70,
                         ),

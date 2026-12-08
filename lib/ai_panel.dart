@@ -220,7 +220,7 @@ class _Actions extends State<ActionPanel> {
               ),
               const Spacer(),
               if (!widget.saved)
-                Text(connected == true ? 'Codex  ✓    ' : 'Codex    '),
+                Text(connected == true ? 'ChatGPT  ✓    ' : 'ChatGPT    '),
             ],
           ),
           if (busy) const LinearProgressIndicator(),
@@ -316,9 +316,9 @@ class _Actions extends State<ActionPanel> {
       if (mounted)
         setState(
           () => error = tr(
-            'Проверьте установку Codex CLI',
-            'Check your Codex CLI installation',
-            'Перевірте встановлення Codex CLI',
+            'Проверьте ChatGPT в настройках OMS → Сервисы',
+            'Check ChatGPT under OMS Settings → Services',
+            'Перевірте ChatGPT у налаштуваннях OMS → Сервіси',
           ),
         );
     } finally {
@@ -648,7 +648,7 @@ class _Actions extends State<ActionPanel> {
                                     children: [
                                       Expanded(
                                         child: Text(
-                                          'ChatGPT  ·  Codex CLI',
+                                          'ChatGPT',
                                           style: TextStyle(
                                             color: c.text,
                                             fontWeight: FontWeight.w600,
@@ -660,7 +660,7 @@ class _Actions extends State<ActionPanel> {
                                           onPressed: loading
                                               ? null
                                               : () => refresh(login: true),
-                                          child: Text(status),
+                                          child: const Text('Continue with ChatGPT'),
                                         ),
                                       IconButton(
                                         onPressed: loading
@@ -683,14 +683,14 @@ class _Actions extends State<ActionPanel> {
                                           )
                                         : connected == true
                                         ? tr(
-                                            'Используется аккаунт Codex',
-                                            'Using your Codex account',
-                                            'Використовується обліковий запис Codex',
+                                            'Используется подписка ChatGPT',
+                                            'Using your ChatGPT plan',
+                                            'Використовується підписка ChatGPT',
                                           )
                                         : tr(
-                                            'Вход через браузер изменит аккаунт Codex',
-                                            'Browser sign-in changes the shared Codex account',
-                                            'Вхід у браузері змінить обліковий запис Codex',
+                                            'Подключите подписку ChatGPT к OMS',
+                                            'Connect your ChatGPT plan to OMS',
+                                            'Підключіть підписку ChatGPT до OMS',
                                           ),
                                     style: TextStyle(
                                       color: c.muted,

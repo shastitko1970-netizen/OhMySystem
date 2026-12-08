@@ -1,5 +1,13 @@
 # Services and account adapters
 
+## ChatGPT plan · 0.7.0-beta.1 Preview
+
+1. In **Settings → Services**, choose **Continue with ChatGPT** and approve OMS in the browser. Account eligibility and limits are set by ChatGPT.
+2. The connection is shared by AI Actions, the command builder, context actions and optional dictation proofreading. **Manage usage** opens your ChatGPT usage settings. **Disconnect** clears local credentials and attempts to revoke the grant.
+3. AI requests go directly to the Responses API with storage disabled. Dictation uses TinyASR locally and offers separate consent for sending the recognized text. Windows DPAPI encrypts the OMS connection in the current user's local profile.
+
+[Registration and sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) · [Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
+
 ## Google desktop setup · 0.6.7 Experimental
 
 1. Create a dedicated Google Cloud project and enable Gmail API, Google Calendar API and Google Drive API. Set up Google Auth Platform branding and add your account as a test user for an external Testing app.

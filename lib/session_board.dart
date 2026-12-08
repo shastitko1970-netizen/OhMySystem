@@ -15,6 +15,23 @@ import 'preferences.dart';
 
 enum _Filter { all, active, attention, history, pinned }
 
+String projectDirectoryKey(String path) =>
+    path.replaceAll('\\', '/').replaceFirst(RegExp(r'/+$'), '').toLowerCase();
+
+bool isProjectDirectory(String path) =>
+    RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path) &&
+    path.length <= 2048 &&
+    !path.contains(RegExp(r'[\x00-\x1f]'));
+
+typedef ObservedProject = ({String name, String? path, DateTime updated});
+typedef ProjectSession = ({
+  String agent,
+  String status,
+  String? thread,
+  String id,
+  DateTime updated,
+});
+
 String _clip(String text, int limit) => text.length <= limit
     ? text
     : String.fromCharCodes(text.runes.take(limit)) + '…';
@@ -50,7 +67,7 @@ class _Task {
   int number;
   DateTime updated;
   DateTime? started, ended;
-  String? project, threadId;
+  String? project, threadId, directory;
   bool detached = false;
   String answer = '';
   bool pinned = false, expired = false, interrupted = false;
@@ -100,6 +117,7 @@ class _Task {
     'started': started?.microsecondsSinceEpoch,
     'ended': ended?.microsecondsSinceEpoch,
     'project': project,
+    'directory': directory,
     'thread': threadId,
     'answer': answer,
     'pinned': pinned,
@@ -126,6 +144,7 @@ class _Task {
       ..started = m['started'] == null ? null : time(m['started'])
       ..ended = m['ended'] == null ? null : time(m['ended'])
       ..project = m['project'] as String?
+      ..directory = m['directory'] as String?
       ..threadId = m['thread'] as String?
       ..answer = m['answer'] as String
       ..pinned = m['pinned'] as bool
@@ -238,13 +257,42 @@ class SessionJournal extends ChangeNotifier {
         : (title: item.title, status: item.status, id: item.id);
   }
 
-  List<({String agent, String status, String? thread, String id})>
-  projectAgents(String name) {
+  List<ObservedProject> get observedProjects {
+    final projects = <String, ObservedProject>{};
+    for (final task in _tasks.values) {
+      final name = task.project;
+      if (name == null ||
+          name.isEmpty ||
+          task.directory == null && name == task.agent.label)
+        continue;
+      final path = task.directory;
+      final key = path == null ? name.toLowerCase() : projectDirectoryKey(path);
+      if (projects[key]?.updated.isAfter(task.updated) == true) continue;
+      projects[key] = (name: name, path: path, updated: task.updated);
+    }
+    return projects.values.toList()
+      ..sort((a, b) => b.updated.compareTo(a.updated));
+  }
+
+  List<ProjectSession> projectAgents(
+    String name, {
+    String? directory,
+    bool matchLabel = true,
+    bool labelsOnly = false,
+  }) {
+    final key = directory == null ? null : projectDirectoryKey(directory);
     final matches =
-        _tasks.values
-            .where((t) => t.project?.toLowerCase() == name.toLowerCase())
-            .toList()
-          ..sort((a, b) => b.updated.compareTo(a.updated));
+        _tasks.values.where((t) {
+          if (!labelsOnly && key != null && t.directory != null) {
+            return projectDirectoryKey(t.directory!) == key;
+          }
+          return matchLabel &&
+              (t.directory == null || key == null && !labelsOnly) &&
+              t.project?.toLowerCase() == name.toLowerCase();
+        }).toList()..sort((a, b) {
+          final time = b.updated.compareTo(a.updated);
+          return time != 0 ? time : b.number.compareTo(a.number);
+        });
     final seen = <Assistant>{};
     return [
       for (final t in matches)
@@ -254,6 +302,7 @@ class SessionJournal extends ChangeNotifier {
             status: t.status,
             id: t.id,
             thread: t.agent == Assistant.codex ? threadFor(t.id) : null,
+            updated: t.updated,
           ),
     ];
   }
@@ -324,6 +373,7 @@ class SessionJournal extends ChangeNotifier {
           t.number = old.number;
           t.pinned = t.pinned || old.pinned;
           t.project ??= old.project;
+          t.directory ??= old.directory;
           t.threadId ??= old.threadId;
           t.started ??= old.started;
           if (old.ended != null && t.ended == null) {
@@ -450,6 +500,9 @@ class SessionJournal extends ChangeNotifier {
     if (codexThreadUri(event.threadId) != null) task.threadId = event.threadId;
     if (event.project?.trim().isNotEmpty == true) {
       task.project = _clip(event.project!.trim(), 128);
+    }
+    if (event.directory case final String path when isProjectDirectory(path)) {
+      task.directory = path;
     }
     switch (event.phase) {
       case CodexPhase.started:

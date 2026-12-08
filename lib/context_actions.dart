@@ -153,9 +153,9 @@ class _ContextActionsState extends State<ContextActions> {
       if (mounted)
         status = route == ContextRoute.text
             ? tr(
-                'Проверь вход в Codex',
-                'Check your Codex sign-in',
-                'Перевір вхід у Codex',
+                'Проверь подключение ChatGPT в OMS',
+                'Check your ChatGPT connection in OMS',
+                'Перевір підключення ChatGPT в OMS',
               )
             : tr(
                 'Проверь подключение Aside и доступность истории.',

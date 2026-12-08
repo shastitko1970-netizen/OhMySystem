@@ -20,6 +20,7 @@ class CodexEvent {
     this.threadId,
     this.changes = const [],
     this.quota,
+    this.directory,
   ]);
   final String id;
   final CodexPhase phase;
@@ -32,6 +33,7 @@ class CodexEvent {
   final String? threadId;
   final List<TaskChange> changes;
   final AgentQuota? quota;
+  final String? directory;
 }
 
 final _eventName = RegExp(r'^([A-F0-9]{64})\.(start|reply|cancel)$');

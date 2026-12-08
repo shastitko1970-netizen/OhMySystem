@@ -206,9 +206,9 @@ class _Studio extends State<CommandStudio> {
       }
       if (mounted)
         status = tr(
-          'Не удалось выполнить. Проверьте источник и вход в Codex.',
-          'Action failed. Check the source and Codex sign-in.',
-          'Помилка. Перевірте джерело та вхід у Codex.',
+          'Не удалось выполнить. Проверьте источник и подключение ChatGPT в OMS.',
+          'Action failed. Check the source and the ChatGPT connection in OMS.',
+          'Помилка. Перевірте джерело та підключення ChatGPT в OMS.',
         );
     } finally {
       if (mounted) setState(() => busy = false);
@@ -663,7 +663,7 @@ class _Studio extends State<CommandStudio> {
                             )
                           : preview.isEmpty
                           ? 'Ctrl + Enter'
-                          : 'ChatGPT · Codex CLI',
+                          : 'ChatGPT',
                       style: TextStyle(fontSize: 12, color: c.muted),
                     ),
                   ),

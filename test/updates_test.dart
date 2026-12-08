@@ -77,23 +77,25 @@ void main() {
     );
   });
   test('preview sequence sorts numerically and stable wins at the same core version', () {
-    final previews = [fixture('0.7.0-alpha.2'), fixture('0.7.0-alpha.10')];
+    final nextMajor = int.parse(islandVersion.split('.').first) + 1;
+    final core = '$nextMajor.0.0';
+    final previews = [fixture('$core-alpha.2'), fixture('$core-alpha.10')];
     expect(
       IslandRelease.newest(previews, previews: true)!.version,
-      '0.7.0-alpha.10',
+      '$core-alpha.10',
     );
     previews.addAll([
-      fixture('0.7.0-rc.1', preview: false),
-      fixture('0.7.0-beta.2'),
+      fixture('$core-rc.1', preview: false),
+      fixture('$core-beta.2'),
     ]);
     expect(
       IslandRelease.newest(previews, previews: true)!.version,
-      '0.7.0-rc.1',
+      '$core-rc.1',
     );
     expect(IslandRelease.newest(previews, previews: false), isNull);
-    previews.add(fixture('0.7.0', preview: false));
-    expect(IslandRelease.newest(previews, previews: true)!.version, '0.7.0');
-    expect(IslandRelease.newest(previews, previews: false)!.version, '0.7.0');
+    previews.add(fixture(core, preview: false));
+    expect(IslandRelease.newest(previews, previews: true)!.version, core);
+    expect(IslandRelease.newest(previews, previews: false)!.version, core);
   });
   test('noncanonical URL, missing digest and invalid sizes can only link to GitHub', () {
     for (final x in [
